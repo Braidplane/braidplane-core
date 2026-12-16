@@ -6,6 +6,7 @@ package postgrescapture
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"strconv"
 
@@ -104,6 +105,22 @@ func ReplaceClaim(ctx context.Context, db postgres.DBTX, o Owner, r Recovery) (C
 		return ClaimKey{}, err
 	}
 	return ClaimKey{OrganizationID: o.OrganizationID, Generation: r.generation, Token: token}, nil
+}
+
+// TransferClaim consumes the worker's exact token. Unlike operator recovery,
+// this also works before the first snapshot has a committed position.
+// Verify the run scope and predecessor in the same transaction.
+func TransferClaim(ctx context.Context, db postgres.DBTX, owner Owner, key ClaimKey) (ClaimKey, error) {
+	if _, err := postgres.AsPgxTx(db); err != nil || key.OrganizationID != owner.OrganizationID || key.Token == [16]byte{} {
+		return ClaimKey{}, ErrOwnership
+	}
+	digest := sha256.Sum256(key.Token[:])
+	token, err := claim(ctx, db, owner, key.Generation, digest[:])
+	if err != nil {
+		return ClaimKey{}, err
+	}
+	key.Token = token
+	return key, nil
 }
 
 func claim(ctx context.Context, db postgres.DBTX, o Owner, generation [16]byte, previous []byte) ([16]byte, error) {

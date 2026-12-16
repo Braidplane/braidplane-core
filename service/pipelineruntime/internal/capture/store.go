@@ -43,16 +43,18 @@ func prefix(key postgrescapture.ClaimKey, end uint64) []byte {
 	return binary.BigEndian.AppendUint64(p, end)
 }
 
+func fitsCheckpoint(key postgrescapture.ClaimKey, expected uint64, batch Batch) bool {
+	const overhead = 12 + 16 // AES-GCM nonce and tag
+	return key.OrganizationID > 0 && batch.End > expected && len(batch.Data) > 0 && len(batch.Data) <= (16<<20)-overhead-len(prefix(key, batch.End))
+}
+
 // Save joins the transaction that records successful delivery. It cannot
 // create a standalone commit or return a position for feedback.
 func (s *Store) Save(ctx context.Context, key postgrescapture.ClaimKey, expected uint64, batch Batch) error {
-	// The stored limit includes the AES-GCM nonce and authentication tag.
-	const overhead = 12 + 16
-	plain := prefix(key, batch.End)
-	if !postgres.HasTransaction(ctx) || key.OrganizationID <= 0 || batch.End <= expected ||
-		len(batch.Data) == 0 || len(batch.Data) > (16<<20)-overhead-len(plain) {
+	if !postgres.HasTransaction(ctx) || !fitsCheckpoint(key, expected, batch) {
 		return errCapture
 	}
+	plain := prefix(key, batch.End)
 	plain = append(plain, batch.Data...)
 	defer clear(plain)
 	encrypted, err := s.cipher.Encrypt(plain)
