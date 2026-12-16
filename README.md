@@ -35,8 +35,8 @@ before you migrate.
 Check the [latest promoted release](https://github.com/Braidplane/braidplane-core/releases/latest).
 Tags containing `-rc.N` identify candidates. Check [connector maturity and evidence](docs-public/connectors/support-levels.md)
 for your operation and credentials. [MCP client compatibility](docs-public/api/index.md#mcp-client-compatibility)
-is still under review. To test the workflow skills locally, see the
-[experimental client plugin](plugins/README.md).
+is still under review. [Connect Codex or Claude Code to a test installation](plugins/README.md)
+or [try the workflow skills in ChatGPT](plugins/INSTALL.md#chatgpt-web).
 
 [How it works](docs-public/getting-started/overview.md) ·
 [Run locally](#run-locally) ·
