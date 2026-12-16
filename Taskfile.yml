@@ -24,6 +24,10 @@ tasks:
     desc: Build and run the local application with retained keys and database
     cmds:
       - python3 scripts/dev.py
+  dev-https:
+    desc: Run the local application with loopback HTTPS and MCP enabled
+    cmds:
+      - python3 scripts/dev.py --https
   pipeline-fixture:
     desc: Run a pipeline fixture through local Community Core
     cmds:

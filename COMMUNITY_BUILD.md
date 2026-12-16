@@ -199,6 +199,103 @@ Browser and connector E2E fixtures have separate requirements; see
 [frontend E2E](frontend/e2e/README.md). Starting the application alone does not
 qualify those journeys.
 
+### Test MCP over loopback HTTPS
+
+Use a fresh checkout, Docker Compose, the [build tools](#toolchain-and-source),
+a disposable browser profile and Codex CLI. This example uses Codex CLI 0.177.4.
+Use only synthetic data on a trusted development machine. Local processes can
+reach the internal HTTP ports. Keep MCP disabled outside isolated fixtures
+as described in [Delegated MCP](CONFIG.md#delegated-mcp).
+
+Pick an unused Compose project and seven free ports. Keep this shell for
+teardown. Change the example ports together with the URLs below if needed.
+
+```sh
+export COMPOSE_PROJECT_NAME="community-mcp-$$"
+export DB_PORT=47210 MAILPIT_SMTP_PORT=47211 MAILPIT_WEB_PORT=47212
+export SERVER_PORT=47213 FRONTEND_SERVER_PORT=47214 COMMUNITY_WORKER_PORT=47215
+export COMMUNITY_HTTPS_PORT=47216
+task dev-https
+```
+
+The launcher builds a loopback proxy with the pinned Go toolchain. The API
+and frontend share one HTTPS origin, set secure cookies and trust only
+127.0.0.1 for forwarded headers. The proxy replaces client-supplied forwarding
+headers. Without overrides, HTTPS uses port 3443 and a Compose project derived
+from the checkout path. The other ports and retained keys follow `task dev`.
+
+In a second shell, replace the CA path with the printed **Local HTTPS CA**
+path. Each start creates a new CA. Its private key and the server key stay in
+memory. The certificate lasts 24 hours.
+
+```sh
+origin=https://127.0.0.1:47216
+ca='/path/from/launcher/ca.pem'
+curl -fsS --cacert "$ca" "$origin/.well-known/oauth-protected-resource/api/mcp"
+curl -fsS --cacert "$ca" "$origin/.well-known/oauth-authorization-server/oauth/mcp"
+```
+
+Check that `resource` ends in `/api/mcp` and `issuer` ends in `/oauth/mcp`.
+Both must start with the exact origin above.
+
+Trust the printed CA only in a disposable browser profile. For example, in
+a new Firefox profile open Settings → Privacy & Security → Certificates →
+View Certificates → Authorities. Import the CA for website identification.
+Never install it system-wide. Open <https://127.0.0.1:47216>, register a
+synthetic user such as `sample721@example.com`, verify the address using
+[local Mailpit](http://127.0.0.1:47212) and sign in.
+
+Use a separate Codex home in the second shell. The launcher registers a
+public client with a fixed callback path and a variable loopback port.
+Let Codex discover the resource. Adding it again can cause `invalid_request`.
+
+```sh
+export CODEX_HOME="$(mktemp -d)"
+cat > "$CODEX_HOME/config.toml" <<EOF_CONFIG
+mcp_oauth_credentials_store = "file"
+
+[mcp_servers.local721]
+url = "$origin/api/mcp"
+
+[mcp_servers.local721.oauth]
+client_id = "community-codex"
+callback_url = "http://127.0.0.1/callback"
+EOF_CONFIG
+CODEX_CA_CERTIFICATE="$ca" codex mcp login local721
+```
+
+Open the printed authorization URL in the disposable profile. Close any
+automatically opened tab in your usual browser. Check the resource and
+callback, choose **Account only** and **Read only**, then **Allow access**
+and **Continue**. Wait for Codex to confirm login.
+
+For an interactive check, run `CODEX_CA_CERTIFICATE="$ca" codex` in the
+same shell. Interactive use needs a Codex account in this temporary home.
+Ask “Call only local721's get_user_profile with no arguments. What email
+did it return?” Check for the synthetic address. To check locally without
+a model, use Codex app-server's `mcpServer/tool/call` with an active
+`threadId`, server `local721`, tool `get_user_profile` and arguments `{}`.
+
+If TLS verification fails, check the current CA path and restart the client
+after each launcher restart. A 421 means the host or port differs. Use
+`127.0.0.1` throughout, including in the browser. A 404 on POST to `/api/mcp`
+or discovery redirecting to sign-in can mean you reached ordinary `task dev`
+or an internal port. Check the printed HTTPS URL and
+`.worktree/community/*.log`. Never disable certificate checks.
+
+Open [account-only connections](https://127.0.0.1:47216/oauth/mcp/grants?account_only=1)
+and disconnect `community-codex`. Confirm it disappears. Quit the client,
+then run `CODEX_CA_CERTIFICATE="$ca" codex mcp logout local721` and
+`codex mcp remove local721`. Delete the disposable browser profile and
+the temporary directory created by `mktemp`. Close that shell.
+
+Press Ctrl-C in the first shell. This removes the temporary CA and client
+registration file. To discard **only this disposable database and mail**,
+verify the printed project matches the first shell, then run
+`docker compose -p "$COMPOSE_PROJECT_NAME" down -v`. Check that
+`docker compose -p "$COMPOSE_PROJECT_NAME" ps -a` is empty. Discard
+`.worktree/community` only if no retained database needs its keys.
+
 ## Run a pipeline fixture from a folder
 
 Use this source-checkout command on a disposable local instance you own.

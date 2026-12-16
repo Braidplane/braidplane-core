@@ -82,8 +82,65 @@ class LocalStartupTests(unittest.TestCase):
                 os.chdir(previous)
             self.assertEqual(4, requests.call_count)
             for call in launch.call_args_list:
+                self.assertNotIn("MCP_OAUTH_ENABLED", call.kwargs["env"])
+                self.assertEqual("http://127.0.0.1:3002", call.kwargs["env"]["FRONTEND_URL"])
                 self.assertEqual("true", call.kwargs["env"]["SELF_SERVICE_REGISTRATION_ENABLED"])
             self.assertIn("Application:", output.getvalue())
             for process in processes:
                 process.terminate.assert_called_once_with()
                 process.wait.assert_called_once_with(timeout=40)
+
+    def test_https_isolated_configuration_and_cleanup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "config.toml").write_text('frontend_url = "http://localhost:3002"\n')
+            previous = Path.cwd()
+            processes = [mock.Mock() for _ in range(4)]
+            for process in processes:
+                process.poll.return_value = None
+            try:
+                with (
+                    mock.patch.object(dev, "ROOT", root),
+                    mock.patch.dict(os.environ, {"COMMUNITY_HTTPS_PORT": "47216"}, clear=True),
+                    mock.patch.object(dev.subprocess, "check_output", return_value=""),
+                    mock.patch.object(dev.subprocess, "run"),
+                    mock.patch.object(dev.subprocess, "Popen", side_effect=processes) as launch,
+                    mock.patch.object(dev.signal, "signal"),
+                    mock.patch.object(dev.ssl, "create_default_context") as trust,
+                    mock.patch.object(dev.urllib.request, "urlopen") as request,
+                    mock.patch.object(dev.time, "sleep", side_effect=KeyboardInterrupt),
+                    self.assertRaises(KeyboardInterrupt),
+                ):
+                    dev.main(https=True)
+            finally:
+                os.chdir(previous)
+            api, worker, frontend, proxy = launch.call_args_list
+            for call in (api, worker, frontend):
+                env = call.kwargs["env"]
+                self.assertEqual("https://127.0.0.1:47216", env["FRONTEND_URL"])
+                self.assertEqual("http://127.0.0.1:3001", env["BACKEND_API_URL"])
+                self.assertTrue(env["COMPOSE_PROJECT_NAME"].startswith("community-https-"))
+                for prefix in ("", "FRONTEND_"):
+                    self.assertEqual("true", env[prefix + "SESSION_COOKIE_SECURE"])
+                    self.assertEqual("127.0.0.1", env[prefix + "SERVER_TRUSTED_PROXIES"])
+                    self.assertEqual("X-Forwarded-For", env[prefix + "SERVER_PROXY_HEADER"])
+                self.assertEqual("true", env["MCP_OAUTH_ENABLED"])
+                self.assertFalse(Path(env["CONFIG_PATH"]).exists())
+            command = proxy.args[0]
+            self.assertEqual([str(root / "out/devhttps"), "47216", "3002"], command)
+            trust.assert_called_with(cafile=str(proxy.kwargs["cwd"] / "ca.pem"))
+            request.assert_any_call("https://127.0.0.1:47216/.well-known/oauth-protected-resource/api/mcp",
+                                    timeout=1, context=trust.return_value)
+            for process in processes:
+                process.terminate.assert_called_once_with()
+
+    def test_https_port_conflicts_fail_before_docker(self):
+        previous = Path.cwd()
+        try:
+            with mock.patch.dict(os.environ, {"COMMUNITY_HTTPS_PORT": "3002"}, clear=True), \
+                    mock.patch.object(dev.subprocess, "check_output") as docker:
+                with self.assertRaisesRegex(ValueError, "distinct valid ports"):
+                    dev.main(https=True)
+                docker.assert_not_called()
+        finally:
+            os.chdir(previous)
