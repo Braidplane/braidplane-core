@@ -3962,3 +3962,32 @@ func TestExecute_PreservesOnlySafeResourceScopeRejection(t *testing.T) {
 		})
 	}
 }
+
+func TestSaveHTTPAcknowledgement(t *testing.T) {
+	sourceType := model.DataSourceTypeHTTP
+	ds := &fakes.DataSourceService{FindBySlugFn: func(context.Context, slug.Slug, slug.Slug) (*datasourcessvc.DataSource, error) {
+		return &datasourcessvc.DataSource{Type: sourceType}, nil
+	}}
+	svc, err := newTestService(&testutil.FakeQueryRepository{}, ds, nil, nil)
+	require.NoError(t, err)
+	org, source, op := must.Slug("org-1"), must.Slug("orders"), must.Slug("post-order")
+	actor := model.SystemEventActor()
+	data := func(statement string) json.RawMessage {
+		raw, err := json.Marshal(map[string]string{"statement": statement})
+		require.NoError(t, err)
+		return raw
+	}
+	invalid := data(`{"method":"POST","acknowledgement":{"status_codes":[201]}}`)
+	_, err = svc.Create(t.Context(), org, source, actor, &queriessvc.CreateParams{Name: "Post order", Slug: op, Data: invalid})
+	require.ErrorIs(t, err, queriessvc.ErrInvalidInput)
+	require.Contains(t, xerror.PublicDetail(err), "acknowledgement.success")
+	update := func(raw json.RawMessage) error {
+		_, err := svc.Update(t.Context(), org, source, op, actor, &queriessvc.UpdateParams{Name: "Post order", Data: raw})
+		return err
+	}
+	require.ErrorIs(t, update(invalid), queriessvc.ErrInvalidInput)
+	require.NoError(t, update(data(`{"method":"POST","acknowledgement":{"status_codes":[201],"success":[]}}`)))
+	require.NoError(t, update(data(`{"method":"POST"}`)))
+	sourceType = model.DataSourceTypePostgres
+	require.NoError(t, update(invalid))
+}

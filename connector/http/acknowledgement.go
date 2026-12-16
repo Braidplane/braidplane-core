@@ -24,6 +24,12 @@ func invalidAcknowledgement() *xerror.Error {
 	return xerror.InvalidInput(xerror.Query).WithPublicDetail("HTTP acknowledgement requires 1-16 distinct 2xx status codes, 0-8 scalar equality checks with object-only paths, and at most 8 distinct empty field names")
 }
 
+// ValidateAcknowledgement checks a saved rule with the same decoder used at dispatch.
+func ValidateAcknowledgement(raw json.RawMessage) error {
+	_, err := decodeAcknowledgement(raw)
+	return err
+}
+
 func decodeAcknowledgement(raw json.RawMessage) (*httpAcknowledgement, error) {
 	if _, err := acknowledgementJSON(raw); err != nil {
 		return nil, invalidAcknowledgement()
@@ -34,7 +40,10 @@ func decodeAcknowledgement(raw json.RawMessage) (*httpAcknowledgement, error) {
 	if err := decoder.Decode(&a); err != nil || a == nil {
 		return nil, invalidAcknowledgement()
 	}
-	if len(a.StatusCodes) < 1 || len(a.StatusCodes) > 16 || a.Success == nil || len(a.Success) > 8 || len(a.EmptyFields) > 8 {
+	if a.Success == nil {
+		return nil, xerror.InvalidInput(xerror.Query).WithPublicDetail("Set acknowledgement.success to [] to check only the HTTP status, or provide an array of response checks.")
+	}
+	if len(a.StatusCodes) < 1 || len(a.StatusCodes) > 16 || len(a.Success) > 8 || len(a.EmptyFields) > 8 {
 		return nil, invalidAcknowledgement()
 	}
 	statuses := map[int]bool{}
