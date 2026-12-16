@@ -28,7 +28,7 @@ func TestGitBranchCheckpoint(t *testing.T) {
 	require.Error(t, err)
 	data.BranchCursor = "changed"
 	_, err = observeGitBranch(out, cp)
-	require.Error(t, err)
+	require.ErrorIs(t, err, ErrFileWindowChanged)
 	cp.UpperBound = nil
 	cp.Lookup.OperationRef = "saved"
 	_, err = bindVersionCursor(t.Context(), cp, stmt)

@@ -13,6 +13,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/queriessvc"
 )
 
 func TestRunnerPersistsRecognizedSourceFailures(t *testing.T) {
@@ -23,6 +24,7 @@ func TestRunnerPersistsRecognizedSourceFailures(t *testing.T) {
 		summary string
 		hint    string
 	}{
+		{"changed file", xerror.SourceQueryInvalid().With(queriessvc.ErrFileWindowChanged), pipelinerun.FailureReasonCodeSourceQueryInvalid, "The source changed after this read was recorded.", "last committed checkpoint"},
 		{"invalid query", xerror.SourceQueryInvalid(), pipelinerun.FailureReasonCodeSourceQueryInvalid, "The source query is invalid.", "query syntax"},
 		{"schema reference", xerror.SourceSchemaReferenceInvalid(), pipelinerun.FailureReasonCodeSourceSchemaReferenceInvalid, "The source query references an unavailable schema object.", "column, relation and schema"},
 		{"permission", xerror.Forbidden(xerror.DataSource), pipelinerun.FailureReasonCodeDataSourcePermissionDenied, "The data source denied permission for the selected operation.", "permission for the selected operation"},

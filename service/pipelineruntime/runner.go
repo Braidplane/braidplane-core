@@ -39,6 +39,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
+	"github.com/Braidplane/braidplane-core/service/queriessvc"
 )
 
 const (
@@ -3400,6 +3401,8 @@ func dataSourceActionHint(err error) string {
 		return "Review the destination constraints and the values produced for this sink. Verify destination state before repeating a write; rejection does not prove rollback."
 	case xerror.Is(err, resourcescope.ErrInvalid):
 		return "The resource scope rejected this step. Use an unambiguous relative object key within the pinned scope, without traversal or absolute paths. Keep the bucket and target settings fixed to the pinned scope; review the selected operation and scope before retrying."
+	case xerror.Is(err, queriessvc.ErrFileWindowChanged):
+		return "Check the destination for writes from the previous attempt. Once you reconcile those writes, start a new run from the last committed checkpoint."
 	case xerror.Is(err, xerror.SourceQueryInvalid()):
 		return "Review the query syntax, expressions and types against the source database schema before retrying."
 	case xerror.Is(err, xerror.SourceSchemaReferenceInvalid()):
@@ -3453,6 +3456,9 @@ func dataSourceFailureSummary(
 	case pipelinerun.FailureReasonCodeDestinationConstraintViolation:
 		return xerror.DestinationConstraintViolation().Message()
 	case pipelinerun.FailureReasonCodeSourceQueryInvalid:
+		if xerror.Is(err, queriessvc.ErrFileWindowChanged) {
+			return queriessvc.ErrFileWindowChanged.Message()
+		}
 		return xerror.SourceQueryInvalid().Message()
 	case pipelinerun.FailureReasonCodeSourceSchemaReferenceInvalid:
 		return xerror.SourceSchemaReferenceInvalid().Message()

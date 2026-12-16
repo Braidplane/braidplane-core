@@ -20,6 +20,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/must"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
+	"github.com/Braidplane/braidplane-core/service/queriessvc"
 )
 
 type driveFixture struct{ version, downloads int }
@@ -65,7 +66,7 @@ func TestWorkspaceCheckpointBindsInlineAndSnapshotReads(t *testing.T) {
 	cp.UpperBound = first.ObservedUpperBound
 	cp.Window = &pipelinerun.IncrementalSourceWindow{LowerBound: cp.LowerBound, UpperBound: cp.UpperBound}
 	_, stale, err := svc.ExecuteInlineIncremental(ctx, org, ds, stmt, nil, cp)
-	require.Error(t, err)
+	require.ErrorIs(t, err, queriessvc.ErrFileWindowChanged)
 	require.Nil(t, stale)
 	cp.Window = nil
 	cp.UpperBound = nil
