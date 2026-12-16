@@ -452,7 +452,7 @@ func (t *boundedTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	if err != nil {
 		return nil, xerror.Unavailable(xerror.DataSource).With(err)
 	}
-	if response.StatusCode == http.StatusPartialContent && providercall.HasCheck(req.Context()) {
+	if response.StatusCode == http.StatusPartialContent || (response.StatusCode == http.StatusOK && response.Header.Get("Content-Range") != "") {
 		_ = response.Body.Close()
 		return nil, xerror.ExecutionFailed().Detail("Google returned an incomplete response")
 	}

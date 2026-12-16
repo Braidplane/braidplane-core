@@ -156,3 +156,16 @@ func (w cancelDownloadWriter) Write(p []byte) (int, error) {
 	w.cancel()
 	return n, err
 }
+
+func TestPartialDriveStreamWritesNoBytes(t *testing.T) {
+	t.Parallel()
+	client := newDriveTestClient(t, Credentials{AccessToken: "fixture", GrantedScopes: []string{"https://www.googleapis.com/auth/drive.file"}}, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write([]byte("prefix"))
+	})
+	var output bytes.Buffer
+	metadata, err := client.DownloadTo(t.Context(), "fixture", Limits{}, 32, &output)
+	require.Error(t, err)
+	require.Nil(t, metadata)
+	require.Empty(t, output.Bytes())
+}
