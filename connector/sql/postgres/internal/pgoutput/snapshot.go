@@ -55,7 +55,7 @@ func (s SnapshotTable) Copy(ctx context.Context, tx pgx.Tx) ([][][]byte, error) 
 	if _, err := tx.Exec(ctx, query); err != nil {
 		return nil, errSnapshot.With(err)
 	}
-	var result [][][]byte
+	result := make([][][]byte, 0)
 	remaining := snapshotLimit
 	for {
 		if err := ctx.Err(); err != nil {

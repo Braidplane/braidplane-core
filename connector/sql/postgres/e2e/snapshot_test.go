@@ -69,6 +69,10 @@ func TestSnapshotPages(t *testing.T) {
 		defer func() { require.NoError(t, tx.Rollback(ctx)) }()
 		return table.Copy(readCtx, tx)
 	}
+	empty, err := read(ctx, nil)
+	require.NoError(t, err)
+	require.NotNil(t, empty)
+	require.Empty(t, empty)
 	seed(1100, 0)
 	trace := &snapshotTrace{onPage: func() {
 		_, err := writer.Exec(ctx, `INSERT INTO public."snapshot items" VALUES (1101,'later')`)
