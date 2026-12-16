@@ -23,6 +23,7 @@ import (
 	stripeconnector "github.com/Braidplane/braidplane-core/connector/stripe"
 	"github.com/Braidplane/braidplane-core/pkg/connector/catalog"
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
+	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 	hubspotclient "github.com/Braidplane/braidplane-core/pkg/hubspot/crm"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -77,7 +78,7 @@ var productionConnectorRegistry = mustConnectorRegistry(
 	defineConnector(
 		model.DataSourceTypePostgres,
 		catalog.OperationTypeSQL,
-		func(ctx context.Context, cfg postgresconnector.Config, _ postgresconnector.Credentials) (*postgresconnector.Connector, error) {
+		func(ctx context.Context, cfg postgresconnector.Config, _ postgresconnector.Credentials) (Connector, error) {
 			if endpoint, ok := ctx.Value(privatePostgresContextKey{}).(PrivatePostgresEndpoint); ok && endpoint.Address.IsValid() {
 				cfg.DialFunc = endpoint.dialContext
 				cfg.MaxConns = endpoint.MaxConns
@@ -86,6 +87,13 @@ var productionConnectorRegistry = mustConnectorRegistry(
 				cfg.DialFunc = endpoint.dialContext
 				cfg.MaxConns = 1
 				cfg.Authorize = endpoint.Authorize
+			}
+			if dedicated, _ := ctx.Value(captureFactoryKey{}).(bool); dedicated {
+				// A pinned ordinary SQL endpoint is not a replication grant.
+				if cfg.DialFunc != nil || cfg.Authorize != nil {
+					return nil, errCaptureFactory
+				}
+				return &captureLease{cfg: cfg, plaintext: transportsecurity.PlaintextAllowed(ctx)}, nil
 			}
 			return postgresconnector.New(ctx, cfg)
 		},

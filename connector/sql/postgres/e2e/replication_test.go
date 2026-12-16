@@ -8,11 +8,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/connector/sql/postgres"
 	"github.com/Braidplane/braidplane-core/connector/sql/postgres/internal/pgoutput"
 	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
@@ -238,7 +240,7 @@ func TestPGOutputHandoff(t *testing.T) {
 	source := postgres.CaptureSource{SystemID: enrolled.SystemID, Digest: enrolled.Digest, Slot: slot, Schema: "handoff", Table: "items", Publication: "handoff_feed"}
 	cfg.Host, cfg.User, cfg.Password = "127.0.0.1", readerConfig.User, readerConfig.Password
 	authorized := providercall.WithCheck(transportsecurity.WithPlaintext(ctx), func(context.Context) error { return nil })
-	checkCaptureSetup(t, authorized, writer, cfg, source)
+	checkCaptureSetup(t, setupCtx, writer, cfg, source)
 	wrong := source
 	wrong.Digest[0] ^= 1
 	_, err = postgres.ReadCapture(authorized, cfg, wrong, types.ExecutionLimits{}, func(context.Context) (uint64, error) {
@@ -343,11 +345,22 @@ func checkCaptureSetup(t *testing.T, ctx context.Context, admin *pgx.Conn, cfg p
 			require.NoError(t, err)
 		}
 	}()
-	denied, err := postgres.StartCapture(ctx, cfg, setup, types.ExecutionLimits{}, func(context.Context, postgres.CaptureSource) error { return context.Canceled })
+	manager, err := connector.NewManager(connector.NewConnectorWithTracing(connector.NewConnectorWithTransportPolicy(connector.NewConnector, true)), connector.RuntimePoolSettings{})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, manager.Close()) }()
+	id := connector.RuntimeIdentity{OrganizationSlug: "tenant", DataSourceSlug: "source", DataSourceType: model.DataSourceTypePostgres, ConfigVersion: "1", CredentialVersion: "1"}
+	credentials, err := json.Marshal(map[string]string{"username": cfg.User, "password": cfg.Password})
+	require.NoError(t, err)
+	config, err := json.Marshal(map[string]any{
+		"host": cfg.Host, "port": cfg.Port, "database": cfg.Database,
+		"allow_private_hosts": true, "ssl_mode": "disable",
+	})
+	require.NoError(t, err)
+	denied, err := manager.StartPostgresCapture(ctx, id, config, credentials, setup, types.ExecutionLimits{}, func(context.Context, postgres.CaptureSource) error { return context.Canceled })
 	require.ErrorIs(t, err, context.Canceled)
 	require.Zero(t, denied)
 	var enrolled postgres.CaptureSource
-	initial, err := postgres.StartCapture(ctx, cfg, setup, types.ExecutionLimits{}, func(_ context.Context, id postgres.CaptureSource) error {
+	initial, err := manager.StartPostgresCapture(ctx, id, config, credentials, setup, types.ExecutionLimits{}, func(_ context.Context, id postgres.CaptureSource) error {
 		enrolled = id
 		return nil
 	})
@@ -360,8 +373,9 @@ func checkCaptureSetup(t *testing.T, ctx context.Context, admin *pgx.Conn, cfg p
 	require.Equal(t, 1101, initial.Result.RowCount)
 	require.Equal(t, "snapshot", initial.Result.Rows[0]["operation"])
 	waitForSlot(t, ctx, admin, "SELECT NOT active FROM pg_replication_slots WHERE slot_name=$1", setup.Slot)
-	idle, err := postgres.ReadCapture(ctx, cfg, enrolled, types.ExecutionLimits{}, func(context.Context) (uint64, error) { return initial.End, nil })
+	idle, err := manager.ReadPostgresCapture(ctx, id, config, credentials, enrolled, types.ExecutionLimits{}, func(context.Context) (uint64, error) { return initial.End, nil })
 	require.NoError(t, err)
 	require.Zero(t, idle.Result.RowCount)
 	require.Zero(t, idle.End)
+	require.Zero(t, manager.Snapshot().Entries)
 }

@@ -30,6 +30,11 @@ metadata. Adapters use [`xerror`](../pkg/xerror/xerror.go) for typed failures su
 operations, connection failures and limit violations. Callers check both the
 returned error and `ExecutionResult.Error()` according to the existing contract.
 
+The private [PostgreSQL change reader](../connector/postgres_capture.go)
+uses the connector factory to resolve credentials for each call. It opens
+dedicated sessions outside the SQL pool. A private endpoint grant for SQL
+does not authorize replication. Pipeline authors cannot select this reader.
+
 HubSpot's [inline company search](../docs-public/connectors/hubspot.md#read-company-changes)
 uses one row and byte budget across pages. Its watermark records the run cutoff after sink success. A failed page discards the whole
 window. The separate archive scan still returns one page per request.
