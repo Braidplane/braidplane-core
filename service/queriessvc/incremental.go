@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/connector/hubspot"
 	"github.com/Braidplane/braidplane-core/connector/stripe"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
@@ -228,6 +229,7 @@ func incrementalObservationFromResult(
 	}
 	upperBound := cloneRawJSON(checkpoint.UpperBound)
 	recordCount := incrementalResultRecordCount(execResult)
+	fileCursor, isFile := connector.FileCursorFor(checkpoint.Lookup.OperationType)
 	httpResult, isHTTP := execResult.HTTP()
 	switch {
 	case mongoCapture(checkpoint):
@@ -236,21 +238,9 @@ func incrementalObservationFromResult(
 		if err != nil {
 			return nil, err
 		}
-	case checkpoint.Lookup.OperationType == pipelinespec.OperationTypeGoogleWorkspace:
+	case isFile:
 		var err error
-		upperBound, err = observeWorkspaceVersion(execResult, checkpoint)
-		if err != nil {
-			return nil, err
-		}
-	case checkpoint.Lookup.OperationType == pipelinespec.OperationTypeGit:
-		var err error
-		upperBound, err = observeGitBranch(execResult, checkpoint)
-		if err != nil {
-			return nil, err
-		}
-	case checkpoint.Lookup.OperationType == pipelinespec.OperationTypeS3:
-		var err error
-		upperBound, err = observeS3Inventory(execResult, checkpoint)
+		upperBound, err = observeFileVersion(fileCursor, execResult, checkpoint)
 		if err != nil {
 			return nil, err
 		}

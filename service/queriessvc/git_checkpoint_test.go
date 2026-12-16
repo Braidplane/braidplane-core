@@ -3,6 +3,7 @@ package queriessvc
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -20,14 +21,22 @@ func TestGitBranchCheckpoint(t *testing.T) {
 	require.Equal(t, "previous", *git.BranchCursor(ctx))
 	data := &result.FileResult{Operation: "read", Format: "csv", BranchCursor: "next"}
 	out := result.NewGitResult(data, 0, nil)
-	upper, err := observeGitBranch(out, cp)
+	observation, err := incrementalObservationFromResult(out, cp, time.Time{})
 	require.NoError(t, err)
-	require.JSONEq(t, `{"cursor":"next"}`, string(upper))
-	cp.UpperBound = upper
+	require.JSONEq(t, `{"cursor":"next"}`, string(observation.ObservedUpperBound))
+	cp.Lookup.IncrementalCursor = "versions"
+	_, err = incrementalObservationFromResult(out, cp, time.Time{})
+	require.ErrorIs(t, err, ErrInvalidInput)
+	cp.Lookup.IncrementalCursor = "branch_tip"
+	data.RowCount = 1
+	_, err = incrementalObservationFromResult(out, cp, time.Time{})
+	require.ErrorIs(t, err, ErrInvalidInput)
+	data.RowCount = 0
+	cp.UpperBound = observation.ObservedUpperBound
 	_, err = bindVersionCursor(t.Context(), cp, stmt)
 	require.Error(t, err)
 	data.BranchCursor = "changed"
-	_, err = observeGitBranch(out, cp)
+	_, err = incrementalObservationFromResult(out, cp, time.Time{})
 	require.ErrorIs(t, err, ErrFileWindowChanged)
 	cp.UpperBound = nil
 	cp.Lookup.OperationRef = "saved"
