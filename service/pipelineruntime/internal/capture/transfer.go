@@ -14,15 +14,14 @@ import (
 )
 
 const (
-	transferDomain = "postgres-capture/transfer/v1\x00"
+	transferDomain = "postgres-capture/transfer/v2\x00"
 	maxHeader      = 8192
 )
 
 // A single JSON line followed by the original batch avoids base64-encoding
 // the checkpoint a second time. Encrypt both together, apart from run data.
 type transferHeader struct {
-	Run           postgrescapture.Run
-	Owner         postgrescapture.Owner
+	Assignment    Assignment
 	Key           postgrescapture.ClaimKey
 	Rows          [32]byte
 	Previous, End uint64
@@ -42,7 +41,8 @@ func rowDigest(rows result.SQLResult) ([32]byte, error) {
 // Seal binds a disconnected worker's pending delivery to its SQL projection.
 // Send the ciphertext only in the private broker response. After publishing,
 // the worker must leave the claim for the receiver or explicit recovery.
-func (d Delivery) Seal(ctx context.Context, owner postgrescapture.Owner, run postgrescapture.Run, rows result.SQLResult) ([]byte, error) {
+func (d Delivery) Seal(ctx context.Context, p Assignment, rows result.SQLResult) ([]byte, error) {
+	owner, run := p.Owner, p.Run
 	r := d.Reader
 	if r.store == nil || postgres.HasTransaction(ctx) || !providercall.HasCheck(ctx) || d.RunSlug != run.Slug || d.Step != run.Step || (!r.initial && rows.RowCount == 0) || !fitsCheckpoint(r.key, r.end, d.Batch) {
 		return nil, errCapture
@@ -55,11 +55,14 @@ func (d Delivery) Seal(ctx context.Context, owner postgrescapture.Owner, run pos
 		return nil, err
 	}
 	if err = r.store.txm.RunRead(ctx, func(ctx context.Context, db postgres.DBTX) error {
+		if _, err := p.checkSource(ctx, db, r.initial); err != nil {
+			return err
+		}
 		return postgrescapture.VerifyScope(ctx, db, owner, r.key, run)
 	}); err != nil {
 		return nil, err
 	}
-	header, err := json.Marshal(transferHeader{Run: run, Owner: owner, Key: r.key, Rows: digest, Previous: r.end, End: d.Batch.End})
+	header, err := json.Marshal(transferHeader{Assignment: p, Key: r.key, Rows: digest, Previous: r.end, End: d.Batch.End})
 	if err != nil || len(header) > maxHeader {
 		return nil, errCapture
 	}
@@ -85,7 +88,8 @@ func (d Delivery) Seal(ctx context.Context, owner postgrescapture.Owner, run pos
 // Accept rotates the claim once, before the runner can send rows to a sink.
 // Only explicit setup expects a zero generation. Repeated responses and a
 // worker that has already surrendered its claim cannot create a delivery.
-func (s *Store) Accept(ctx context.Context, owner postgrescapture.Owner, expected [16]byte, run postgrescapture.Run, rows result.SQLResult, sealed []byte) (*Delivery, error) {
+func (s *Store) Accept(ctx context.Context, p Assignment, expected [16]byte, rows result.SQLResult, sealed []byte) (*Delivery, error) {
+	owner, run := p.Owner, p.Run
 	if s == nil || postgres.HasTransaction(ctx) || !providercall.HasCheck(ctx) || len(sealed) == 0 || len(sealed) > (16<<20)+maxHeader+len(transferDomain)+1 {
 		return nil, errCapture
 	}
@@ -103,7 +107,7 @@ func (s *Store) Accept(ctx context.Context, owner postgrescapture.Owner, expecte
 	}
 	header, data, ok := bytes.Cut(body, []byte{'\n'})
 	var h transferHeader
-	if !ok || len(header) > maxHeader || json.Unmarshal(header, &h) != nil || h.Owner != owner || h.Run != run {
+	if !ok || len(header) > maxHeader || json.Unmarshal(header, &h) != nil || h.Assignment != p {
 		return nil, errCapture
 	}
 	initial := expected == [16]byte{}
@@ -121,6 +125,9 @@ func (s *Store) Accept(ctx context.Context, owner postgrescapture.Owner, expecte
 			return postgrescapture.ClaimKey{}, err
 		}
 		if err = postgrescapture.VerifyScope(ctx, db, owner, key, run); err != nil {
+			return postgrescapture.ClaimKey{}, err
+		}
+		if _, err := p.checkSource(ctx, db, initial); err != nil {
 			return postgrescapture.ClaimKey{}, err
 		}
 		saved, err := postgrescapture.Read(ctx, db, key)
