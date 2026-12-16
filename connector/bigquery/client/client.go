@@ -284,16 +284,14 @@ func (c *Client) GetTable(ctx context.Context, req GetTableRequest) (*TableMetad
 // Query executes jobs.query within cumulative response and retained-row budgets.
 func (c *Client) Query(ctx context.Context, req QueryRequest) (*QueryResult, error) {
 	guarded := providercall.HasCheck(ctx)
-	if guarded {
-		timeout := req.Timeout
-		if _, ok := ctx.Deadline(); !ok && timeout <= 0 {
-			timeout = c.client.Timeout
-		}
-		if timeout > 0 {
-			var cancel context.CancelFunc
-			ctx, cancel = context.WithTimeout(ctx, timeout)
-			defer cancel()
-		}
+	timeout := req.Timeout
+	if _, ok := ctx.Deadline(); !ok && timeout <= 0 {
+		timeout = c.client.Timeout
+	}
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
 	}
 	remainingBytes := effectiveMaxResponseBytes(req.MaxResponseBytes)
 	response, body, err := callSDK(ctx, 0, remainingBytes, func(ctx context.Context) (*bigquery.QueryResponse, error) {
@@ -308,7 +306,7 @@ func (c *Client) Query(ctx context.Context, req QueryRequest) (*QueryResult, err
 		return nil, xerror.ExecutionResponseSizeExceeded()
 	}
 	job := response.JobReference
-	if guarded && job != nil && !validGuardedJob(job, req.ProjectID, req.Location) {
+	if job != nil && !validGuardedJob(job, req.ProjectID, req.Location) {
 		return nil, xerror.Unavailable(xerror.Query).Detail("BigQuery returned a query job in a different project or location")
 	}
 	rows, pageToken, complete, providerErrors := response.Rows, response.PageToken, response.JobComplete, response.Errors
@@ -317,17 +315,17 @@ func (c *Client) Query(ctx context.Context, req QueryRequest) (*QueryResult, err
 	jobStatusChecked := false
 	for {
 		remainingBytes -= int64(len(body))
-		if !guarded || complete {
-			if guarded {
-				checkJobStatus = checkJobStatus || len(providerErrors) > 0
-				if checkJobStatus && !jobStatusChecked {
-					statusBytes, err := c.checkGuardedQueryStatus(ctx, req, job, remainingBytes)
-					if err != nil {
-						return nil, err
-					}
-					remainingBytes -= statusBytes
-					jobStatusChecked = true
+		checkJobStatus = checkJobStatus || len(providerErrors) > 0
+		if complete {
+			if checkJobStatus && !jobStatusChecked {
+				statusBytes, err := c.checkGuardedQueryStatus(ctx, req, job, remainingBytes)
+				if err != nil {
+					return nil, err
 				}
+				remainingBytes -= statusBytes
+				jobStatusChecked = true
+			}
+			if guarded {
 				if err := completion.checkPage(body, len(queryResult.Rows), len(rows), req.MaxResultRows, pageToken); err != nil {
 					return nil, err
 				}
@@ -358,16 +356,11 @@ func (c *Client) Query(ctx context.Context, req QueryRequest) (*QueryResult, err
 		if remainingBytes <= 0 {
 			return nil, xerror.ExecutionResponseSizeExceeded()
 		}
-		if guarded && !complete {
-			checkJobStatus = checkJobStatus || len(providerErrors) > 0
+		if !complete {
 			// Pending jobs can return immediately with no cursor.
 			pageToken = ""
-			timer := time.NewTimer(100 * time.Millisecond)
-			select {
-			case <-timer.C:
-			case <-ctx.Done():
-				timer.Stop()
-				return nil, ctx.Err()
+			if err := waitForQueryPoll(ctx); err != nil {
+				return nil, err
 			}
 		}
 		location := firstNonEmpty(job.Location, req.Location)
@@ -385,16 +378,23 @@ func (c *Client) Query(ctx context.Context, req QueryRequest) (*QueryResult, err
 		if err != nil {
 			return nil, err
 		}
-		if guarded {
-			if ref := next.JobReference; ref != nil &&
-				(ref.JobId != job.JobId || !validGuardedJob(ref, req.ProjectID, location)) {
-				return nil, xerror.Unavailable(xerror.Query).Detail("BigQuery changed the query job during result retrieval")
-			}
-			if complete && (!next.JobComplete || pageToken == next.PageToken) {
-				return nil, xerror.Unavailable(xerror.Query).Detail("BigQuery returned an incomplete or repeated result page")
-			}
+		if ref := next.JobReference; ref != nil &&
+			(ref.JobId != job.JobId || !validGuardedJob(ref, req.ProjectID, location)) {
+			return nil, xerror.Unavailable(xerror.Query).Detail("BigQuery changed the query job during result retrieval")
+		}
+		if complete && (!next.JobComplete || pageToken == next.PageToken) {
+			return nil, xerror.Unavailable(xerror.Query).Detail("BigQuery returned an incomplete or repeated result page")
 		}
 		rows, pageToken, complete, providerErrors = next.Rows, next.PageToken, next.JobComplete, next.Errors
+	}
+}
+
+func waitForQueryPoll(ctx context.Context) error {
+	select {
+	case <-time.After(100 * time.Millisecond):
+		return nil
+	case <-ctx.Done():
+		return googleclient.TransportError(ctx, ctx.Err())
 	}
 }
 
