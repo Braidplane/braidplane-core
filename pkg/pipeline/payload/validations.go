@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -489,6 +490,14 @@ func resolveRuntimeValidationFieldValues(
 	fieldName string,
 ) ([]any, bool, bool, error) {
 	if value, ok := row[fieldName]; ok {
+		// A literal connector column is valid on its own. If a nested
+		// root also exists, check the path consumed by decimal binding.
+		if root, _, nested := strings.Cut(fieldName, "."); nested {
+			switch row[strings.TrimSuffix(root, "[]")].(type) {
+			case map[string]any, []any:
+				return ResolveFieldPathValues(row, fieldName)
+			}
+		}
 		return []any{value}, true, false, nil
 	}
 

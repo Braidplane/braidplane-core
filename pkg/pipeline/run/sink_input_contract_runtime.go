@@ -52,10 +52,7 @@ func validateSinkInputContract(source *StepResult, contract *payload.Contract) e
 		return nil
 	}
 
-	if shouldCoerceContractFieldValidationRows(source, contract) {
-		rows = payload.CoerceContractFieldValidationRows(contract, rows)
-	}
-	if failure := payload.ValidateContractFieldValues(contract, rows); failure != nil {
+	if failure := validateRuntimeFields(source, contract, rows); failure != nil {
 		return xerror.Wrapf(
 			"%s: %w",
 			failure.Summary(),

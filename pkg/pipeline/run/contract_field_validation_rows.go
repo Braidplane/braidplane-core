@@ -5,6 +5,16 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/pipeline/payload"
 )
 
+func validateRuntimeFields(source *StepResult, contract *payload.Contract, rows []map[string]any) *payload.ContractFieldValidationError {
+	if data, ok := source.Payload(); ok && data.Representation == model.ContractRepresentationJSON {
+		return payload.ValidateContractFieldPaths(contract, rows)
+	}
+	if shouldCoerceContractFieldValidationRows(source, contract) {
+		rows = payload.CoerceContractFieldValidationRows(contract, rows)
+	}
+	return payload.ValidateContractFieldValues(contract, rows)
+}
+
 // shouldCoerceContractFieldValidationRows reports whether a runtime boundary is
 // allowed to normalize serialized scalar values before field validations run.
 func shouldCoerceContractFieldValidationRows(source *StepResult, contract *payload.Contract) bool {
@@ -12,9 +22,6 @@ func shouldCoerceContractFieldValidationRows(source *StepResult, contract *paylo
 		return false
 	}
 
-	if data, ok := source.Payload(); ok && data.Representation == model.ContractRepresentationJSON {
-		return false
-	}
 	switch contract.Representation {
 	case model.ContractRepresentationRows, model.ContractRepresentationCSV:
 		return true

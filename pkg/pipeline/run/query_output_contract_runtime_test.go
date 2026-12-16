@@ -400,3 +400,31 @@ func loadRuntimeQueryOutputContractFromYAML(t *testing.T, data string) *payload.
 	require.NotNil(t, pipeline.Steps[0].Query.OutputContract)
 	return pipeline.Steps[0].Query.OutputContract
 }
+
+func TestLiteralColumnCannotHideInexactNestedDecimal(t *testing.T) {
+	precision, scale := 5, 2
+	contract := &payload.Contract{Fields: []payload.ContractField{{
+		Name: "profile.price", Type: model.ContractFieldTypeValueDecimal, Required: true, Precision: &precision, Scale: &scale,
+	}}}
+	for _, execution := range []*result.ExecutionResult{
+		result.NewHTTPResult(&result.HTTPResult{
+			Headers: map[string]string{"Content-Type": "application/json"},
+			Body:    []byte(`{"profile.price":"1.00","profile":{"price":"1.001"}}`),
+		}, 0, nil),
+		result.NewSQLResult("postgres", &result.SQLResult{
+			Rows:     []map[string]any{{"profile.price": "1.00", "profile": map[string]any{"price": "1.001"}}},
+			RowCount: 1,
+		}, 0, nil),
+	} {
+		for _, err := range []error{
+			ValidateQueryOutputContractAtRuntime(execution, contract),
+			ValidateSinkInputContract(NewStepResult(execution), contract),
+		} {
+			var failure *payload.ContractFieldValidationError
+			require.ErrorAs(t, err, &failure)
+			require.Equal(t, "profile.price", failure.FieldName)
+			require.Equal(t, payload.ContractValidationRuleType, failure.Rule)
+			require.NotContains(t, err.Error(), "1.001")
+		}
+	}
+}
