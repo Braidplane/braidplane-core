@@ -105,7 +105,7 @@ repaired execution      b6fdae55618c123d776004d4dc526a0a260de622c3da20fccd4e216f
 ## Public CLI rehearsal
 
 On 16 December 2026, the public CLI and worker at `6c42556cdd0906f0f434bc866b2ea237ea507dc0`
-ran the [three-offer walkthrough](../docs-public/getting-started/odcs-supplier.md)
+ran the [three-offer walkthrough](../docs-public/examples/odcs-supplier.md)
 against disposable PostgreSQL 18.6 and a loopback SSH Git repository.
 A synthetic user ran the CLI with a PAT. A second run in a fresh organization
 used the published Bash blocks and a dedicated database role with table grants.

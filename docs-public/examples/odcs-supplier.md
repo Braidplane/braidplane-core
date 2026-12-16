@@ -7,7 +7,7 @@ the new price of €2.40 reaches the catalog.
 
 ## What you need
 
-- An [authenticated CLI](cli.md) and a workspace where you can manage
+- An [authenticated CLI](../getting-started/cli.md) and a workspace where you can manage
   projects, connections, queries, contracts, bindings, deployments and runs.
   Use an existing unprotected environment called `dev`, or substitute yours.
 - An empty PostgreSQL database for this exercise. Use `psql` as its setup
@@ -207,7 +207,7 @@ Both deployed ports should still show `v1` and the original hash.
 The prices stay the same. A successful upsert can change `xmin`, so keep
 this fresh baseline. The new text quality rule and product code uniqueness
 appear as unsupported. Don’t rely on them to catch duplicates. See
-[ODCS support](odcs-support.md) for the full list of checks.
+[ODCS support](../getting-started/odcs-support.md) for the full list of checks.
 
 ## 6. Find the step that rejects each bad offer
 
@@ -295,7 +295,7 @@ git -C repo add pipelines/prices.pipeline.yaml
 git -C repo commit -m 'Read the new Northstar SKU column'
 ```
 
-**With managed Proof**, configure the [assessment target](proof.md#configure-assessments)
+**With managed Proof**, configure the [assessment target](../getting-started/proof.md#configure-assessments)
 for `pipelines/prices.pipeline.yaml` in this project and environment.
 Push the commit to a review branch, open a pull or merge request and
 inspect its receipt for that exact commit. Open the receipt link or run

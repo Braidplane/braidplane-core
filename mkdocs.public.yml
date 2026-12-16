@@ -61,7 +61,6 @@ nav:
       - CLI tutorial: getting-started/first-result-cli.md
       - Pipeline specifications: getting-started/pipeline-specifications.md
       - ODCS support and enforcement: getting-started/odcs-support.md
-      - Verify supplier prices: getting-started/odcs-supplier.md
   - Connectors:
       - Connector directory: connectors/index.md
       - Maturity and evidence: connectors/support-levels.md
@@ -83,13 +82,14 @@ nav:
           - GitLab: connectors/gitlab.md
           - S3: connectors/s3.md
   - Examples:
-      - Choose a recipe: examples/index.md
+      - Choose an example: examples/index.md
+      - Supplier prices with ODCS: examples/odcs-supplier.md
+      - PostgreSQL to S3 walkthrough: getting-started/first-pipeline.md
       - Customer enrichment: examples/http-customer-enrichment.md
       - Settlement reconciliation: examples/settlement-ledger-reconciliation.md
       - Spreadsheet contact overrides: examples/spreadsheet-contact-overrides.md
       - Document inventory projection: examples/document-inventory-projection.md
       - Opaque file archive: examples/opaque-file-archive.md
-      - PostgreSQL to S3 walkthrough: getting-started/first-pipeline.md
   - API:
       - Reference: api/index.md
       - Public Beta API contract: api/alpha.md
