@@ -15,6 +15,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector/googleworkspace"
 	"github.com/Braidplane/braidplane-core/connector/mongo"
 	"github.com/Braidplane/braidplane-core/connector/s3"
+	pgsource "github.com/Braidplane/braidplane-core/connector/sql/postgres"
 	connectortypes "github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/filestream"
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
@@ -342,6 +343,7 @@ func (b *Broker) ExecuteConnector(
 }
 
 type encryptedResponse struct {
+	PostgresPreview           *pgsource.CaptureSource        `json:"postgres_preview,omitempty"`
 	FTPArtifact               *ftpArtifactResponse           `json:"ftp_artifact,omitempty"`
 	HubSpotUpsertProgress     *crm.UpsertBatchError          `json:"hubspot_upsert_progress,omitempty"`
 	WriteReconciled           bool                           `json:"write_reconciled,omitempty"`
@@ -1172,7 +1174,7 @@ func (b *Broker) submitAndWait(
 		return encryptedResponse{}, xerror.Wrapf("encrypt execution request: %w", err)
 	}
 	admission := requestAdmission{}
-	if isQueryRequest(kind) || isS3PreparationRequest(kind) || isFTPArtifactKind(kind) {
+	if isQueryRequest(kind) || isS3PreparationRequest(kind) || isFTPArtifactKind(kind) || kind == kindPostgresPreview {
 		if err := json.Unmarshal(plaintext, &admission); err != nil {
 			recordBrokerOutcome(kind, "error", startedAt)
 			return encryptedResponse{}, xerror.Wrapf("decode execution admission: %w", err)
@@ -1526,7 +1528,7 @@ func executionMayHaveExternalSideEffects(kind string) bool {
 		return false
 	}
 	switch kind {
-	case "connection_test", kindSchema,
+	case "connection_test", kindSchema, kindPostgresPreview,
 		kindDelegatedProposalRefresh, "transform", kindGitSource, kindDelegatedProjectGitSource, kindReviewedBackendSnapshot, kindGitBranchList, kindDelegatedGitBranchList, kindPrepareS3Write,
 		kindDelegatedPipelineGitHubRead, kindDelegatedPipelineGitLabRead, kindDelegatedPipelineBigQuery, kindDelegatedPipelineS3Preparation, kindFTPArtifactPrepare, kindFTPArtifactRead:
 		return false
@@ -1886,6 +1888,8 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 		}
 
 		switch request.Kind {
+		case kindPostgresPreview:
+			response, succeeded = b.processPostgresPreview(execCtx, request, plaintext)
 		case kindFTPArtifactPrepare, kindFTPArtifactPublish, kindFTPArtifactRead:
 			response, succeeded = b.processFTPArtifact(execCtx, request, plaintext)
 		case kindProofMetadata:
@@ -2324,7 +2328,7 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 		OrganizationSlug slug.Slug `json:"organization_slug"`
 		DataSourceSlug   slug.Slug `json:"data_source_slug"`
 	}
-	if isQueryRequest(request.Kind) || isS3PreparationRequest(request.Kind) || request.Kind == kindConnectionTest || isSchemaRequest(request.Kind) || isFTPArtifactKind(request.Kind) {
+	if isQueryRequest(request.Kind) || isS3PreparationRequest(request.Kind) || request.Kind == kindConnectionTest || isSchemaRequest(request.Kind) || isFTPArtifactKind(request.Kind) || request.Kind == kindPostgresPreview {
 		if err := json.Unmarshal(plaintext, &identity); err != nil {
 			return b.finish(ctx, id, claimToken, encryptedResponse{ErrorCode: errorCodeInvalidRequest}, false)
 		}
