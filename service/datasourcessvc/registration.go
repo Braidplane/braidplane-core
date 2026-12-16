@@ -7,11 +7,7 @@ import (
 )
 
 func (s *service) requireNewConnector(id model.DataSourceType) error {
-	switch {
-	case id.IsCustom(), id == model.DataSourceTypeHubSpot:
-		return s.connectorRegistry.Require(id, connector.MethodToken)
-	}
-	return s.connectorRegistry.Require(id, "")
+	return s.connectorRegistry.Require(id, connector.StoredMethod(id, ""))
 }
 
 func storedConnectorMethod(id model.DataSourceType, metadata *repods.CredentialMetadata) string {

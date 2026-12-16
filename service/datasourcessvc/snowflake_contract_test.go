@@ -14,8 +14,9 @@ import (
 func TestSnowflakeUsesDedicatedStaticCredentialLifecycle(t *testing.T) {
 	t.Parallel()
 
-	credentialType := staticCredentialTypeForDataSource(model.DataSourceTypeSnowflake)
+	credentialType, err := staticCredentialTypeForDataSource(model.DataSourceTypeSnowflake)
 
+	require.NoError(t, err)
 	require.Equal(t, credentialssvc.StaticCredentialTypeSnowflake, credentialType)
 }
 
