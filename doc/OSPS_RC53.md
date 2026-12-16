@@ -62,7 +62,7 @@ Keep sensitive evidence private under [the security policy](../SECURITY.md).
 | OSPS-LE-02.01 | Met | Core source uses [Apache-2.0](https://opensource.org/license/apache-2-0). doc/RELEASE_RIGHTS.md distinguishes third-party terms and trademarks. |
 | OSPS-LE-02.02 | Unverified | The release inventories leave license determinations unresolved and lack separate binary inventories. Reconcile shipped components against notices and confirm eligible terms for each artifact on both platforms. |
 | OSPS-LE-03.01 | Met | The candidate root LICENSE contains Apache License 2.0. |
-| OSPS-LE-03.02 | Met | Both release tags point to the source tree containing LICENSE. This satisfies the released-source option for Core's license. Third-party terms remain open above. |
+| OSPS-LE-03.02 | Unverified | Both source tags include Core’s LICENSE. Check each shipped license against the released source or accompanying license files and record its location for both platforms, including Edge and PostgreSQL images. |
 | OSPS-VM-02.01 | Met | SECURITY.md gives an email address, private GitHub reporting route, triage owner and disclosure process. Contact publication does not establish mailbox delivery or response times. |
 
 ### Source and dependencies
