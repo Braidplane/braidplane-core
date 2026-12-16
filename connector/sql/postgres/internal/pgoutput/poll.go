@@ -21,8 +21,8 @@ var (
 )
 
 // Poll reads one bounded window. The caller authorizes the connection,
-// holds the relation lock, controls DDL and rechecks the publication after
-// the read. Poll closes the dedicated connection, even on failure.
+// controls DDL and assigns both dedicated connections to the same primary
+// and login. Poll closes both connections, even on failure.
 //
 // Under the session lock, progress must obtain the authorized Core claim
 // for the inspected identity and return only its authenticated committed
@@ -33,15 +33,8 @@ type Poll struct {
 	Rows, Bytes int
 }
 
-func (p Poll) Read(ctx context.Context, conn *pgx.Conn, progress func(context.Context, SlotState) (uint64, error)) ([]Commit, error) {
-	if conn == nil {
-		return nil, errPoll
-	}
-	ctx, cancel := context.WithTimeout(ctx, maxDuration)
-	defer cancel()
-	defer func() { _ = conn.Close(ctx) }()
-	if !providercall.HasCheck(ctx) || progress == nil || conn.IsClosed() ||
-		conn.Config().MaxProtocolMessageBodyLen <= 0 || conn.Config().MaxProtocolMessageBodyLen > maxBytes ||
+func (p Poll) read(ctx context.Context, conn *pgx.Conn, progress func(context.Context, SlotState) (uint64, error)) ([]Commit, error) {
+	if conn.Config().MaxProtocolMessageBodyLen <= 0 || conn.Config().MaxProtocolMessageBodyLen > maxBytes ||
 		!slotName.MatchString(p.Enrolled.Slot) || !publicationName.MatchString(p.Relation.publicationName) ||
 		p.Rows < 1 || p.Rows > maxRows || p.Bytes < 1 || p.Bytes > maxBytes {
 		return nil, ErrWindow

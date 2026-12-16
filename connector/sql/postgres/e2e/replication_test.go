@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -147,20 +148,13 @@ func TestPGOutputHandoff(t *testing.T) {
 		return 0, nil
 	}
 	denied := connect(ctx, streamConfig)
-	_, err = poll.Read(ctx, denied, unexpected)
+	_, err = poll.Read(ctx, connect(ctx, streamConfig), denied, unexpected)
 	require.Error(t, err)
 	require.True(t, denied.IsClosed())
 
 	read := func(saved uint64, budget int, denyFeedback bool) []pgoutput.Commit {
 		waitForSlot(t, ctx, writer, inactive, slot)
-		guard := connect(ctx, readerConfig)
-		defer func() { require.NoError(t, guard.Close(ctx)) }()
-		tx, err := guard.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
-		require.NoError(t, err)
-		defer func() { require.NoError(t, tx.Rollback(ctx)) }()
-		current, err := pgoutput.InspectRelation(ctx, tx, "handoff_feed", "handoff", "items")
-		require.NoError(t, err)
-		require.NoError(t, current.Check(relation))
+		guard := connect(ctx, streamConfig)
 		c := connect(ctx, streamConfig)
 		defer func() { _ = c.Close(ctx) }()
 		checked := false
@@ -176,13 +170,14 @@ func TestPGOutputHandoff(t *testing.T) {
 			}
 			return nil
 		})
-		poll := pgoutput.Poll{Enrolled: enrolled, Relation: current, Rows: 4, Bytes: budget}
-		batch, err := poll.Read(authorized, c, func(ctx context.Context, state pgoutput.SlotState) (uint64, error) {
+		poll := pgoutput.Poll{Enrolled: enrolled, Relation: relation, Rows: 4, Bytes: budget}
+		batch, err := poll.Read(authorized, guard, c, func(ctx context.Context, state pgoutput.SlotState) (uint64, error) {
 			require.NoError(t, state.Resume(baseline.Primary, saved))
 			require.Equal(t, start, state.Confirmed)
 			return saved, nil
 		})
 		require.True(t, c.IsClosed())
+		require.True(t, guard.IsClosed())
 		require.True(t, checked)
 		if denyFeedback {
 			require.ErrorIs(t, err, context.Canceled)
@@ -190,8 +185,16 @@ func TestPGOutputHandoff(t *testing.T) {
 			return nil
 		}
 		require.NoError(t, err)
-		require.Len(t, batch, 1)
-		return batch
+		require.Len(t, batch.Commits, 1)
+		require.Equal(t, batch.Commits[0].End, batch.End)
+		var encoded pgoutput.Capture
+		require.NoError(t, json.Unmarshal(batch.Data, &encoded))
+		require.Equal(t, enrolled.Digest, encoded.Source)
+		require.Equal(t, saved, encoded.After)
+		require.Equal(t, batch.End, encoded.End)
+		require.Len(t, encoded.Transactions, 1)
+		require.Len(t, encoded.Transactions[0].Changes, len(batch.Commits[0].Changes))
+		return batch.Commits
 	}
 	// The two commits fit in 260 wire bytes. Their five decoded row
 	// images need 262 bytes. Read ahead and reconnect at the first end.
@@ -218,13 +221,33 @@ func TestPGOutputHandoff(t *testing.T) {
 	require.Equal(t, "1102", *later.Changes[0].After[0])
 	require.Greater(t, later.End, original.End)
 
-	// The catalog connection saw a complete publication. Check it again
-	// on the replication connection before touching the Core claim.
+	// Change the publication while streaming. The final inspection must
+	// see a fresh catalog snapshot and discard the whole result.
 	waitForSlot(t, ctx, writer, inactive, slot)
-	exec("ALTER PUBLICATION handoff_feed SET (publish='insert, update, truncate')")
-	changed := connect(ctx, streamConfig)
-	_, err = poll.Read(providercall.WithCheck(ctx, func(context.Context) error { return nil }), changed, unexpected)
+	guard := connect(ctx, streamConfig)
+	stream := connect(ctx, streamConfig)
+	drifted := false
+	alter := providercall.WithCheck(ctx, func(context.Context) error {
+		var active bool
+		require.NoError(t, writer.QueryRow(ctx, "SELECT active FROM pg_replication_slots WHERE slot_name=$1", slot).Scan(&active))
+		if active && !drifted {
+			checkContender()
+			exec("ALTER PUBLICATION handoff_feed SET (publish='insert, update, truncate')")
+			drifted = true
+		}
+		return nil
+	})
+	dropped, err := poll.Read(alter, guard, stream, func(context.Context, pgoutput.SlotState) (uint64, error) { return original.End, nil })
+	require.True(t, drifted)
+	require.Zero(t, dropped)
 	var invalid *xerror.Error
+	require.ErrorAs(t, err, &invalid)
+	require.Equal(t, "PGOUTPUT_PUBLICATION", invalid.Code())
+	require.True(t, guard.IsClosed())
+	waitForSlot(t, ctx, writer, inactive, slot)
+	changed := connect(ctx, streamConfig)
+	_, err = poll.Read(providercall.WithCheck(ctx, func(context.Context) error { return nil }), connect(ctx, streamConfig), changed, unexpected)
+	invalid = nil
 	require.ErrorAs(t, err, &invalid)
 	require.Equal(t, "PGOUTPUT_PUBLICATION", invalid.Code())
 	require.True(t, changed.IsClosed())
