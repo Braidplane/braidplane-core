@@ -132,8 +132,10 @@ and its exact proxy path on the frontend. The backend derives the tenant from
 the verified access grant, uses the shared authorization and write-admission
 checks, and calls the existing application services. Distribution composition
 can register tools with reviewed Core policy bindings. The public reference
-comes from the Core catalog and OpenAPI source. See [the MCP schema and
-transport contract](MCP_SCHEMA_CONTRACT.md).
+comes from the Core catalog and OpenAPI source. The `plugins` package
+embeds the same reviewed Markdown files used by the optional client plugin.
+The HTTP catalog owns MCP skill discovery, grant filtering and resource reads.
+See [the MCP schema and transport contract](MCP_SCHEMA_CONTRACT.md).
 
 Browser consent uses the issuer's same-origin Core login and requires a
 cookie session and CSRF proof. The prompt shows the client, redirect origin,

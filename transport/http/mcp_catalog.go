@@ -127,8 +127,15 @@ func (s *server) newMCPCatalog(extra []MCPToolRegistration) (*mcpCatalog, error)
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "braidplane", Version: mcpProductVersion()}, &mcp.ServerOptions{
 		SupportedProtocolVersions: mcpProtocolVersions,
-		Capabilities:              &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
+		Capabilities:              &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}, Resources: &mcp.ResourceCapabilities{}},
+		SetCacheable: func(_ context.Context, _ mcp.Request, cache *mcp.Cacheable) {
+			cache.CacheScope = "private"
+		},
 	})
+	skills, err := registerMCPSkills(server, entries)
+	if err != nil {
+		return nil, err
+	}
 	for _, entry := range entries {
 		err := addMCPTool(server, entry.tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			return s.callMCPTool(ctx, entry, req), nil
@@ -139,33 +146,38 @@ func (s *server) newMCPCatalog(extra []MCPToolRegistration) (*mcpCatalog, error)
 	}
 	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-			if method != "tools/list" {
+			switch method {
+			case "resources/list":
+				return skills.listResources(ctx, entries, req.(*mcp.ListResourcesRequest).Params)
+			case "tools/list":
+				list := req.(*mcp.ListToolsRequest)
+				cursor := ""
+				if list.Params != nil {
+					cursor = list.Params.Cursor
+				}
+				envelope, err := jsonrpc.EncodeMessage(&jsonrpc.Response{ID: list.ID})
+				if err != nil {
+					return nil, &jsonrpc.Error{Code: -32603, Message: "Invalid MCP catalog request identifier"}
+				}
+				return listMCPTools(ctx, entries, cursor, mcpMaxResultBytes-len(envelope)-mcpEnvelopeAllowance)
+			default:
 				result, err := next(ctx, method, req)
 				if err != nil {
 					return result, err
 				}
 				switch info := result.(type) {
 				case *mcp.DiscoverResult:
-					info.Instructions = mcpRunFailureInstructions(ctx, entries)
-					info.Cacheable = mcp.Cacheable{CacheScope: "private"}
+					if req.(*mcp.ServerRequest[*mcp.DiscoverParams]).ProtocolVersion() == mcpModern {
+						info.Capabilities.AddExtension("io.modelcontextprotocol/skills", nil)
+					}
+					info.Instructions = skills.instructions(ctx, entries)
 				case *mcp.InitializeResult:
-					info.Instructions = mcpRunFailureInstructions(ctx, entries)
+					info.Instructions = skills.instructions(ctx, entries)
 				}
 				return result, nil
 			}
-			list := req.(*mcp.ListToolsRequest)
-			cursor := ""
-			if list.Params != nil {
-				cursor = list.Params.Cursor
-			}
-			envelope, err := jsonrpc.EncodeMessage(&jsonrpc.Response{ID: list.ID})
-			if err != nil {
-				return nil, &jsonrpc.Error{Code: -32603, Message: "Invalid MCP catalog request identifier"}
-			}
-			return listMCPTools(ctx, entries, cursor, mcpMaxResultBytes-len(envelope)-mcpEnvelopeAllowance)
 		}
 	})
-	server.AddReceivingMiddleware(mcpDeploymentDiscoveryMiddleware(entries))
 	// Use the registered REST route even when a distribution adds another name for an operation.
 	byOperation := make(map[string]mcpClientBudget)
 	for _, tool := range contracts {
@@ -183,12 +195,8 @@ func (s *server) newMCPCatalog(extra []MCPToolRegistration) (*mcpCatalog, error)
 }
 
 func mcpRunFailureInstructions(ctx context.Context, entries []mcpCatalogEntry) string {
-	for _, name := range []string{"list_pipeline_runs", "read_run_progress"} {
-		if !slices.ContainsFunc(entries, func(entry mcpCatalogEntry) bool {
-			return entry.Name == name && entry.available() && authorization.DelegatedOperationInScope(ctx, entry.PolicyOperation)
-		}) {
-			return ""
-		}
+	if !mcpToolsListed(ctx, entries, "list_pipeline_runs", "read_run_progress") {
+		return ""
 	}
 	return "Why did last night's run fail? Use list_pipeline_runs then read_run_progress.\n" +
 		"Use the selected project_slug and environment_slug. Filter runs with query.status set to failed. " +
@@ -278,6 +286,17 @@ func (entry mcpCatalogEntry) available() bool {
 
 func (entry mcpCatalogEntry) listed(ctx context.Context) bool {
 	return entry.available() && authorization.DelegatedOperationInScope(ctx, entry.PolicyOperation)
+}
+
+func mcpToolsListed(ctx context.Context, entries []mcpCatalogEntry, names ...string) bool {
+	for _, name := range names {
+		if !slices.ContainsFunc(entries, func(entry mcpCatalogEntry) bool {
+			return entry.Name == name && entry.listed(ctx)
+		}) {
+			return false
+		}
+	}
+	return true
 }
 
 func listMCPTools(ctx context.Context, entries []mcpCatalogEntry, cursor string, budget int) (*mcp.ListToolsResult, error) {

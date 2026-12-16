@@ -259,7 +259,7 @@ func validateMCPWireRequest(c fiber.Ctx) (mcpWireRequest, bool, error) {
 		return mcpWireRequest{}, false, c.SendStatus(fiber.StatusRequestEntityTooLarge)
 	}
 	if version == mcpModern && id != nil {
-		// Apply the same name mirror rules before rejecting an unsupported method.
+		// Check the mirror even for methods Core does not implement.
 		switch method {
 		case "tools/call", "prompts/get", "resources/read":
 			nameValue := params.Name
@@ -281,15 +281,20 @@ func validateMCPWireRequest(c fiber.Ctx) (mcpWireRequest, bool, error) {
 			return mcpWireRequest{}, false, mcpRPCError(c, 400, id, -32602, "MCP client capabilities metadata is required", nil)
 		}
 	}
+	wire := mcpWireRequest{tool: name, id: id, responseLimit: budget.response}
 	switch method {
-	case "initialize", "notifications/initialized", "notifications/cancelled", "server/discover", "ping", "tools/list", "tools/call":
-		return mcpWireRequest{tool: name, id: id, responseLimit: budget.response}, true, nil
-	default:
-		if id == nil {
-			return mcpWireRequest{}, false, c.Status(fiber.StatusAccepted).Send(nil)
+	case "initialize", "notifications/initialized", "notifications/cancelled", "server/discover", "ping",
+		"tools/list", "tools/call", "resources/list", "resources/templates/list", "resources/read":
+		return wire, true, nil
+	case "skills/list", "skills/get":
+		if version == mcpModern {
+			return wire, true, nil
 		}
-		return mcpWireRequest{}, false, mcpRPCError(c, 404, id, -32601, "Method not found", nil)
 	}
+	if id == nil {
+		return mcpWireRequest{}, false, c.Status(fiber.StatusAccepted).Send(nil)
+	}
+	return mcpWireRequest{}, false, mcpRPCError(c, 404, id, -32601, "Method not found", nil)
 }
 
 func matchesMCPName(header string, raw json.RawMessage) bool {
@@ -414,7 +419,7 @@ func sanitizeMCPWireResponse(c fiber.Ctx, id json.RawMessage, limit int) error {
 	case -32601:
 		return mcpRPCError(c, status, id, -32601, "Method not found", nil)
 	case -32602:
-		return mcpRPCError(c, status, id, -32602, "Invalid MCP parameters or unknown tool", nil)
+		return mcpRPCError(c, status, id, -32602, "Invalid MCP parameters or unknown tool, resource or skill", nil)
 	default:
 		return mcpRPCError(c, status, id, reply.Error.Code, "MCP request failed", nil)
 	}
