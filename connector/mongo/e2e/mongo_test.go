@@ -352,6 +352,42 @@ func TestMongoDBFindWithOrderedSortAndKeyset(t *testing.T) {
 	require.Equal(t, "a", second[1]["_id"])
 }
 
+func TestMongoDBUpdatePreservesInt64Literals(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires MongoDB")
+	}
+	t.Parallel()
+	ctx := t.Context()
+	cfg, creds := testMongoConfig(), testMongoCredentials()
+	cfg.Database += "_integer_literals"
+	address := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
+	owner, err := mongo.Connect(options.Client().SetHosts([]string{address}).SetDirect(true).
+		SetAuth(options.Credential{AuthSource: cfg.AuthDatabase, Username: creds.Username, Password: creds.Password}))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, owner.Disconnect(context.WithoutCancel(ctx))) })
+	docs := owner.Database(cfg.Database).Collection(fmt.Sprintf("orders_%d", time.Now().UnixNano()))
+	t.Cleanup(func() { require.NoError(t, docs.Drop(context.WithoutCancel(ctx))) })
+	const target = int64(1<<53 + 1)
+	_, err = docs.InsertMany(ctx, []bson.M{{"_id": target - 1}, {"_id": target}})
+	require.NoError(t, err)
+	conn, err := mongoconnector.New(transportsecurity.WithPlaintext(ctx), cfg, creds)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+
+	_, err = executeMongo(ctx, conn, map[string]any{
+		"collection": docs.Name(),
+		"operation":  "update_one",
+		"filter":     bson.M{"_id": target},
+		"update":     bson.M{"$set": bson.M{"reference": target + 2}},
+	}, nil)
+	require.NoError(t, err)
+	var changed, neighbor bson.M
+	require.NoError(t, docs.FindOne(ctx, bson.M{"_id": target}).Decode(&changed))
+	require.NoError(t, docs.FindOne(ctx, bson.M{"_id": target - 1}).Decode(&neighbor))
+	require.Equal(t, bson.M{"_id": target, "reference": target + 2}, changed)
+	require.Equal(t, bson.M{"_id": target - 1}, neighbor)
+}
+
 func TestMongoDBPipelineUpdateWarnsWhenOnlySomeDocumentsChanged(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires MongoDB")

@@ -24,6 +24,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/connector/schemaquota"
 	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/hostguard"
+	"github.com/Braidplane/braidplane-core/pkg/jsonvalue"
 	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -265,7 +266,7 @@ func (c *Connector) Execute(
 	}
 
 	var rawStatement map[string]any
-	if err := json.Unmarshal(queryData, &rawStatement); err != nil {
+	if err := jsonvalue.Unmarshal(queryData, &rawStatement); err != nil {
 		durationMs := time.Since(start).Milliseconds()
 		return result.NewMongoDBResult(
 			nil,
