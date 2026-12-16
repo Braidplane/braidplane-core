@@ -7272,6 +7272,40 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/workflow-use:
+    post:
+      summary: Review or decide how a saved Google query may share results
+      description: An organization administrator with query execution permission uses a browser session to request a review, then returns its fingerprint to approve or withdraw the displayed use.
+      tags: [queries]
+      operationId: decideQueryWorkflowUse
+      security:
+        - SessionAuth: []
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+        - $ref: '#/components/parameters/DataSourceSlugParam'
+        - $ref: '#/components/parameters/QuerySlugParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkflowUseRequest'
+      responses:
+        '200':
+          description: Server-resolved review and current decision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowUseReview'
+        '400':
+          description: Invalid or outdated review
+        '401':
+          description: Browser session required
+        '403':
+          description: Permission denied
+        '404':
+          description: Unknown operation
+
   /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/execute:
     post:
       summary: Execute a query
@@ -10244,6 +10278,41 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+
+  /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/workflow-use:
+    post:
+      summary: Review or decide how a deployed Google pipeline may share results
+      description: An organization administrator with pipeline execution permission uses a browser session to request a review, then returns its fingerprint to approve or withdraw the displayed use.
+      tags: [pipelines]
+      operationId: decidePipelineWorkflowUse
+      security:
+        - SessionAuth: []
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+        - $ref: '#/components/parameters/ProjectSlugParam'
+        - $ref: '#/components/parameters/EnvironmentSlugParam'
+        - $ref: '#/components/parameters/PipelineSlugParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkflowUseRequest'
+      responses:
+        '200':
+          description: Server-resolved review and current decision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowUseReview'
+        '400':
+          description: Invalid or outdated review
+        '401':
+          description: Browser session required
+        '403':
+          description: Permission denied
+        '404':
+          description: Unknown operation
 
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:execute:
     post:
@@ -27837,6 +27906,32 @@ components:
       required:
         - notifications
         - has_more
+
+    WorkflowUseRequest:
+      type: object
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [review, approve, withdraw]
+        fingerprint:
+          type: string
+    WorkflowUseReview:
+      type: object
+      required: [fingerprint, notice, scope, status]
+      properties:
+        fingerprint:
+          type: string
+        notice:
+          type: string
+        scope:
+          type: object
+          additionalProperties: true
+        status:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
 
     ExecuteQueryRequest:
       type: object

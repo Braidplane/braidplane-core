@@ -15,6 +15,9 @@ templ PipelineDetailPageContent(orgSlug string, activeProjectSlug string, active
 		}
 	}}
 	<div id="pipeline-detail-panel-slot" class="min-w-0">
+ if pipeline!=nil && activeProjectSlug!="" && activeEnvironmentSlug!="" && permissions.Can("organizations","update") && permissions.Can("pipelines","execute"){
+ @WorkflowUse("/orgs/"+orgSlug+"/projects/"+activeProjectSlug+"/pipelines/"+pipelineSlug+"/workflow-use",activeEnvironmentSlug)
+ }
 		@EntityDetailHeader(func() string {
 			if pipeline != nil {
 				return string(pipeline.Name)

@@ -48,6 +48,8 @@ acceptMemberInvitation,credential_boundary,Invitation acceptance,accepts an offe
 acceptMyMemberInvitation,credential_boundary,Invitation acceptance,accepts an offered organization membership,verified recipient and their pending invitations,Verify a delegated credential cannot accept an invitation or gain membership
 acknowledgeNotification,tool,,,,
 attachDataSourceOrganizationGitLabConnection,tool,Shared GitLab grant renewal,attaches the existing shared GitLab grant to the exact saved source and tests that binding,,Verify source update alone cannot refresh the shared grant and attachment succeeds after separately authorized renewal.
+decidePipelineWorkflowUse,workflow_stage,Google workflow approval,product state change,First-party browser,Review recipients and retention before deciding
+decideQueryWorkflowUse,workflow_stage,Google workflow approval,product state change,First-party browser,Review recipients and retention before deciding
 authorizeOrganizationGitHubAppConnection,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 authorizeProofObservation,workflow_stage,Proof observation review,confirms the exact preview through the native REST intent,Native REST intent token,Verify the native token cannot cross accounts and is absent from MCP
 bootstrapPipelineCheckpoints,tool,,,,

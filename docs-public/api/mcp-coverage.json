@@ -1888,6 +1888,60 @@
       }
     },
     {
+      "id": "decidePipelineWorkflowUse",
+      "status": "workflow_stage",
+      "workflow": "Google workflow approval",
+      "effects": "product state change",
+      "sensitiveChannel": "First-party browser",
+      "acceptance": "Review recipients and retention before deciding",
+      "policy": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/workflow-use",
+        "scope": "tenant",
+        "principals": [
+          "session"
+        ],
+        "permissions": [
+          "organizations:update",
+          "pipelines:execute",
+          "datasources:read",
+          "queries:read"
+        ],
+        "selectors": [
+          "organizations:update=organization",
+          "pipelines:execute=deployed_pipelines",
+          "datasources:read=datasources",
+          "queries:read=queries|datasources"
+        ],
+        "conditions": "Only a browser session may decide workflow use"
+      }
+    },
+    {
+      "id": "decideQueryWorkflowUse",
+      "status": "workflow_stage",
+      "workflow": "Google workflow approval",
+      "effects": "product state change",
+      "sensitiveChannel": "First-party browser",
+      "acceptance": "Review recipients and retention before deciding",
+      "policy": {
+        "method": "POST",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/workflow-use",
+        "scope": "tenant",
+        "principals": [
+          "session"
+        ],
+        "permissions": [
+          "organizations:update",
+          "queries:execute"
+        ],
+        "selectors": [
+          "organizations:update=organization",
+          "queries:execute=queries"
+        ],
+        "conditions": "Only a browser session may decide workflow use"
+      }
+    },
+    {
       "id": "declineMemberInvitation",
       "status": "credential_boundary",
       "workflow": "Invitation response",

@@ -25,6 +25,7 @@ import (
 	domainvalidate "github.com/Braidplane/braidplane-core/pkg/structvalidate"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
+	"github.com/Braidplane/braidplane-core/service/workflowuse"
 )
 
 var errSinkConfigurationInvalid = writegate.ErrPreparationFailed
@@ -109,6 +110,9 @@ func NewSinkRuntime(
 }
 
 func (s *sinkRuntime) Execute(ctx context.Context, input *SinkRuntimeInput) error {
+	if err := workflowuse.Check(ctx); err != nil {
+		return err
+	}
 	if input != nil {
 		input.DeliveryOutcome = "failed"
 	}

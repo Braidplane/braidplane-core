@@ -40,6 +40,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
+	"github.com/Braidplane/braidplane-core/service/workflowuse"
 )
 
 const (
@@ -1119,6 +1120,16 @@ func (r *Runner) Replay(
 		return nil, ErrReplayRunNotFound.WithPublicDetail("Retained repair inputs are unavailable or incomplete. Reconcile provider effects before starting a new evaluation, which reads sources again.")
 	}
 
+	for _, step := range checkpoint.Pipeline.Steps {
+		if q := step.Query; q != nil && (q.OperationType == "google_workspace" || q.OperationType == "bigquery") {
+			if _, ok := workflowuse.FromContext(ctx); !ok {
+				return nil, workflowuse.ErrDenied
+			}
+			if err := workflowuse.Check(ctx); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if checkpoint.Pipeline.UsesArtifactHandoff() {
 		return nil, ErrReplayUnsafe.WithPublicDetail("Artifact pipelines do not support generic recovery.")
 	}
@@ -1479,7 +1490,9 @@ func (r *Runner) Run(
 	}
 
 	workerObservedAt := runStartedAt.UTC()
+	guard, _ := workflowuse.FromContext(ctx)
 	timeline := pipelinerun.RunTimeline{
+		WorkflowDigest:     guard.Digest,
 		WorkerLossBlocker:  workerLossBlocker(checkpointPipeline, operations, *snapshot),
 		SinkReplayIdentity: sinkReplayIdentity(runSlugValue, req.ReplayOfRunSlug, req.Source),
 		CompiledPlanDigest: req.CompiledPlanDigest, WorkerObservedAt: &workerObservedAt,
@@ -1786,6 +1799,9 @@ func (r *Runner) Run(
 		// Bound the complete retained artifact, including plans and all intermediate outputs.
 		if beforeSink && len(encoded) > 10*1024*1024 {
 			return unavailable
+		}
+		if err := workflowuse.Check(ctx); err != nil {
+			return err
 		}
 		if err := r.store.SaveCheckpoint(ctx, req.OrgSlug, req.ProjectSlug, req.EnvironmentSlug, timeline.RunSlug, checkpoint); err != nil {
 			return err

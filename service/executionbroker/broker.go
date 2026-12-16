@@ -2430,6 +2430,19 @@ func (b *Broker) executeConnector(
 	requestID, claimToken uuid.UUID,
 	payload queriessvc.ConnectorExecutionRequest,
 ) (*result.ExecutionResult, error) {
+	checkUse := func(child context.Context) error {
+		return queriessvc.CheckWorkflowDispatch(child, b.txm, payload, time.Now().UTC())
+	}
+	if err := checkUse(ctx); err != nil {
+		return nil, err
+	}
+	if payload.Workflow != nil {
+		if providercall.HasCheck(ctx) {
+			ctx = providercall.WithAdditionalCheck(ctx, checkUse)
+		} else {
+			ctx = providercall.WithCheck(ctx, checkUse)
+		}
+	}
 	ctx, bindErr := bindSourceCheckpoint(ctx, payload)
 	if bindErr != nil {
 		return nil, bindErr

@@ -7,11 +7,12 @@ import (
 	"regexp"
 	"testing"
 
-	"github.com/Braidplane/braidplane-core/service/githubappsvc"
-	"github.com/Braidplane/braidplane-core/service/proofreceiptsvc"
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/gofiber/fiber/v3"
 	"github.com/stretchr/testify/require"
+
+	"github.com/Braidplane/braidplane-core/service/githubappsvc"
+	"github.com/Braidplane/braidplane-core/service/proofreceiptsvc"
 )
 
 // Keep the reviewed anonymous entry points separate from inherited protection.
@@ -45,6 +46,8 @@ func TestOpenAPISecurityMatchesRuntimeRoutes(t *testing.T) {
 
 		"disconnectOrganizationGitHubAppConnection": true,
 		"startOrganizationGitHubAppInstall":         true,
+		"decidePipelineWorkflowUse":                 true,
+		"decideQueryWorkflowUse":                    true,
 		"authorizeOrganizationGitHubAppConnection":  true,
 		"deleteRevokedAPIKey":                       true,
 	}

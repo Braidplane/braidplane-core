@@ -273,6 +273,7 @@ func (c *blockingConnector) TestConnection(ctx context.Context) error {
 	c.cancelled.Store(true)
 	return ctx.Err()
 }
+
 func (*blockingConnector) Close() error { return nil }
 
 type recordingQueryConnector struct {
@@ -596,7 +597,7 @@ func TestProcessQueryPreservesOnlyPublicDetail(t *testing.T) {
 			require.NoError(t, err)
 			payload, err := marshalRequestPlaintext(kindQuery, queriessvc.ConnectorExecutionRequest{
 				OrganizationSlug: slug.Slug("acme"), DataSourceSlug: slug.Slug("source"),
-				DataSourceType: model.DataSourceTypeGoogleWorkspace,
+				DataSourceType: model.DataSourceTypePostgres,
 				ConfigVersion:  "config-v1", CredentialVersion: "credential-v1",
 				CredentialReference: "secret/2026-10-18T10:00:00Z",
 				Limits:              connectortypes.ExecutionLimits{ReadOnly: true, MaxResponseBytes: 1024},

@@ -70,6 +70,7 @@ nav:
           - PostgreSQL: connectors/postgresql.md
           - MySQL: connectors/mysql.md
           - Google Workspace: connectors/google-workspace.md
+          - Google data sharing: connectors/google-workflow-use.md
           - BigQuery: connectors/bigquery.md
           - Snowflake: connectors/snowflake.md
           - MongoDB: connectors/mongodb.md

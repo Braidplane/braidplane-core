@@ -1,5 +1,7 @@
 # Google Workspace
 
+Before running a saved read or deploying a report, [review Google data sharing](google-workflow-use.md).
+
 ## Integration status
 
 **Preview.** [Support levels and provider evidence](support-levels.md#evidence-record)

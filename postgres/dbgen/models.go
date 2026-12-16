@@ -749,6 +749,18 @@ type GitlabProposalConnectionBinding struct {
 	ProviderCredentialID string
 }
 
+type GooglePipelineDecision struct {
+	DeploymentID int64
+	Decision     []byte
+	Digest       string
+}
+
+type GoogleWorkflowDecision struct {
+	QueryID  int64
+	Decision []byte
+	Digest   string
+}
+
 type InstanceAdminAudit struct {
 	ID               int
 	TargetUserSlug   string
@@ -2013,12 +2025,13 @@ type Query struct {
 }
 
 type QueryExecution struct {
-	ID         int
-	QueryID    int64
-	Slug       slug.Slug
-	Status     string
-	Result     []byte
-	ExecutedAt pgtype.Timestamptz
+	ID             int
+	QueryID        int64
+	Slug           slug.Slug
+	Status         string
+	Result         []byte
+	ExecutedAt     pgtype.Timestamptz
+	WorkflowDigest string
 }
 
 type QueryParameter struct {

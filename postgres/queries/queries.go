@@ -333,7 +333,7 @@ func (r *repository) CreateExecution(
 		DataSourceSlug: dsSlug,
 		QuerySlug:      querySlug,
 		Status:         params.Status,
-		Result:         params.Result,
+		Result:         params.Result, WorkflowDigest: params.WorkflowDigest,
 	}
 	row, err := queries.CreateQueryExecution(ctx, sqlcParams)
 	if err != nil {
