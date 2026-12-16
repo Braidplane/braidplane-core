@@ -49,7 +49,7 @@ type runWriter struct {
 
 type runStore struct {
 	txm                     postgres.TransactionManager
-	runWriter               pipelinerun.RunPersister
+	runWriter               *runWriter
 	incrementalCheckpointDB incrementalcheckpoints.Repository
 }
 
@@ -83,7 +83,7 @@ func newRunWriter(
 	incrementalCheckpointDB incrementalcheckpoints.Repository,
 	notifier notificationsvc.CandidateProducer,
 	runs pipelineruns.Repository,
-) pipelinerun.RunPersister {
+) *runWriter {
 	if notifier == nil {
 		panic("pipelineruntime: notification candidate producer is required")
 	}
@@ -205,6 +205,16 @@ func (p *runWriter) PersistRun(
 	pipeline *pipelinespec.Pipeline,
 	runResult *pipelinerun.RunResult,
 ) error {
+	return p.persist(ctx, orgSlug, projectSlug, environmentSlug, pipeline, runResult, nil)
+}
+
+func (p *runWriter) persist(
+	ctx context.Context,
+	orgSlug, projectSlug, environmentSlug slug.Slug,
+	pipeline *pipelinespec.Pipeline,
+	runResult *pipelinerun.RunResult,
+	commitCapture func(context.Context) error,
+) error {
 	if pipeline == nil {
 		return pipelinerun.ErrNilPipeline
 	}
@@ -318,6 +328,12 @@ func (p *runWriter) PersistRun(
 				}
 			case pipelinerun.IncrementalCheckpointTransitionUnknown:
 				continue
+			}
+		}
+
+		if commitCapture != nil {
+			if err := commitCapture(ctx); err != nil {
+				return xerror.Wrapf("commit PostgreSQL capture: %w", err)
 			}
 		}
 

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
@@ -23,40 +24,10 @@ func TestReaderDelivery(t *testing.T) {
 	ctx := t.Context()
 	pool := e2edb.OpenIsolatedPostgresPool(t, "PostgreSQL reader delivery")
 	txm := postgres.NewTransactionManager(pool)
-	secret := make([]byte, 32)
-	_, err := rand.Read(secret)
-	require.NoError(t, err)
-	cipher, err := crypto.NewAES256(secret)
-	require.NoError(t, err)
-	store, err := capture.New(txm, cipher)
-	require.NoError(t, err)
-
-	tx, err := pool.Begin(ctx)
-	require.NoError(t, err)
-	defer func() { _ = tx.Rollback(context.Background()) }()
-	f := tenantfixture.SeedPipelineBoundary(t, tx, true)
-	var org int32
-	require.NoError(t, tx.QueryRow(ctx, "UPDATE data_sources SET is_active=true WHERE id=$1 RETURNING organization_id", f.Source[0]).Scan(&org))
-	require.NoError(t, tx.Commit(ctx))
-	owner := postgrescapture.Owner{
-		OrganizationID: org, ProjectEnvironmentID: int64(f.Enabled), PipelineVersionID: f.Versions[0],
-		DataSourceID: int64(f.Source[0]), DataSourceRefID: int64(f.Refs[0]), SourceStepSlug: "orders",
-		SystemID: 8, SlotName: "orders", Digest: [32]byte{1},
-	}
-	generation, err := postgrescapture.Enroll(ctx, pool, owner)
-	require.NoError(t, err)
+	store, owner, generation, _ := seedReader(t, pool, txm)
 	authorized := providercall.WithCheck(ctx, func(context.Context) error { return nil })
 	resume := func() (capture.Reader, error) { return store.Resume(authorized, owner, generation) }
-	_, err = resume()
-	require.Error(t, err)
-	token, err := postgrescapture.Claim(ctx, pool, owner, generation)
-	require.NoError(t, err)
-	key := postgrescapture.ClaimKey{OrganizationID: org, Generation: generation, Token: token}
-	require.NoError(t, txm.RunInTx(ctx, func(ctx context.Context, _ postgres.DBTX) error {
-		return store.Save(ctx, key, 0, capture.Batch{End: 10, Data: []byte("snapshot")})
-	}))
-	require.NoError(t, postgrescapture.Release(ctx, pool, org, generation, token))
-	_, err = store.Resume(ctx, owner, generation)
+	_, err := store.Resume(ctx, owner, generation)
 	require.Error(t, err)
 	attempts := 0
 	denied := providercall.WithCheck(ctx, func(context.Context) error {
@@ -115,4 +86,44 @@ func TestReaderDelivery(t *testing.T) {
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
 	require.NoError(t, next.Discard(canceled))
+}
+
+func seedReader(t *testing.T, pool *pgxpool.Pool, txm postgres.TransactionManager) (*capture.Store, postgrescapture.Owner, [16]byte, tenantfixture.PipelineBoundaryFixture) {
+	t.Helper()
+	ctx := t.Context()
+
+	secret := make([]byte, 32)
+	_, err := rand.Read(secret)
+	require.NoError(t, err)
+	cipher, err := crypto.NewAES256(secret)
+	require.NoError(t, err)
+	store, err := capture.New(txm, cipher)
+	require.NoError(t, err)
+
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	f := tenantfixture.SeedPipelineBoundary(t, tx, true)
+	var org int32
+	require.NoError(t, tx.QueryRow(ctx, "UPDATE data_sources SET is_active=true WHERE id=$1 RETURNING organization_id", f.Source[0]).Scan(&org))
+	require.NoError(t, tx.Commit(ctx))
+	owner := postgrescapture.Owner{
+		OrganizationID: org, ProjectEnvironmentID: int64(f.Enabled), PipelineVersionID: f.Versions[0],
+		DataSourceID: int64(f.Source[0]), DataSourceRefID: int64(f.Refs[0]), SourceStepSlug: "orders",
+		SystemID: 8, SlotName: "orders", Digest: [32]byte{1},
+	}
+	generation, err := postgrescapture.Enroll(ctx, pool, owner)
+	require.NoError(t, err)
+	authorized := providercall.WithCheck(ctx, func(context.Context) error { return nil })
+	resume := func() (capture.Reader, error) { return store.Resume(authorized, owner, generation) }
+	_, err = resume()
+	require.Error(t, err)
+	token, err := postgrescapture.Claim(ctx, pool, owner, generation)
+	require.NoError(t, err)
+	key := postgrescapture.ClaimKey{OrganizationID: org, Generation: generation, Token: token}
+	require.NoError(t, txm.RunInTx(ctx, func(ctx context.Context, _ postgres.DBTX) error {
+		return store.Save(ctx, key, 0, capture.Batch{End: 10, Data: []byte("snapshot")})
+	}))
+	require.NoError(t, postgrescapture.Release(ctx, pool, org, generation, token))
+	return store, owner, generation, f
 }
