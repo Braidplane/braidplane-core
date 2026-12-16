@@ -12,6 +12,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
 // Apply the real snapshot and both copies of the first transaction through
@@ -40,12 +41,15 @@ ORDER BY (row_key::jsonb->>'id')::int,end_lsn::numeric DESC,ordinal::int DESC
 ON CONFLICT(id) DO UPDATE SET price=excluded.price, deleted=excluded.deleted,
 end_lsn=excluded.end_lsn, ordinal=excluded.ordinal
 WHERE (dest.end_lsn,dest.ordinal)<(excluded.end_lsn,excluded.ordinal)`
-	apply := func(batch result.SQLResult, want int) {
-		t.Helper()
-		written, err := executeSQL(sinkbinding.WithSinkExecution(ctx), conn, upsert, map[string]any{
+	write := func(batch result.SQLResult) (*result.SQLResult, error) {
+		return executeSQL(sinkbinding.WithSinkExecution(ctx), conn, upsert, map[string]any{
 			sinkbinding.InternalInputRows:    batch.Rows,
 			sinkbinding.InternalInputColumns: batch.ColumnNames,
 		})
+	}
+	apply := func(batch result.SQLResult, want int) {
+		t.Helper()
+		written, err := write(batch)
 		require.NoError(t, err)
 		require.Equal(t, want, written.RowCount)
 	}
@@ -58,7 +62,24 @@ WHERE (dest.end_lsn,dest.ordinal)<(excluded.end_lsn,excluded.ordinal)`
 		return out
 	}
 	apply(baseline, len(snapshot))
-	apply(changes(first), 2)
+	// Reject the second key after the upsert has processed the deletion
+	// of key 1. Both keys must retain their pre-statement state.
+	_, err = executeSQL(ctx, conn, `ALTER TABLE item_state ADD CONSTRAINT refuse_price CHECK (id<>1101 OR price<>2)`, nil)
+	require.NoError(t, err)
+	batch := changes(first)
+	_, err = write(batch)
+	require.ErrorIs(t, err, xerror.DestinationConstraintViolation())
+	unchanged, err := executeSQL(ctx, conn, `SELECT id::text, price::text, deleted::text, end_lsn::text
+ FROM item_state WHERE id IN (1,1101)`, nil)
+	require.NoError(t, err)
+	require.Len(t, unchanged.Rows, 1)
+	require.Equal(t, "1", unchanged.Rows[0]["id"])
+	require.Equal(t, "1", unchanged.Rows[0]["price"])
+	require.Equal(t, "false", unchanged.Rows[0]["deleted"])
+	require.Equal(t, baseline.Rows[0]["end_lsn"], unchanged.Rows[0]["end_lsn"])
+	_, err = executeSQL(ctx, conn, "ALTER TABLE item_state DROP CONSTRAINT refuse_price", nil)
+	require.NoError(t, err)
+	apply(batch, 2)
 	apply(changes(replay), 0)
 	apply(baseline, 0)
 
