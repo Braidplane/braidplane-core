@@ -19,6 +19,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/connector/schemaquota"
 	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	hubspotclient "github.com/Braidplane/braidplane-core/pkg/hubspot/crm"
+	"github.com/Braidplane/braidplane-core/pkg/jsonvalue"
 	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -230,7 +231,7 @@ func (c *Connector) Execute(
 	}
 
 	var statement statement
-	if err := json.Unmarshal(queryData, &statement); err != nil {
+	if err := jsonvalue.Unmarshal(queryData, &statement); err != nil {
 		return hubSpotFailureResult(
 			start,
 			"",

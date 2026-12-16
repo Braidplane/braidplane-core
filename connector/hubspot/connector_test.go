@@ -179,6 +179,10 @@ func TestConnector_Execute_SearchNormalizesRowsAndPagination(t *testing.T) {
 		if assert.True(t, ok) {
 			assert.Len(t, filterGroups, 1)
 		}
+		// Check the wire values before a float64 comparison can hide rounding.
+		assert.Contains(t, string(bodyBytes), `"value":9007199254740993`)
+		assert.Contains(t, string(bodyBytes), `"highValue":9007199254740995`)
+		assert.Contains(t, string(bodyBytes), `"values":[9007199254740997,9007199254740999]`)
 
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{
@@ -229,6 +233,17 @@ func TestConnector_Execute_SearchNormalizesRowsAndPagination(t *testing.T) {
 						"property_name": "email",
 						"operator": "EQ",
 						"value": "{{search_term}}"
+					},
+					{
+						"property_name": "order_number",
+						"operator": "BETWEEN",
+						"value": 9007199254740993,
+						"high_value": 9007199254740995
+					},
+					{
+						"property_name": "customer_number",
+						"operator": "IN",
+						"values": [9007199254740997, 9007199254740999]
 					}
 				]
 			}
