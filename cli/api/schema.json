@@ -14255,6 +14255,11 @@
             ],
             "type": "string"
           },
+          "sink_recovery_hint": {
+            "description": "",
+            "readOnly": true,
+            "type": "string"
+          },
           "sink_replay_decision": {
             "description": "",
             "type": "string"

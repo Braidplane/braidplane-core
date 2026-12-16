@@ -74,8 +74,38 @@ func TestRunTimelinePreservesSafeSinkDeliveryDiagnostics(t *testing.T) {
 	}}}})
 	input := timeline.Snapshots[0].Input
 	require.Equal(t, "confirmed", string(*input.SinkDeliveryOutcome))
+	require.Equal(t, "Recovery skips this confirmed write.", *input.SinkRecoveryHint)
 	require.Equal(t, "succeeded", string(*input.SinkEffectState))
 	require.Equal(t, "naturally_idempotent", string(*input.SinkReplayStrategy))
 	require.Equal(t, "skip_ledger_succeeded", *input.SinkReplayDecision)
 	require.Equal(t, "deterministic_external_write", *input.SinkReplayMethod)
+}
+
+func TestSinkRecoveryHintUsesVisibleRunEvidence(t *testing.T) {
+	t.Parallel()
+	run := &pipelinesvc.PipelineRunDetail{Timeline: pipelinerun.RunTimeline{Snapshots: []pipelinerun.StepSnapshot{
+		{Step: "export", Kind: "sink", Input: pipelinerun.StepInputSnapshot{
+			SinkDeliveryOutcome: "unknown", SinkReplayStrategy: "naturally_idempotent",
+			SinkEffectState: pipelinerun.SinkEffectStateInProgress, OperationType: "s3", ParameterKeys: []string{"overwrite"},
+		}},
+		{Step: "legacy", Kind: "sink"},
+		{Step: "unsafe", Kind: "sink", Input: pipelinerun.StepInputSnapshot{SinkDeliveryOutcome: "confirmed", SinkReplayStrategy: "unsafe"}},
+	}}}
+	full := toAPIPipelineRunTimeline(run.Timeline)
+	require.Contains(t, *full.Snapshots[0].Input.SinkRecoveryHint, "deterministic overwrite")
+	require.Nil(t, full.Snapshots[1].Input.SinkRecoveryHint)
+	require.Contains(t, *full.Snapshots[2].Input.SinkRecoveryHint, "blocked")
+	delegated := delegatedRunRecord(run, api.PipelineRunMetadata{}, "acme")
+	require.NoError(t, boundMCPRunDetail(&delegated))
+	safe := delegated.Timeline.Snapshots[0].Input
+	require.Nil(t, safe.OperationType)
+	require.Empty(t, safe.ParameterKeys)
+	require.Contains(t, *safe.SinkRecoveryHint, "ledger already has a claim")
+	require.NotContains(t, *safe.SinkRecoveryHint, "S3")
+	encoded, err := json.Marshal(delegated.Timeline.Snapshots)
+	require.NoError(t, err)
+	require.Contains(t, string(encoded), `"sink_recovery_hint"`)
+	require.NotContains(t, string(encoded), "overwrite")
+	require.Nil(t, delegated.Timeline.Snapshots[1].Input.SinkRecoveryHint)
+	require.Equal(t, full.Snapshots[2].Input.SinkRecoveryHint, delegated.Timeline.Snapshots[2].Input.SinkRecoveryHint)
 }

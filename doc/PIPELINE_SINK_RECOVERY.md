@@ -7,6 +7,13 @@ skipped without dispatch). Old runs without this evidence show outcome
 unavailable. A connector error or lost acknowledgement does not prove absence
 of external writes. Unvisited sinks have no delivery evidence for that run.
 
+In API run details and the MCP tool `get_pipeline_run`, look for
+`sink_recovery_hint` next to `sink_delivery_outcome` in the step input.
+The CLI and run page use the same guidance. If your view hides the operation,
+the hint can explain a ledger claim without identifying the destination.
+The server still checks permissions and retained inputs when you request
+recovery.
+
 `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}:recover`
 and **Attempts & recovery → Recover sink delivery** recover terminal sink
 failures with retained outputs for every source and transform. Terminal attempts

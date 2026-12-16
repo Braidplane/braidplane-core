@@ -42827,6 +42827,14 @@
                   ],
                   "type": "string"
                 },
+                "sink_recovery_hint": {
+                  "description": "Recovery guidance based on the visible delivery evidence. The server checks authorization and retained inputs before recovery.",
+                  "examples": [
+                    "Recovery skips this confirmed write."
+                  ],
+                  "readOnly": true,
+                  "type": "string"
+                },
                 "sink_replay_decision": {
                   "description": "Durable decision for this delivery attempt or replay.",
                   "examples": [
