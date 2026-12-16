@@ -25,9 +25,17 @@ connect, what each connector reads and writes, and its current limitations.
 When you are ready to connect a system, follow
 [Connect a system](connectors/connect-a-system.md).
 
-Choose a complete synthetic workflow from [Pipeline examples](examples/index.md).
-Each recipe includes a pipeline definition, sample data, connection bindings,
-expected results and setup commands.
+## Examples
+
+Try a walkthrough with sample data and check the result yourself.
+
+- [Check supplier prices with ODCS](examples/odcs-supplier.md). Reject a
+  negative price, repair a renamed column and verify the new price in PostgreSQL.
+- [Send PostgreSQL data to S3](getting-started/first-pipeline.md). Join orders
+  with customers and compare the exported JSON with three expected rows.
+
+[Browse all pipeline examples](examples/index.md) for more workflows,
+including customer enrichment and settlement reconciliation.
 
 ## Common workflow patterns
 
@@ -40,8 +48,6 @@ Use these patterns to plan how data moves between your systems.
   shows the required property setup and mapping.
 - **Joined JSON → S3:** join compatible database rows or CSV files from
   [GitHub](connectors/github.md), then write the result as a JSON object.
-  The [synthetic PostgreSQL-to-S3 walkthrough](getting-started/first-pipeline.md)
-  includes the pipeline file, expected rows, and prerequisites.
 - **HTTP JSON → scheduled CSV in FTP:** read an [HTTP API](connectors/http.md)
   response containing an object or array of objects, normalize it to rows,
   and attach an enabled schedule trigger to a deployed pipeline whose sink
