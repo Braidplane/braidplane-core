@@ -2996,6 +2996,40 @@ func (q *Queries) CheckMCPOAuthMachineAdminSession(ctx context.Context, arg Chec
 	return id, err
 }
 
+const checkPostgresCapturePreview = `-- name: CheckPostgresCapturePreview :one
+SELECT check_postgres_capture_preview(
+    $1::uuid, $2::uuid,
+    $3::text, $4::text,
+    $5::jsonb, $6::text,
+    $7::timestamptz
+)::boolean AS allowed
+`
+
+type CheckPostgresCapturePreviewParams struct {
+	RequestID           pgtype.UUID
+	ExpectedClaimToken  pgtype.UUID
+	OrganizationSlug    string
+	DataSourceSlug      string
+	ExpectedConfig      []byte
+	CredentialSlug      string
+	CredentialUpdatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) CheckPostgresCapturePreview(ctx context.Context, arg CheckPostgresCapturePreviewParams) (bool, error) {
+	row := q.db.QueryRow(ctx, checkPostgresCapturePreview,
+		arg.RequestID,
+		arg.ExpectedClaimToken,
+		arg.OrganizationSlug,
+		arg.DataSourceSlug,
+		arg.ExpectedConfig,
+		arg.CredentialSlug,
+		arg.CredentialUpdatedAt,
+	)
+	var allowed bool
+	err := row.Scan(&allowed)
+	return allowed, err
+}
+
 const checkReviewedBackendDispatch = `-- name: CheckReviewedBackendDispatch :one
 SELECT public.check_reviewed_backend_dispatch($1::uuid, $2::uuid)
 `

@@ -39,7 +39,7 @@ func TestPortableExecutorDispatchAuthority(t *testing.T) {
 	role := pgx.Identifier{fmt.Sprintf("portable_executor_%d", time.Now().UnixNano())}.Sanitize()
 	_, err = pool.Exec(ctx, "CREATE ROLE "+role+" NOLOGIN")
 	require.NoError(t, err)
-	capability := "public.check_connector_dispatch(UUID,UUID,TEXT,TEXT,TEXT,JSONB,TEXT,TIMESTAMPTZ,BOOLEAN)"
+	capability := "public.check_connector_dispatch(UUID,UUID,TEXT,TEXT,TEXT,JSONB,TEXT,TIMESTAMPTZ,BOOLEAN), public.check_postgres_capture_preview(UUID,UUID,TEXT,TEXT,JSONB,TEXT,TIMESTAMPTZ), public.claim_next_execution_request(boolean)"
 	_, err = pool.Exec(ctx, "GRANT EXECUTE ON FUNCTION "+capability+" TO "+role)
 	require.NoError(t, err)
 	t.Cleanup(func() {
@@ -49,7 +49,7 @@ func TestPortableExecutorDispatchAuthority(t *testing.T) {
 		require.NoError(t, err)
 	})
 	t.Run("authority capability grants no storage access", func(t *testing.T) {
-		for _, table := range []string{"credentials", "credential_oauth_grants", "data_sources", "user_sessions", "execution_requests", "river_job"} {
+		for _, table := range []string{"credentials", "credential_oauth_grants", "data_sources", "user_sessions", "execution_requests", "river_job", "postgres_capture_owners", "postgres_capture_checkpoints"} {
 			t.Run(table, func(t *testing.T) {
 				tx, err := pool.Begin(ctx)
 				require.NoError(t, err)
@@ -105,6 +105,72 @@ func TestPortableExecutorDispatchAuthority(t *testing.T) {
 			require.Equal(t, tc.allowed, allowed)
 		})
 	}
+	t.Run("PostgreSQL preview requires its own live claim", func(t *testing.T) {
+		preview := expected
+		preview.ReadOnly = true
+		preview.Config = []byte("{}")
+		allowed, err := repo.CheckPostgresCapturePreview(ctx, pool, preview)
+		require.NoError(t, err)
+		require.False(t, allowed, "ordinary query claim")
+		for _, tc := range []struct {
+			name, mutation string
+			alter          func(*executionrequests.DispatchAuthority)
+			allowed        bool
+		}{
+			{name: "matching preview", allowed: true},
+			{name: "wrong tenant", alter: func(a *executionrequests.DispatchAuthority) { a.Organization = "other" }},
+			{name: "wrong source", alter: func(a *executionrequests.DispatchAuthority) { a.DataSource = "unrelated" }},
+			{name: "wrong claim", alter: func(a *executionrequests.DispatchAuthority) { a.ClaimToken = uuid.New() }},
+			{name: "no config", alter: func(a *executionrequests.DispatchAuthority) { a.Config = nil }},
+			{name: "no revision", alter: func(a *executionrequests.DispatchAuthority) { a.CredentialUpdatedAt = nil }},
+			{name: "write", alter: func(a *executionrequests.DispatchAuthority) { a.ReadOnly = false }},
+			{name: "cancelled", mutation: `UPDATE execution_requests SET cancel_requested_at=now()`},
+			{name: "expired lease", mutation: `UPDATE execution_requests SET lease_expires_at=now()`},
+			{name: "rotated", mutation: `UPDATE credentials SET updated_at=updated_at+interval '1 second'`},
+			{name: "revoked", mutation: `UPDATE credentials SET status='revoked'`},
+			{name: "different endpoint", mutation: `UPDATE data_sources SET config='{"host":"other"}'`},
+			{name: "inactive", mutation: `UPDATE data_sources SET is_active=false`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				tx, err := pool.Begin(ctx)
+				require.NoError(t, err)
+				defer func() { require.NoError(t, tx.Rollback(ctx)) }()
+				require.NoError(t, repo.Complete(ctx, tx, id, claim.ClaimToken, []byte("query-result"), true))
+				previewID := uuid.New()
+				require.NoError(t, repo.Create(ctx, tx, executionrequests.Request{
+					ID: previewID, OrganizationSlug: "portable", DataSourceSlug: "db", Kind: "postgres_capture_preview",
+					RequestCiphertext: []byte("synthetic-preview"), DeadlineAt: deadline, QueueDeadlineAt: &deadline,
+					ConcurrencyLimit: 1, QueueCapacity: 1,
+				}, deadline.Add(time.Hour)))
+				_, err = tx.Exec(ctx, "SET LOCAL ROLE "+role)
+				require.NoError(t, err)
+				next, claimed, err := repo.ClaimNext(ctx, tx)
+				require.NoError(t, err)
+				require.True(t, claimed)
+				require.Equal(t, previewID, next.ID)
+				require.Equal(t, "postgres_capture_preview", next.Kind)
+				_, err = tx.Exec(ctx, "RESET ROLE")
+				require.NoError(t, err)
+				if tc.mutation != "" {
+					_, err = tx.Exec(ctx, tc.mutation)
+					require.NoError(t, err)
+				}
+				_, err = tx.Exec(ctx, "SET LOCAL ROLE "+role)
+				require.NoError(t, err)
+				authority := preview
+				authority.RequestID, authority.ClaimToken = next.ID, next.ClaimToken
+				if tc.alter != nil {
+					tc.alter(&authority)
+				}
+				ok, err := repo.CheckPostgresCapturePreview(ctx, tx, authority)
+				require.NoError(t, err)
+				require.Equal(t, tc.allowed, ok)
+				ok, err = repo.CheckDispatch(ctx, tx, authority)
+				require.NoError(t, err)
+				require.False(t, ok, "preview cannot authorize SQL")
+			})
+		}
+	})
 	// Rotation stops new dispatches; it cannot retract credentials already released to a running operation.
 	allowed, err := repo.CheckDispatch(ctx, pool, expected)
 	require.NoError(t, err)
