@@ -23,7 +23,7 @@ templ WorkflowDecision(path string, environment string, action string, review *a
 			<h3 class="font-semibold">Google data sharing · { review.Status }</h3>
 			<p>{ review.Notice }</p>
 			<dl class="grid gap-x-4 gap-y-2 sm:grid-cols-[10rem_1fr]">
-				for _,field := range []struct{key,label string}{{"organization","Organization"},{"project","Project"},{"environment","Environment"},{"provider","Connector"},{"source","Source"},{"operation","Workflow"},{"outputs","Outputs"},{"purpose","Purpose"},{"recipients","Recipients"},{"destination","Destination"},{"operator","Operator"},{"schedule","Schedule"},{"retention_days","History (days)"},{"replay_days","Replay (days)"}} {
+				for _,field := range []struct{key,label string}{{"organization","Organization"},{"project","Project"},{"environment","Environment"},{"provider","Connector"},{"source","Source"},{"source_operation","Source operation"},{"revision","Revision"},{"operation","Workflow"},{"outputs","Outputs"},{"purpose","Purpose"},{"recipients","Recipients"},{"destination","Destination"},{"operator","Operator"},{"schedule","Schedule"},{"retention_days","History (days)"},{"replay_days","Replay (days)"}} {
 					if value,ok:=review.Scope[field.key];ok {
 						<dt class="font-medium">{ field.label }</dt>
 						<dd class="whitespace-pre-line break-words">{ workflowValue(field.key,value) }</dd>

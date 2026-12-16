@@ -117,6 +117,10 @@ func pipelineScope(t repo.WorkflowTarget, state repo.WorkflowState, p *spec.Pipe
 			if scope.Source != "" || (q.OperationType != spec.OperationTypeGoogleWorkspace && q.OperationType != spec.OperationTypeBigQuery) || q.ArtifactInput {
 				return scope, workflowuse.ErrDenied
 			}
+			scope.SourceOperation = q.OperationRef.String()
+			if q.OperationRef == "" {
+				scope.SourceOperation = "Inline operation at step " + step.Slug.String()
+			}
 			scope.Source = q.DataSourceSlug
 			scope.Provider = q.OperationType
 		}
@@ -172,6 +176,7 @@ func (s *service) guardPipeline(ctx context.Context, t repo.WorkflowTarget, p *s
 		return ctx, workflowuse.ErrDenied
 	}
 	var bound slug.Slug
+	var historyDays, replayDays int
 	check := func(ctx context.Context) error {
 		return s.txm.RunRead(ctx, func(ctx context.Context, db postgres.DBTX) error {
 			state, err := t.Load(ctx, db)
@@ -200,6 +205,7 @@ func (s *service) guardPipeline(ctx context.Context, t repo.WorkflowTarget, p *s
 			}
 			if bound == "" {
 				bound = scope.Source
+				historyDays, replayDays = scope.RetentionDays, scope.ReplayDays
 			}
 			return nil
 		})
@@ -207,7 +213,7 @@ func (s *service) guardPipeline(ctx context.Context, t repo.WorkflowTarget, p *s
 	if err := check(ctx); err != nil {
 		return ctx, err
 	}
-	return workflowuse.WithGuard(ctx, workflowuse.Guard{Pin: &workflowuse.Pin{Actor: model.EventActor{Type: source.ActorType, Slug: source.ActorSlug}, Scheduled: source.Schedule != nil, Organization: t.Org, Project: t.Project, Environment: t.Environment, Operation: t.Pipeline, Source: bound, Resolution: t.Resolution, Digest: stamp}, Organization: t.Org, Source: bound, Digest: stamp, Recheck: check}), nil
+	return workflowuse.WithGuard(ctx, workflowuse.Guard{HistoryDays: historyDays, ReplayDays: replayDays, Pin: &workflowuse.Pin{Actor: model.EventActor{Type: source.ActorType, Slug: source.ActorSlug}, Scheduled: source.Schedule != nil, Organization: t.Org, Project: t.Project, Environment: t.Environment, Operation: t.Pipeline, Source: bound, Resolution: t.Resolution, Digest: stamp}, Organization: t.Org, Source: bound, Digest: stamp, Recheck: check}), nil
 }
 
 // retainedWorkflow revalidates the original resolution before returning detail
@@ -231,5 +237,13 @@ func (s *service) retainedWorkflow(ctx context.Context, org, project, env slug.S
 		return ctx, err
 	}
 	target := repo.WorkflowTarget{Org: org, Project: project, Environment: env, Pipeline: name, Resolution: resolution}
-	return s.guardPipeline(ctx, target, p, detail.Metadata.Source, stamp, detail.Metadata.StartedAt)
+	guarded, err := s.guardPipeline(ctx, target, p, detail.Metadata.Source, stamp, detail.Metadata.StartedAt)
+	if err != nil {
+		return ctx, err
+	}
+	g, ok := workflowuse.FromContext(guarded)
+	if !ok || detail.Metadata.EndedAt != nil && !workflowuse.Retained(*detail.Metadata.EndedAt, s.executionClock.Now(), g.HistoryDays) {
+		return ctx, workflowuse.ErrDenied
+	}
+	return guarded, nil
 }

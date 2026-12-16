@@ -140,7 +140,7 @@ func WorkflowDecision(path string, environment string, action string, review *ap
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			for _, field := range []struct{ key, label string }{{"organization", "Organization"}, {"project", "Project"}, {"environment", "Environment"}, {"provider", "Connector"}, {"source", "Source"}, {"operation", "Workflow"}, {"outputs", "Outputs"}, {"purpose", "Purpose"}, {"recipients", "Recipients"}, {"destination", "Destination"}, {"operator", "Operator"}, {"schedule", "Schedule"}, {"retention_days", "History (days)"}, {"replay_days", "Replay (days)"}} {
+			for _, field := range []struct{ key, label string }{{"organization", "Organization"}, {"project", "Project"}, {"environment", "Environment"}, {"provider", "Connector"}, {"source", "Source"}, {"source_operation", "Source operation"}, {"revision", "Revision"}, {"operation", "Workflow"}, {"outputs", "Outputs"}, {"purpose", "Purpose"}, {"recipients", "Recipients"}, {"destination", "Destination"}, {"operator", "Operator"}, {"schedule", "Schedule"}, {"retention_days", "History (days)"}, {"replay_days", "Replay (days)"}} {
 				if value, ok := review.Scope[field.key]; ok {
 					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "<dt class=\"font-medium\">")
 					if templ_7745c5c3_Err != nil {

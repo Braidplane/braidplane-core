@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -9,9 +10,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
+	"github.com/Braidplane/braidplane-core/postgres/pipelines"
 	"github.com/Braidplane/braidplane-core/postgres/queries"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
+	"github.com/Braidplane/braidplane-core/service/retentionsvc"
 	"github.com/Braidplane/braidplane-core/service/workflowuse"
 )
 
@@ -97,11 +101,55 @@ func TestSavedGoogleResult(t *testing.T) {
 			decide("approve", now.Add(2*time.Minute))
 			_, err = repo.GetExecution(ctx, tx, target.Org, target.Source, target.Operation, "approved")
 			require.Error(t, err)
+			checkPipelineDispatch(t, tx, org, provider, now)
 			_, err = tx.Exec(ctx, "UPDATE data_sources SET deleted_at=now() WHERE id=$1", source)
 			require.NoError(t, err)
 			var count int
 			require.NoError(t, tx.QueryRow(ctx, "SELECT count(*) FROM google_workflow_decisions WHERE query_id=$1", query).Scan(&count))
 			require.Zero(t, count)
+			require.NoError(t, tx.QueryRow(ctx, "SELECT count(*) FROM google_pipeline_decisions WHERE decision #>> '{scope,organization}'='review-fixture'").Scan(&count))
+			require.Zero(t, count)
 		})
 	}
+}
+
+func checkPipelineDispatch(t *testing.T, tx pgx.Tx, org int64, provider string, now time.Time) {
+	t.Helper()
+	ctx := t.Context()
+	var project, env, pe, version int64
+	require.NoError(t, tx.QueryRow(ctx, "INSERT INTO projects(organization_id,slug,name) VALUES ($1,'reports','Reports') RETURNING id", org).Scan(&project))
+	require.NoError(t, tx.QueryRow(ctx, "INSERT INTO environments(organization_id,slug,name) VALUES ($1,'prod','Production') RETURNING id", org).Scan(&env))
+	require.NoError(t, tx.QueryRow(ctx, "INSERT INTO project_environments(organization_id,project_id,environment_id) VALUES ($1,$2,$3) RETURNING id", org, project, env).Scan(&pe))
+	exec := func(sql string, args ...any) { _, err := tx.Exec(ctx, sql, args...); require.NoError(t, err) }
+	exec("INSERT INTO pipeline_specs(project_id,slug,spec_jsonb,source_path,source_ref,last_applied_commit) VALUES ($1,'sales','{}','sales.yaml','main',repeat('a',40))", project)
+	require.NoError(t, tx.QueryRow(ctx, "INSERT INTO pipeline_versions(project_id,pipeline_slug,spec_hash) VALUES ($1,'sales',repeat('b',64)) RETURNING id", project).Scan(&version))
+	exec("INSERT INTO pipeline_compiled_plans(project_id,pipeline_slug,digest,authored_spec_hash,format_version,materialization) VALUES ($1,'sales',repeat('c',64),repeat('b',64),1,'{}')", project)
+	exec("INSERT INTO pipeline_deployment_resolutions(project_id,project_environment_id,pipeline_slug,compiled_digest,digest,materialization) VALUES ($1,$2,'sales',repeat('c',64),repeat('d',64),'{}')", project, pe)
+	exec("INSERT INTO pipeline_deployments(project_id,project_environment_id,pipeline_slug,current_version_id,deployed_by_actor_type,current_resolution_digest) VALUES ($1,$2,'sales',$3,'user',repeat('d',64))", project, pe, version)
+	exec("INSERT INTO permissions(resource,action) VALUES ('pipelines','execute') ON CONFLICT DO NOTHING")
+	exec("INSERT INTO role_permissions(role_id,permission_id) SELECT r.id,p.id FROM roles r CROSS JOIN permissions p WHERE r.organization_id=$1 AND r.slug='reader' AND p.resource='pipelines' AND p.action='execute'", org)
+	target := pipelines.WorkflowTarget{Org: "review-fixture", Project: "reports", Environment: "prod", Pipeline: "sales", Resolution: strings.Repeat("d", 64)}
+	state, err := target.Load(ctx, tx)
+	require.NoError(t, err)
+	policy, err := retentionsvc.PolicyFromSettings(state.Settings)
+	require.NoError(t, err)
+	scope := workflowuse.Scope{Organization: target.Org, Project: target.Project, Environment: target.Environment, Operation: target.Pipeline, Source: "orders", Provider: provider, Revision: target.Resolution + "/1", Sinks: []slug.Slug{"warehouse"}, Outputs: []string{"totals"}, Schedule: "On demand and enabled schedules []", Recipients: "report readers", Purpose: "reporting", Destination: "warehouse", Operator: "finance", RetentionDays: policy.RunHistoryRetentionDays, ReplayDays: policy.ReplayCheckpointRetentionDays}
+	actor := model.UserEventActor("admin")
+	review, _, _, err := workflowuse.Decide(scope, state.Decision, state.Digest, true, actor, "review", "", "notice", now)
+	require.NoError(t, err)
+	_, raw, digest, err := workflowuse.Decide(scope, state.Decision, state.Digest, true, actor, "approve", review.Fingerprint, "notice", now)
+	require.NoError(t, err)
+	n, err := target.Save(ctx, tx, state, raw, digest)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, n)
+	req := queriessvc.ConnectorExecutionRequest{OrganizationSlug: target.Org, DataSourceSlug: "warehouse", DataSourceType: model.DataSourceTypePostgres, SinkExecution: true, Workflow: &workflowuse.Pin{Organization: target.Org, Project: target.Project, Environment: target.Environment, Operation: target.Pipeline, Resolution: target.Resolution, Source: "orders", Actor: actor, Digest: digest}}
+	dispatch := func() error {
+		return queriessvc.CheckWorkflowDispatch(ctx, testutil.FakeTransactionManager{Tx: tx}, req, now)
+	}
+	require.NoError(t, dispatch())
+	req.DataSourceSlug = "other"
+	require.Error(t, dispatch())
+	req.DataSourceSlug = "warehouse"
+	exec("UPDATE pipeline_deployments SET revision=revision+1 WHERE project_id=$1", project)
+	require.Error(t, dispatch())
 }

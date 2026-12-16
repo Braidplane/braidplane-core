@@ -20,11 +20,12 @@ var ErrDenied = xerror.InvalidInput(xerror.Query).Detail("Google workflow use re
 // Scope contains public identifiers and revisions only. Revision binds the
 // resolved operation, connection, destination and schedule without storing data.
 type Scope struct {
-	Sinks       []slug.Slug `json:"sinks,omitempty"`
-	Project     slug.Slug   `json:"project,omitempty"`
-	Environment slug.Slug   `json:"environment,omitempty"`
-	ReplayDays  int         `json:"replay_days,omitempty"`
-	Recipients  string      `json:"recipients"`
+	SourceOperation string      `json:"source_operation,omitempty"`
+	Sinks           []slug.Slug `json:"sinks,omitempty"`
+	Project         slug.Slug   `json:"project,omitempty"`
+	Environment     slug.Slug   `json:"environment,omitempty"`
+	ReplayDays      int         `json:"replay_days,omitempty"`
+	Recipients      string      `json:"recipients"`
 
 	Organization  slug.Slug `json:"organization"`
 	Source        slug.Slug `json:"source"`
@@ -140,4 +141,10 @@ func Decide(scope Scope, prior []byte, previous string, active bool, actor model
 	}
 
 	return review, raw, candidate.Digest(), nil
+}
+
+// Retained uses the same UTC day boundaries as the retention job, even when
+// physical cleanup has not run yet.
+func Retained(created, now time.Time, days int) bool {
+	return days > 0 && !created.IsZero() && !created.After(now) && now.Before(created.UTC().AddDate(0, 0, days))
 }

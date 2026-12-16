@@ -58,3 +58,14 @@ func TestDecisionLifecycle(t *testing.T) {
 		})
 	}
 }
+
+func TestRetainedDeadlines(t *testing.T) {
+	start := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	for _, days := range []int{1, 7, 30} {
+		deadline := start.AddDate(0, 0, days)
+		require.True(t, Retained(start, deadline.Add(-time.Nanosecond), days))
+		require.False(t, Retained(start, deadline, days))
+		require.False(t, Retained(start, deadline.Add(time.Hour), days))
+	}
+	require.False(t, Retained(time.Time{}, start, 30))
+}

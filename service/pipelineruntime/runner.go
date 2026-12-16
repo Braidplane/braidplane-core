@@ -1122,7 +1122,7 @@ func (r *Runner) Replay(
 
 	for _, step := range checkpoint.Pipeline.Steps {
 		if q := step.Query; q != nil && (q.OperationType == "google_workspace" || q.OperationType == "bigquery") {
-			if _, ok := workflowuse.FromContext(ctx); !ok {
+			if g, ok := workflowuse.FromContext(ctx); !ok || !workflowuse.Retained(checkpoint.CreatedAt, r.clock.Now(), g.ReplayDays) {
 				return nil, workflowuse.ErrDenied
 			}
 			if err := workflowuse.Check(ctx); err != nil {
@@ -1176,6 +1176,9 @@ func (r *Runner) Replay(
 	timeline, err := r.store.Get(ctx, req.OrgSlug, req.ProjectSlug, req.EnvironmentSlug, req.SourceRunSlug)
 	if err != nil {
 		return nil, xerror.Wrapf("get pinned recovery timeline: %w", err)
+	}
+	if g, ok := workflowuse.FromContext(ctx); ok && (timeline == nil || timeline.WorkflowDigest != g.Digest) {
+		return nil, workflowuse.ErrDenied
 	}
 	if timeline != nil && timeline.DeploymentResolutionDigest != "" && timeline.DeploymentResolutionDigest != checkpoint.DeploymentResolutionDigest {
 		return nil, deploymentplan.ErrInvalid.WithPublicDetail("The retained checkpoint does not match the original deployment resolution. Recovery cannot use current bindings as a substitute.")

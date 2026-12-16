@@ -148,10 +148,11 @@ func (t RunTimeline) ApplyWorkerLossBlocker(summary *IncrementalRunSummary, diag
 
 // ReplayCheckpoint stores pinned input needed to reproduce a run from a step boundary.
 type ReplayCheckpoint struct {
-	DeploymentPlan             []byte `json:"deployment_plan,omitempty"`
-	DeploymentResolutionDigest string `json:"deployment_resolution_digest,omitempty"`
-	CompiledPlan               []byte `json:"compiled_plan,omitempty"`
-	CompiledPlanDigest         string `json:"compiled_plan_digest,omitempty"`
+	CreatedAt                  time.Time `json:"-"`
+	DeploymentPlan             []byte    `json:"deployment_plan,omitempty"`
+	DeploymentResolutionDigest string    `json:"deployment_resolution_digest,omitempty"`
+	CompiledPlan               []byte    `json:"compiled_plan,omitempty"`
+	CompiledPlanDigest         string    `json:"compiled_plan_digest,omitempty"`
 	RunSlug                    string
 	OrgSlug                    slug.Slug
 	ProjectSlug                slug.Slug

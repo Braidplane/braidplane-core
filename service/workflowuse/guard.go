@@ -18,10 +18,11 @@ type Pin struct {
 }
 
 type Guard struct {
-	Pin                  *Pin
-	Organization, Source slug.Slug
-	Digest               string
-	Recheck              func(context.Context) error
+	HistoryDays, ReplayDays int
+	Pin                     *Pin
+	Organization, Source    slug.Slug
+	Digest                  string
+	Recheck                 func(context.Context) error
 }
 
 func WithGuard(ctx context.Context, g Guard) context.Context {

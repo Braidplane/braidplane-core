@@ -44,7 +44,7 @@ func SavedWorkflowScope(t repoq.WorkflowTarget, state repoq.WorkflowState) (work
 		return workflowuse.Scope{}, err
 	}
 	return workflowuse.Scope{
-		Organization: t.Org, Source: t.Source, Operation: t.Operation, Provider: state.Provider, Revision: state.Revision,
+		Organization: t.Org, Source: t.Source, Operation: t.Operation, SourceOperation: t.Operation.String(), Provider: state.Provider, Revision: state.Revision,
 		Recipients: "Current and future users and machine clients with queries:execute or queries:read", Outputs: []string{"Query response including computed columns", "Saved execution result"}, Destination: "Requesting client and organization query history", Operator: "Client owner and this Braidplane instance operator", Schedule: "On demand, including automated requests", RetentionDays: policy.QueryExecutionRetentionDays, Purpose: "Run this saved query and share its result through organization query history",
 	}, nil
 }
