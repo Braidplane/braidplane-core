@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/jackc/pgx/v5"
 )
@@ -35,7 +36,7 @@ type SnapshotTable struct {
 // transaction after this call, including on failure. No result is durable yet.
 // Fields are in table order. Nil means SQL NULL and empty text stays non-nil.
 func (s SnapshotTable) Copy(ctx context.Context, tx pgx.Tx) ([][][]byte, error) {
-	if !validIdentifier(s.Schema) || !validIdentifier(s.Table) || len(s.Key) == 0 || len(s.Key) > 32 {
+	if !providercall.HasCheck(ctx) || !validIdentifier(s.Schema) || !validIdentifier(s.Table) || len(s.Key) == 0 || len(s.Key) > 32 {
 		return nil, errSnapshot
 	}
 	keys := make([]string, len(s.Key))
@@ -52,6 +53,9 @@ func (s SnapshotTable) Copy(ctx context.Context, tx pgx.Tx) ([][][]byte, error) 
 	defer cancel()
 	table := pgx.Identifier{s.Schema, s.Table}.Sanitize()
 	query := "DECLARE bp_snapshot NO SCROLL CURSOR FOR SELECT * FROM ONLY " + table + " ORDER BY " + strings.Join(keys, ",") + " LIMIT " + strconv.Itoa(snapshotRows+1)
+	if err := providercall.CheckDispatch(ctx); err != nil {
+		return nil, err
+	}
 	if _, err := tx.Exec(ctx, query); err != nil {
 		return nil, errSnapshot.With(err)
 	}
@@ -59,6 +63,9 @@ func (s SnapshotTable) Copy(ctx context.Context, tx pgx.Tx) ([][][]byte, error) 
 	remaining := snapshotLimit
 	for {
 		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if err := providercall.CheckDispatch(ctx); err != nil {
 			return nil, err
 		}
 		rows, err := tx.Query(ctx, "FETCH FORWARD "+strconv.Itoa(pageSize)+" FROM bp_snapshot", pgx.QueryResultFormats{pgx.TextFormatCode})
@@ -90,6 +97,12 @@ func (s SnapshotTable) Copy(ctx context.Context, tx pgx.Tx) ([][][]byte, error) 
 			return nil, err
 		}
 		if len(result)-start < pageSize {
+			if err := providercall.Check(ctx); err != nil {
+				return nil, err
+			}
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			return result, nil
 		}
 	}
