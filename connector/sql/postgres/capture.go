@@ -46,22 +46,8 @@ func ReadCapture(ctx context.Context, c Config, s CaptureSource, limits types.Ex
 		s.Slot == "" || s.Schema == "" || s.Table == "" || s.Publication == "" {
 		return CaptureResult{}, errCaptureSource
 	}
-	timeout := 30 * time.Second
-	if limits.ConnectorTimeout > 0 && limits.ConnectorTimeout < timeout {
-		timeout = limits.ConnectorTimeout
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := captureContext(ctx, c, limits)
 	defer cancel()
-	if c.Authorize != nil {
-		parent := ctx
-		ctx = providercall.WithCheck(ctx, func(_ context.Context) error {
-			if err := providercall.Check(parent); err != nil {
-				return err
-			}
-			// Authorize can itself call providercall.Check. Keep the original callback.
-			return c.Authorize(parent)
-		})
-	}
 	cfg, err := captureConfig(ctx, c)
 	if err != nil {
 		return CaptureResult{}, err
@@ -116,6 +102,76 @@ func ReadCapture(ctx context.Context, c Config, s CaptureSource, limits types.Ex
 		return CaptureResult{}, err
 	}
 	return CaptureResult{Result: out, End: batch.End, Data: batch.Data}, nil
+}
+
+func captureContext(ctx context.Context, c Config, limits types.ExecutionLimits) (context.Context, context.CancelFunc) {
+	timeout := 30 * time.Second
+	if limits.ConnectorTimeout > 0 && limits.ConnectorTimeout < timeout {
+		timeout = limits.ConnectorTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+
+	if c.Authorize != nil {
+		parent := ctx
+		ctx = providercall.WithCheck(ctx, func(_ context.Context) error {
+			if err := providercall.Check(parent); err != nil {
+				return err
+			}
+			// Authorize can itself call providercall.Check. Keep the original callback.
+			return c.Authorize(parent)
+		})
+	}
+	return ctx, cancel
+}
+
+// CaptureSetup names the new slot and the table the operator approved.
+// It takes no previous identity or position.
+type CaptureSetup struct {
+	Schema, Table, Publication, Slot string
+}
+
+// StartCapture is for explicit setup only. The caller must validate the
+// observed source and reserve its ownership in reserve before slot creation.
+// If setup fails after reservation, release the claim and inspect the slot.
+// Never retry automatically. A persistent slot can retain WAL even on error.
+func StartCapture(ctx context.Context, c Config, setup CaptureSetup, limits types.ExecutionLimits, reserve func(context.Context, CaptureSource) error) (CaptureResult, error) {
+	if !providercall.HasCheck(ctx) || reserve == nil || setup.Slot == "" || setup.Publication == "" || setup.Schema == "" || setup.Table == "" {
+		return CaptureResult{}, errCaptureSource
+	}
+	ctx, cancel := captureContext(ctx, c, limits)
+	defer cancel()
+	cfg, err := captureConfig(ctx, c)
+	if err != nil {
+		return CaptureResult{}, err
+	}
+	exporter, err := openCapture(ctx, cfg)
+	if err != nil {
+		return CaptureResult{}, err
+	}
+	reader, err := openCapture(ctx, cfg)
+	if err != nil {
+		_ = exporter.Close(ctx)
+		return CaptureResult{}, err
+	}
+	// Create owns both connections on every return path.
+	request := pgoutput.Setup{Slot: setup.Slot, Publication: setup.Publication, Schema: setup.Schema, Table: setup.Table}
+	initial, err := request.Create(ctx, exporter, reader, func(ctx context.Context, id pgoutput.SourceIdentity) error {
+		return reserve(ctx, CaptureSource{Slot: id.Slot, SystemID: id.SystemID, Digest: id.Digest, Schema: setup.Schema, Table: setup.Table, Publication: setup.Publication})
+	})
+	if err != nil {
+		return CaptureResult{}, err
+	}
+	out, err := initial.Relation.SnapshotResult(ctx, initial.End, initial.Rows, limits)
+	if err != nil {
+		return CaptureResult{}, err
+	}
+	if err := providercall.Check(ctx); err != nil {
+		return CaptureResult{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return CaptureResult{}, err
+	}
+	return CaptureResult{Result: out, End: initial.End, Data: initial.Data}, nil
 }
 
 func openCapture(ctx context.Context, cfg *pgx.ConnConfig) (*pgx.Conn, error) {

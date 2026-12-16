@@ -238,6 +238,7 @@ func TestPGOutputHandoff(t *testing.T) {
 	source := postgres.CaptureSource{SystemID: enrolled.SystemID, Digest: enrolled.Digest, Slot: slot, Schema: "handoff", Table: "items", Publication: "handoff_feed"}
 	cfg.Host, cfg.User, cfg.Password = "127.0.0.1", readerConfig.User, readerConfig.Password
 	authorized := providercall.WithCheck(transportsecurity.WithPlaintext(ctx), func(context.Context) error { return nil })
+	checkCaptureSetup(t, authorized, writer, cfg, source)
 	wrong := source
 	wrong.Digest[0] ^= 1
 	_, err = postgres.ReadCapture(authorized, cfg, wrong, types.ExecutionLimits{}, func(context.Context) (uint64, error) {
@@ -325,4 +326,42 @@ func waitForSlot(t *testing.T, ctx context.Context, c *pgx.Conn, query string, a
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
+}
+
+// Exercise the adapter with the same restricted login on a separate slot.
+func checkCaptureSetup(t *testing.T, ctx context.Context, admin *pgx.Conn, cfg postgres.Config, source postgres.CaptureSource) {
+	t.Helper()
+	setup := postgres.CaptureSetup{Schema: source.Schema, Table: source.Table, Publication: source.Publication, Slot: source.Slot + "_setup"}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		var exists bool
+		require.NoError(t, admin.QueryRow(cleanup, "SELECT EXISTS (SELECT 1 FROM pg_replication_slots WHERE slot_name=$1)", setup.Slot).Scan(&exists))
+		if exists {
+			waitForSlot(t, cleanup, admin, "SELECT NOT active FROM pg_replication_slots WHERE slot_name=$1", setup.Slot)
+			_, err := admin.Exec(cleanup, "SELECT pg_drop_replication_slot($1)", setup.Slot)
+			require.NoError(t, err)
+		}
+	}()
+	denied, err := postgres.StartCapture(ctx, cfg, setup, types.ExecutionLimits{}, func(context.Context, postgres.CaptureSource) error { return context.Canceled })
+	require.ErrorIs(t, err, context.Canceled)
+	require.Zero(t, denied)
+	var enrolled postgres.CaptureSource
+	initial, err := postgres.StartCapture(ctx, cfg, setup, types.ExecutionLimits{}, func(_ context.Context, id postgres.CaptureSource) error {
+		enrolled = id
+		return nil
+	})
+	require.NoError(t, err)
+	require.Equal(t, source.SystemID, enrolled.SystemID)
+	require.Equal(t, setup.Slot, enrolled.Slot)
+	require.NotZero(t, enrolled.Digest)
+	require.NotEmpty(t, initial.Data)
+	require.NotZero(t, initial.End)
+	require.Equal(t, 1101, initial.Result.RowCount)
+	require.Equal(t, "snapshot", initial.Result.Rows[0]["operation"])
+	waitForSlot(t, ctx, admin, "SELECT NOT active FROM pg_replication_slots WHERE slot_name=$1", setup.Slot)
+	idle, err := postgres.ReadCapture(ctx, cfg, enrolled, types.ExecutionLimits{}, func(context.Context) (uint64, error) { return initial.End, nil })
+	require.NoError(t, err)
+	require.Zero(t, idle.Result.RowCount)
+	require.Zero(t, idle.End)
 }
