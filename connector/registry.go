@@ -29,6 +29,7 @@ import (
 )
 
 type connectorDefinition struct {
+	validateStatement  func([]byte) error
 	methods            []ConnectionMethod
 	dataSourceType     model.DataSourceType
 	operationType      string
@@ -50,9 +51,10 @@ type DecodedConnectorPayloads struct {
 type connectorDefinitionOption[Config any, Credentials any] func(*connectorDefinitionBuilder[Config, Credentials])
 
 type connectorDefinitionBuilder[Config any, Credentials any] struct {
-	methods          []ConnectionMethod
-	preparations     []connectorConfigPreparation[Config, Credentials]
-	privateHostCheck func(Config) bool
+	validateStatement func([]byte) error
+	methods           []ConnectionMethod
+	preparations      []connectorConfigPreparation[Config, Credentials]
+	privateHostCheck  func(Config) bool
 }
 
 type (
@@ -161,6 +163,7 @@ var productionConnectorRegistry = mustConnectorRegistry(
 		model.DataSourceTypeHTTP,
 		catalog.OperationTypeHTTP,
 		httpconnector.New,
+		withStatementValidation[httpconnector.Config, httpconnector.Credentials](httpconnector.ValidateStatement),
 		withConfigPreparation(func(_ *httpconnector.Config, creds httpconnector.Credentials) error {
 			return httpconnector.ValidateCredentials(creds)
 		}),
@@ -337,9 +340,10 @@ func defineConnector[Config, Credentials any, T Connector](
 	}
 
 	return connectorDefinition{
-		methods:        builder.methods,
-		dataSourceType: dsType,
-		operationType:  operationType,
+		validateStatement: builder.validateStatement,
+		methods:           builder.methods,
+		dataSourceType:    dsType,
+		operationType:     operationType,
 		configDecoder: func(raw []byte) (any, error) {
 			return decodeConnectorPayload[Config](raw)
 		},
@@ -405,6 +409,19 @@ func defineConnector[Config, Credentials any, T Connector](
 			return conn, nil
 		},
 	}
+}
+
+// ValidateBuiltinStatement runs the adapter's save-time checks, if any.
+func ValidateBuiltinStatement(id model.DataSourceType, statement []byte) error {
+	def, ok := connectorDefinitionFor(id)
+	if !ok || def.validateStatement == nil {
+		return nil
+	}
+	return def.validateStatement(statement)
+}
+
+func withStatementValidation[Config, Credentials any](validate func([]byte) error) connectorDefinitionOption[Config, Credentials] {
+	return func(builder *connectorDefinitionBuilder[Config, Credentials]) { builder.validateStatement = validate }
 }
 
 func withConnectionMethods[Config, Credentials any](methods ...ConnectionMethod) connectorDefinitionOption[Config, Credentials] {
