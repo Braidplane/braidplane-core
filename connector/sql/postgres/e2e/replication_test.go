@@ -8,8 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/connector/sql/postgres"
 	"github.com/Braidplane/braidplane-core/connector/sql/postgres/internal/pgoutput"
+	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
+	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
@@ -215,6 +218,39 @@ func TestPGOutputHandoff(t *testing.T) {
 	require.Equal(t, "1", *deleted.Before[0])
 	require.Nil(t, deleted.After)
 	checkDestination(t, ctx, relation, start, baselineRows, original, replay)
+	// The runtime supplies enrollment and progress separately. Neither
+	// the credentials nor the encoded checkpoint belongs in the result.
+	waitForSlot(t, ctx, writer, inactive, slot)
+	source := postgres.CaptureSource{SystemID: enrolled.SystemID, Digest: enrolled.Digest, Slot: slot, Schema: "handoff", Table: "items", Publication: "handoff_feed"}
+	cfg.Host, cfg.User, cfg.Password = "127.0.0.1", readerConfig.User, readerConfig.Password
+	authorized := providercall.WithCheck(transportsecurity.WithPlaintext(ctx), func(context.Context) error { return nil })
+	wrong := source
+	wrong.Digest[0] ^= 1
+	_, err = postgres.ReadCapture(authorized, cfg, wrong, types.ExecutionLimits{}, func(context.Context) (uint64, error) {
+		t.Fatal("wrong enrollment reached the claim")
+		return 0, nil
+	})
+	require.Error(t, err)
+	claimed := false
+	captured, err := postgres.ReadCapture(authorized, cfg, source, types.ExecutionLimits{MaxResultRows: 3}, func(context.Context) (uint64, error) {
+		checkContender()
+		claimed = true
+		return start, nil
+	})
+	require.NoError(t, err)
+	require.True(t, claimed)
+	require.Equal(t, original.End, captured.End)
+	require.Equal(t, 3, captured.Result.RowCount)
+	require.Equal(t, "delete", captured.Result.Rows[2]["operation"])
+	var stored pgoutput.Capture
+	require.NoError(t, json.Unmarshal(captured.Data, &stored))
+	require.Equal(t, source.Digest, stored.Source)
+	require.Equal(t, original.End, stored.End)
+	visible, err := json.Marshal(captured)
+	require.NoError(t, err)
+	require.NotContains(t, string(visible), cfg.Password)
+	require.NotContains(t, string(visible), `"Data"`)
+	require.NotContains(t, string(visible), `"End"`)
 	// Leave unrelated WAL after the last commit and room in both budgets.
 	exec("SELECT pg_logical_emit_message(false, 'probe', 'synthetic', true)")
 	// Revoke authority after START_REPLICATION. The next read must
