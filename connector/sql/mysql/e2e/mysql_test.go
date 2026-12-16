@@ -787,3 +787,38 @@ func TestConnector_ConcurrentQueries(t *testing.T) {
 
 	assert.Equal(t, numConcurrent, count)
 }
+
+func TestNativeInputKeepsMixedNumbersInEitherOrder(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping E2E test in short mode")
+	}
+	t.Parallel()
+	conn, err := mysql.New(transportsecurity.WithPlaintext(t.Context()), getTestConfig())
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, conn.Close()) })
+
+	for _, tc := range []struct {
+		name          string
+		first, second any
+		low, high     string
+	}{
+		{"whole and fractional prices", 10.0, 12.25, "10.00", "12.25"},
+		{"large integer and fraction", int64(9007199254740993), 1.25, "1.25", "9007199254740993.00"},
+		{"unsigned above bigint", int64(1), uint64(18446744073709551615), "1.00", "18446744073709551615.00"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := []map[string]any{{"amount": tc.first}, {"amount": tc.second}}
+			for range 2 {
+				got, err := executeSQL(t.Context(), conn, "SELECT CAST(amount AS DECIMAL(30,2)) AS price FROM input ORDER BY amount", map[string]any{
+					sinkbinding.InternalInputRows:    rows,
+					sinkbinding.InternalInputColumns: []string{"amount"},
+				})
+				require.NoError(t, err)
+				require.Len(t, got.Rows, 2)
+				assert.Equal(t, tc.low, got.Rows[0]["price"])
+				assert.Equal(t, tc.high, got.Rows[1]["price"])
+				rows[0], rows[1] = rows[1], rows[0]
+			}
+		})
+	}
+}
