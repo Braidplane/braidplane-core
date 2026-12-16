@@ -286,12 +286,10 @@ func (c *Client) getObjectVersion(ctx context.Context, bucket, key string, versi
 		_ = resp.Body.Close()
 		return nil, xerror.ExecutionFailed().Detail("S3 did not return the listed object version")
 	}
-	if version != nil || providercall.HasCheck(ctx) {
-		raw, ok := awsmiddleware.GetRawResponse(resp.ResultMetadata).(*smithyhttp.Response)
-		if !ok || raw.StatusCode != http.StatusOK || resp.ContentRange != nil {
-			_ = resp.Body.Close()
-			return nil, xerror.ExecutionFailed().Detail("S3 did not return a complete object")
-		}
+	raw, ok := awsmiddleware.GetRawResponse(resp.ResultMetadata).(*smithyhttp.Response)
+	if !ok || raw.StatusCode != http.StatusOK || resp.ContentRange != nil {
+		_ = resp.Body.Close()
+		return nil, xerror.ExecutionFailed().Detail("S3 did not return a complete object")
 	}
 	return resp, nil
 }

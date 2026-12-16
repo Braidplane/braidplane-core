@@ -27,6 +27,9 @@ func (c *Client) MatchesObject(ctx context.Context, req MatchObjectRequest) (boo
 		return false, err
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if aws.ToInt32(resp.MissingMeta) != 0 {
+		return false, nil
+	}
 	if providercall.HasCheck(ctx) && resp.ContentLength == nil {
 		return false, nil
 	}
