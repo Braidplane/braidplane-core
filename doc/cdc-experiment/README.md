@@ -238,6 +238,24 @@ saved position and leaves the second insert unacknowledged. A local
 variable stands in for durable storage. Core has no public PostgreSQL
 change source yet.
 
+### What fits in one read
+
+The private reader copies up to 10,000 rows in pages of 500. The copy
+has 30 seconds and an 8 MiB budget that includes space for row and column
+headers. A failed or interrupted copy returns no snapshot.
+
+For changes, the reader fixes the upper bound at the primary’s flushed
+WAL position before streaming. It allows up to 30 seconds and 10,000 row
+changes per read. It checks the 8 MiB limit separately for replication
+messages and decoded row images. A transaction that crosses a row or
+byte limit stays out of the result. The reader can return earlier complete
+transactions. If the first transaction alone is too large, the read fails.
+
+The SQL result, including JSON encoding and column names, must also fit
+within 8 MiB. A smaller configured row or response limit applies to the
+result. If conversion fails or the read times out, keep the previous
+checkpoint. A retry starts there even if the socket received more data.
+
 ### Replay two changes to the same key
 
 The handoff test inserts key `1101` at price `1` and updates it to `2`
@@ -246,7 +264,12 @@ position. To keep the last price, the [SQL sink test](../../connector/sql/postgr
 orders changes by end position and then by their order within the transaction.
 It writes only the last change for each key.
 
-The transaction also deletes key `1`. The destination keeps that key, a
+The transaction also deletes key `1`. The test first rejects the new price
+with a destination constraint. That rolls back the deletion in the same SQL
+statement. Key `1` keeps its original value and position, and key `1101`
+is absent. After removing the constraint, the test retries the same batch.
+
+The destination keeps key `1`, a
 deletion flag and the last position. Otherwise an older snapshot could
 bring the row back. Repeating the transaction and then the original
 snapshot updates zero rows. Key `1` stays deleted and key `1101` keeps
@@ -303,6 +326,8 @@ only if no other reader uses them.
 
 ## Remaining checks
 
-Exercise Core storage failures between capture, checkpoint persistence
-and feedback. Verify tenant isolation and exclusive ownership before
-enabling pipeline reads. Test downstream replay separately.
+The [local pipeline test](https://github.com/Braidplane/braidplane-core/issues/546#issuecomment-7759046029)
+used a temporary test binding and a dedicated destination. It checked the
+slot and Core checkpoint after a rejected batch, then replayed a committed
+write after run persistence failed. Repeat these checks through the broker
+with operator-approved setup before enabling pipeline reads.
