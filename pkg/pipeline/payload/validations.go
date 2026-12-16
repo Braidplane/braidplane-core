@@ -148,6 +148,18 @@ func ValidateContractFieldValues(
 	contract *Contract,
 	rows []map[string]any,
 ) *ContractFieldValidationError {
+	return validateFields(contract, rows, resolveRuntimeValidationFieldValues)
+}
+
+// ValidateContractFieldPaths resolves nested paths even when a literal column
+// with the same spelling is present in transform rows or JSON.
+func ValidateContractFieldPaths(contract *Contract, rows []map[string]any) *ContractFieldValidationError {
+	return validateFields(contract, rows, ResolveFieldPathValues)
+}
+
+type fieldResolver func(map[string]any, string) ([]any, bool, bool, error)
+
+func validateFields(contract *Contract, rows []map[string]any, resolve fieldResolver) *ContractFieldValidationError {
 	if contract == nil || len(rows) == 0 {
 		return nil
 	}
@@ -156,7 +168,7 @@ func ValidateContractFieldValues(
 		if field.Type == model.ContractFieldTypeUnknown && field.Validations == nil && !field.Required && field.Nullable {
 			continue
 		}
-		if failure := validateRuntimeField(contract, field, rows); failure != nil {
+		if failure := validateRuntimeField(contract, field, rows, resolve); failure != nil {
 			return failure
 		}
 	}
@@ -292,11 +304,13 @@ func coerceSerializedValidationValue(value any, fieldType model.ContractFieldTyp
 
 	switch fieldType {
 	case model.ContractFieldTypeValueInteger:
-		parsed, err := strconv.ParseInt(text, 10, 64)
-		if err != nil {
-			return value, true
+		if parsed, err := strconv.ParseInt(text, 10, 64); err == nil {
+			return parsed, true
 		}
-		return parsed, true
+		if parsed, err := strconv.ParseUint(text, 10, 64); err == nil {
+			return parsed, true
+		}
+		return value, true
 	case model.ContractFieldTypeValueDecimal:
 		parsed, err := decimal.From(value)
 		if err != nil {
@@ -341,9 +355,13 @@ func matchesRuntimeType(field ContractField, value any) bool {
 		return kind == reflect.Array || kind == reflect.Slice
 	case model.ContractFieldTypeValueInteger:
 		// SQL CAST AS UNSIGNED can produce the full uint64 range.
-		switch value.(type) {
+		switch typed := value.(type) {
 		case uint, uint64:
 			return true
+		case json.Number:
+			if _, err := strconv.ParseUint(typed.String(), 10, 64); err == nil {
+				return true
+			}
 		}
 		_, ok := integerValue(value)
 		return ok
@@ -362,6 +380,7 @@ func validateRuntimeField(
 	contract *Contract,
 	field ContractField,
 	rows []map[string]any,
+	resolve fieldResolver,
 ) *ContractFieldValidationError {
 	var values []any
 	checkRules := hasActiveValidationRule(field.Validations)
@@ -369,7 +388,7 @@ func validateRuntimeField(
 		values = make([]any, 0, len(rows))
 	}
 	for _, row := range rows {
-		resolved, exists, hasMissing, err := resolveRuntimeValidationFieldValues(row, field.Name)
+		resolved, exists, hasMissing, err := resolve(row, field.Name)
 		if err != nil {
 			return contractFieldValidationFailure(
 				contract,

@@ -39,7 +39,11 @@ func ValidateOutputContract(
 // and array element paths, because runtime SQL evaluation can produce structural drift that
 // static SQL projection checks alone cannot guarantee.
 func validateRowsOutputContract(rows []map[string]any, contract *pipepayload.Contract) error {
-	if failure := pipepayload.ValidateContractFieldValues(contract, rows); failure != nil {
+	return outputValidationError(pipepayload.ValidateContractFieldPaths(contract, rows))
+}
+
+func outputValidationError(failure *pipepayload.ContractFieldValidationError) error {
+	if failure != nil {
 		return xerror.Wrapf(
 			"%s: %w",
 			failure.Summary(),
@@ -111,5 +115,6 @@ func validateCSVOutputContract(columnNames []string, csvBody string, contract *p
 		return xerror.Wrapf("csv: %w", xerror.Join(ErrOutputContractViolation, err))
 	}
 
-	return validateRowsOutputContract(pipepayload.CoerceContractFieldValidationRows(contract, rows), contract)
+	rows = pipepayload.CoerceContractFieldValidationRows(contract, rows)
+	return outputValidationError(pipepayload.ValidateContractFieldValues(contract, rows))
 }
