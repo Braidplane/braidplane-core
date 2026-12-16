@@ -8,9 +8,6 @@ import (
 	"github.com/Braidplane/braidplane-core/connector"
 
 	"github.com/Braidplane/braidplane-core/connector/param"
-	"github.com/Braidplane/braidplane-core/connector/sql/snowflake"
-	"github.com/Braidplane/braidplane-core/pkg/connector/catalog"
-	"github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/pipeline/payload"
 	"github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
@@ -54,8 +51,8 @@ func checkOperation(step pipelinespec.Step, binding model.DataSourceBinding, que
 		if sink || incremental || len(parameters) > 0 || len(query.Parameters) > 0 || registry.ValidateStatement(target, raw) != nil {
 			problem("missing_operation_capability", "select_compatible_operation")
 		}
-	} else if !operationSupportsRole(descriptor, raw, statement.Operation, statement.SQL, sink) ||
-		!sink && binding.DataSourceReadOnly && !queriessvc.DirectOperationIsReadOnly(target, raw) {
+	} else if !connector.OperationSupportsRole(descriptor, raw, statement.Operation, statement.SQL, sink) ||
+		!sink && binding.DataSourceReadOnly && !connector.DirectOperationIsReadOnly(target, raw) {
 		problem("missing_operation_capability", "select_compatible_operation")
 	}
 	if runtime.ValidateOperationReferences(string(raw), sink, incremental) != nil ||
@@ -65,46 +62,6 @@ func checkOperation(step pipelinespec.Step, binding model.DataSourceBinding, que
 	if !operationContractsCompatible(step, query, graph) {
 		problem("incompatible_operation_contract", "update_operation_contract")
 	}
-}
-
-func operationSupportsRole(d catalog.Descriptor, raw json.RawMessage, operation, sql string, sink bool) bool {
-	if sink && !d.SupportsPipelineSink || !sink && !d.SupportsPipelineSource {
-		return false
-	}
-	operation = strings.TrimSpace(operation)
-	switch d.QueryOperationType {
-	case catalog.OperationTypeSnowflake:
-		if !sink {
-			return !snowflake.IsPipelineMerge(sql)
-		}
-		return snowflake.SupportsPipelineSinkSQL(sql)
-	case catalog.OperationTypeGoogleWorkspace:
-		statement, err := googleworkspace.DecodeStatement(raw)
-		return err == nil && statement.IsRead() != sink
-	case catalog.OperationTypeBigQuery:
-		if operation == "" {
-			operation = "query"
-		}
-	case catalog.OperationTypeStripe, catalog.OperationTypeHubSpot, catalog.OperationTypeGit, catalog.OperationTypeFTP, catalog.OperationTypeS3:
-		operation = strings.ToLower(operation)
-		if operation == "" {
-			// The default is a read (HubSpot may infer either list or search).
-			return !sink
-		}
-	case catalog.OperationTypeMongoDB:
-		if _, dynamic := param.ExactParamName(operation); dynamic {
-			// MongoDB substitutes parameters before decoding its operation.
-			return true
-		}
-		operation = strings.ToLower(operation)
-	default:
-		// Authored SQL and generic HTTP requests can serve either pipeline role.
-		return true
-	}
-	if sink {
-		return slices.Contains(d.Capabilities.WriteOperations, operation)
-	}
-	return slices.Contains(d.Capabilities.ReadOperations, operation)
 }
 
 func missingOperationParameter(raw json.RawMessage, values map[string]any, parameters []*queriessvc.QueryParameter, sink bool) bool {

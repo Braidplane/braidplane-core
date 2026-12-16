@@ -1,4 +1,4 @@
-package queriessvc
+package connector
 
 import (
 	"encoding/json"
@@ -588,7 +588,7 @@ func TestDirectOperationReadOnlyRejectionExplainsUnsupportedSQL(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := directOperationReadOnlyRejection(tt.dsType, tt.statement)
+			got := DirectOperationReadOnlyRejection(tt.dsType, tt.statement)
 			assert.Contains(t, got, tt.want)
 		})
 	}
@@ -861,7 +861,7 @@ func TestSQLDirectOperationReadOnlyRejectionBranches(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := directOperationReadOnlyRejection(tt.dsType, tt.statement)
+			got := DirectOperationReadOnlyRejection(tt.dsType, tt.statement)
 			assert.Equal(t, tt.want, got)
 		})
 	}
