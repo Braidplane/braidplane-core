@@ -50,7 +50,7 @@ Keep sensitive evidence private under [the security policy](../SECURITY.md).
 | Requirement | Decision | Evidence and next check |
 | --- | --- | --- |
 | OSPS-BR-01.01 | Met | The five workflows constrain metadata by type, context and validation. See [CI metadata](#ci-metadata). |
-| OSPS-BR-01.03 | Unverified | ci.yml and release-labels.yml request read access. Actions defaults to read and requires approval for all external contributors. Complete the synthetic fork checks in COMMUNITY_BUILD.md and retain evidence of runner isolation and denial of privileged access. |
+| OSPS-BR-01.03 | Unverified | ci.yml and release-labels.yml request read access. Actions defaults to read and requires approval for all external contributors. Complete the synthetic fork checks in COMMUNITY_BUILD.md and retain evidence of runner isolation and denial of privileged access. [Track #951](https://github.com/Braidplane/braidplane-core/issues/951). |
 | OSPS-BR-03.01 | Met | The published Core web channels use HTTPS. The [channel checks](#channel-checks) distinguish transport from page availability. |
 | OSPS-BR-03.02 | Met | GitHub downloads and GHCR manifests matched the pinned digests over authenticated channels. See [channel checks](#channel-checks). |
 | OSPS-BR-07.01 | Met | Repository settings show GitHub secret scanning push protection enabled. This covers recognized patterns and cannot guarantee a secret-free history. |
@@ -62,9 +62,9 @@ Keep sensitive evidence private under [the security policy](../SECURITY.md).
 | OSPS-DO-01.01 | Met | The tagged guides cover the basic workflows advertised in the candidate README. See the [guide map](#guide-map). |
 | OSPS-DO-02.01 | Met | SUPPORT.md explains where to file a defect, what environment details to include and how to provide a synthetic reproduction. |
 | OSPS-LE-02.01 | Met | Core source uses [Apache-2.0](https://opensource.org/license/apache-2-0). doc/RELEASE_RIGHTS.md distinguishes third-party terms and trademarks. |
-| OSPS-LE-02.02 | Unverified | Core, Caddy and PostgreSQL have eligible upstream terms. The [release license checks](#release-license-checks) leave bundled components unresolved. Match remaining terms to the shipped versions and record an OSI or FSF basis for each image on both platforms. |
+| OSPS-LE-02.02 | Unverified | Core, Caddy and PostgreSQL have eligible upstream terms. The [release license checks](#release-license-checks) leave bundled components unresolved. Match remaining terms to the shipped versions and record an OSI or FSF basis for each image on both platforms. [Track #950](https://github.com/Braidplane/braidplane-core/issues/950). |
 | OSPS-LE-03.01 | Met | The candidate root LICENSE contains Apache License 2.0. |
-| OSPS-LE-03.02 | Unmet | Neither platform supplies the PostgreSQL server license in the [required locations](#release-license-checks). Include the matching upstream COPYRIGHT in the released source or a LICENSE directory alongside the assets. Verify the text and location in both replacement bundles and review the remaining notices. |
+| OSPS-LE-03.02 | Unmet | Neither platform supplies the PostgreSQL server license in the [required locations](#release-license-checks). Include the matching upstream COPYRIGHT in the released source or a LICENSE directory alongside the assets. Verify the text and location in both replacement bundles and review the remaining notices. [Track #949](https://github.com/Braidplane/braidplane-core/issues/949). |
 | OSPS-VM-02.01 | Met | SECURITY.md gives an email address, private GitHub reporting route, triage owner and disclosure process. Contact publication does not establish mailbox delivery or response times. |
 
 ### Source and dependencies
@@ -75,7 +75,7 @@ Keep sensitive evidence private under [the security policy](../SECURITY.md).
 | OSPS-QA-01.02 | Met | Public Git history records changes, authors and dates. The [candidate commit](https://github.com/Braidplane/braidplane-core/commit/48c4ccced01c285b7985e8e3f89bf4bab073e1b7) returned author and timestamp metadata. Main rules block force pushes. |
 | OSPS-QA-02.01 | Met | Root, tools and fixture go.mod files list Go dependencies. frontend/package.json and bruno/package.json cover package-managed JavaScript. THIRD_PARTY_NOTICES.txt lists vendored htmx 2.0.11 and daisyUI 5.5.19 license files. requirements-docs.txt and comparison/requirements.txt cover Python. SECURITY.md assigns weekly and pre-release advisory review. This assesses declarations only. |
 | OSPS-QA-04.01 | Not applicable | CONTRIBUTING.md identifies this single repository as the canonical Community implementation and CLI. The assessment excludes separately operated services. |
-| OSPS-QA-05.01 | Unmet | Core tracks and runs a generated browser script. Replace it with reviewed source or generate it during the build. Repeat the [file inventory](#file-inventory) and confirm the UI loads the intended asset without committing generated executable output. |
+| OSPS-QA-05.01 | Unmet | Core tracks and runs a generated browser script. Replace it with reviewed source or generate it during the build. Repeat the [file inventory](#file-inventory) and confirm the UI loads the intended asset without committing generated executable output. [Track #948](https://github.com/Braidplane/braidplane-core/issues/948). |
 | OSPS-QA-05.02 | Met | The [file inventory](#file-inventory) found ordinary media and one documented, reproducible data file. No opaque binary program or library was found. |
 
 ## Candidate checks on 16 December 2026
