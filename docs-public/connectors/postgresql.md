@@ -6,7 +6,11 @@
 
 - **Available.** Parameterized SQL reads, file exports from SELECT, and writes using INSERT, UPDATE or an authored upsert.
 - **Limits.** Incremental reads require a watermark predicate in your SQL. Replay safety depends on the keys and conflict handling in your write.
-- **Not integrated.** Automatic result paging (under evaluation in [#249](https://github.com/Braidplane/braidplane-core/issues/249)) and replication-log change capture (discovery in [#248](https://github.com/Braidplane/braidplane-core/issues/248)).
+- **Not integrated.** Automatic result paging and [replication-log change capture](https://github.com/Braidplane/braidplane-core/issues/270).
+
+[Use a keyset query](streaming.md#read-postgresql-or-mysql-rows-in-batches) to read one batch at a time.
+Each query reads current data. Use a [file export](streaming.md#sql-exports) for a single read view.
+[Why Core deferred automatic paging](https://github.com/Braidplane/braidplane-core/issues/249#issuecomment-7543289246)
 
 Read relational data with parameterized SQL and write pipeline output using
 explicit inserts, updates, or database-native upserts. Sources return rows that

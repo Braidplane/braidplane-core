@@ -6,7 +6,11 @@
 
 - **Available.** Find, aggregate and count documents, and insert, update or delete documents. Ordinary pipeline sinks can also [upsert by key](#upsert-by-key).
 - **Limits.** Watermark queries must apply the filter. Repeating a write requires checking the filter and the effect of the update.
-- **Not integrated.** Automatic result paging (under evaluation in [#249](https://github.com/Braidplane/braidplane-core/issues/249)) and whole-document replacement.
+- **Not integrated.** Automatic result paging and whole-document replacement.
+
+[Sort by a stable pair of fields](#sort-by-more-than-one-field) to read one batch at a time.
+Each query reads current data. A document can move to another page if its sort key changes.
+[Why Core deferred automatic paging](https://github.com/Braidplane/braidplane-core/issues/249#issuecomment-7543289246)
 
 Read documents with find, count, and aggregation operations, or write documents
 to a collection. Nested fields remain structured values; inferred schemas are
@@ -137,8 +141,11 @@ For the next page, filter for a higher `rank` or the same `rank` and a higher
 field's BSON type consistent across documents and keep the order fixed. Each
 query reads current data. An insert behind the last pair can be missed. If a
 sort value changes, a document can move behind that pair or appear again on a
-later page. If a page fails, retry from the last successful pair. Keep
-`limit_value` within the saved query and deployment row limits.
+later page.
+
+Keep `limit_value` within the saved query and deployment row limits. Each page
+must also fit the response byte limit and finish before the query deadline.
+If a page fails or you cancel it, retry from the last successful pair.
 
 ## Pipeline behavior
 
