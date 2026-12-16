@@ -18,6 +18,7 @@ var errRelation = xerror.New(xerror.KindInvalidInput, "PGOUTPUT_RELATION", "expe
 // With FULL replica identity a change of primary key can leave Message intact.
 type Relation struct {
 	publicationName string
+	columnNames     []string
 	Publication     Publication
 	Snapshot        SnapshotTable
 	Layout          Layout
@@ -90,6 +91,7 @@ func InspectRelation(ctx context.Context, tx pgx.Tx, publication, schema, table 
 			r.Layout.Key[keyOffset] = r.Layout.Columns
 			r.Snapshot.Key[keyOffset] = col
 		}
+		r.columnNames = append(r.columnNames, col)
 		r.Layout.Columns++
 		// FULL marks every column as part of the replica identity.
 		msg = append(msg, 1)

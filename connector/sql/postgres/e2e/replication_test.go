@@ -213,7 +213,7 @@ func TestPGOutputHandoff(t *testing.T) {
 	require.Equal(t, "2", *update.After[1])
 	require.Equal(t, "1", *deleted.Before[0])
 	require.Nil(t, deleted.After)
-	checkDestination(t, ctx, start, baselineRows, original, replay)
+	checkDestination(t, ctx, relation, start, baselineRows, original, replay)
 	// Leave unrelated WAL after the last commit and room in both budgets.
 	exec("SELECT pg_logical_emit_message(false, 'probe', 'synthetic', true)")
 	// Revoke authority after START_REPLICATION. The next read must
