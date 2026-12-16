@@ -2791,9 +2791,17 @@ func (r *Runner) Run(
 			queryFailureKind := failureKindDataSource
 			queryFailureError := dataSourceFailureSummary(execErr, queryFailureReasonCode)
 			queryFailureActionHint := dataSourceActionHint(execErr)
-			if isIncrementalSource && step.Query.OperationType == pipelinespec.OperationTypeStripe && queryFailureReasonCode == pipelinerun.FailureReasonCodeSourceQueryInvalid {
-				if detail := xerror.PublicDetail(execErr); detail != "" {
-					queryFailureActionHint = detail
+			if isIncrementalSource && queryFailureReasonCode == pipelinerun.FailureReasonCodeSourceQueryInvalid {
+				switch step.Query.OperationType {
+				case pipelinespec.OperationTypeStripe:
+					if detail := xerror.PublicDetail(execErr); detail != "" {
+						queryFailureActionHint = detail
+					}
+				case pipelinespec.OperationTypeMongoDB:
+					if step.Query.OperationInline["operation"] == "collection_changes" {
+						queryFailureError = "MongoDB could not read changes from this collection."
+						queryFailureActionHint = "Check the collection and replica set. Stop if the snapshot expired, the oplog no longer covers the checkpoint or the collection was replaced. Reconcile the destination and check for records deleted during the gap before starting with a new checkpoint."
+					}
 				}
 			}
 			if queryFailureReasonCode == pipelinerun.FailureReasonCodeArtifactExpired {
