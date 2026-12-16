@@ -246,6 +246,11 @@ Reads return rows with `hs_object_id` and projected properties, plus
 `operation_type: hubspot`. A cursor contract can bind
 `after: "{{runtime.incremental.lower_bound.cursor}}"` and observe `next_cursor`.
 
+If HubSpot returns a partial page, repeats a record ID within a page or
+sends an empty or unchanged next cursor, Core rejects the page. Retry from
+the last successful cursor. A page with an empty results list and no next
+cursor ends the read.
+
 For `company_changes`, supply a fixed window or use the modification watermark.
 Core reads all pages and returns no continuation cursor.
 

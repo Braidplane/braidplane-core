@@ -315,12 +315,7 @@ func (c *Client) List(ctx context.Context, req ListRequest) (*Page, error) {
 	if err != nil {
 		return nil, err
 	}
-	if req.Archived {
-		if err := validateArchivePage(status, response, req); err != nil {
-			return nil, err
-		}
-	}
-	if err := checkCollection(ctx, response.Results); err != nil {
+	if err := validateObjectPage(status, response, req.After, req.Limit, req.Archived); err != nil {
 		return nil, err
 	}
 
@@ -369,10 +364,11 @@ func (c *Client) Search(ctx context.Context, req SearchRequest) (*Page, error) {
 	}
 
 	var response objectsResponse
-	if _, err := c.doJSON(request, &response, effectiveMaxResponseBytes(req.MaxResponseBytes)); err != nil {
+	status, _, err := c.doJSONStatus(request, &response, effectiveMaxResponseBytes(req.MaxResponseBytes))
+	if err != nil {
 		return nil, err
 	}
-	if err := checkCollection(ctx, response.Results); err != nil {
+	if err := validateObjectPage(status, response, req.After, req.Limit, false); err != nil {
 		return nil, err
 	}
 
@@ -517,20 +513,23 @@ func buildFilterGroups(groups []FilterGroup) []map[string]any {
 	return resolvedGroups
 }
 
-func validateArchivePage(status int, page objectsResponse, req ListRequest) error {
-	invalid := xerror.Unavailable(xerror.DataSource).Detail("HubSpot returned an incomplete or inconsistent company archive page")
-	if status != http.StatusOK || page.Results == nil || len(page.Results) > normalizeLimit(req.Limit) {
+func validateObjectPage(status int, page objectsResponse, cursor string, limit int, archived bool) error {
+	invalid := xerror.Unavailable(xerror.DataSource).Detail("HubSpot returned an incomplete or inconsistent object page")
+	if status != http.StatusOK || page.Results == nil || len(page.Results) > normalizeLimit(limit) {
 		return invalid
 	}
 	if next := page.Paging.Next; next != nil {
 		after := strings.TrimSpace(next.After)
-		if after == "" || after == strings.TrimSpace(req.After) {
+		if after == "" || after == strings.TrimSpace(cursor) {
 			return invalid
 		}
 	}
 	seen := make(map[string]bool, len(page.Results))
 	for _, record := range page.Results {
-		if !record.Archived || !ValidRecordID(record.ID) || seen[record.ID] {
+		if record.Archived != archived || strings.TrimSpace(record.ID) == "" || seen[record.ID] {
+			return invalid
+		}
+		if archived && !ValidRecordID(record.ID) {
 			return invalid
 		}
 		seen[record.ID] = true

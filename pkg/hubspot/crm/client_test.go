@@ -612,3 +612,39 @@ func TestProviderFailurePublicDetailExcludesResponseData(t *testing.T) {
 		})
 	}
 }
+
+func TestListAndSearchRejectIncompletePages(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{"pending", 202, `{"results":[]}`},
+		{"partial", 206, `{"results":[{"id":"22"}]}`},
+		{"missing results", 200, `{}`},
+		{"null results", 200, `{"results":null}`},
+		{"missing ID", 200, `{"results":[{}]}`},
+		{"archived", 200, `{"results":[{"id":"22","archived":true}]}`},
+		{"duplicate ID", 200, `{"results":[{"id":"22"},{"id":"22"}]}`},
+		{"too many", 200, `{"results":[{"id":"1"},{"id":"2"},{"id":"3"}]}`},
+		{"stalled cursor", 200, `{"results":[{"id":"22"}],"paging":{"next":{"after":"42"}}}`},
+		{"missing cursor", 200, `{"results":[{"id":"22"}],"paging":{"next":{}}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+			c := newTestClient(t, server.URL, "synthetic")
+			defer func() { require.NoError(t, c.Close()) }()
+			page, err := c.List(t.Context(), ListRequest{ObjectType: "contacts", After: "42", Limit: 2})
+			require.ErrorIs(t, err, xerror.Unavailable(xerror.DataSource))
+			assert.Nil(t, page)
+			page, err = c.Search(t.Context(), SearchRequest{ObjectType: "companies", After: "42", Limit: 2})
+			require.ErrorIs(t, err, xerror.Unavailable(xerror.DataSource))
+			assert.Nil(t, page)
+		})
+	}
+}

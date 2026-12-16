@@ -39,7 +39,9 @@ does not authorize replication. Pipeline authors cannot select this reader.
 
 HubSpot's [inline company search](../docs-public/connectors/hubspot.md#read-company-changes)
 uses one row and byte budget across pages. Its watermark records the run cutoff after sink success. A failed page discards the whole
-window. The separate archive scan still returns one page per request.
+window. List, search and archive reads return one page per request.
+They reject incomplete pages, duplicate record IDs within a page and
+next cursors that are empty or repeat the request cursor.
 
 Core supplies [execution limits](../connector/types/param.go)
 and trusted transport policy. Adapters apply the relevant fields and honor context
