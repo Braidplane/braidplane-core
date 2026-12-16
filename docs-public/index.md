@@ -27,15 +27,7 @@ When you are ready to connect a system, follow
 
 ## Examples
 
-Try a walkthrough with sample data and check the result yourself.
-
-- [Check supplier prices with ODCS](examples/odcs-supplier.md). Reject a
-  negative price, repair a renamed column and verify the new price in PostgreSQL.
-- [Send PostgreSQL data to S3](getting-started/first-pipeline.md). Join orders
-  with customers and compare the exported JSON with three expected rows.
-
-[Browse all pipeline examples](examples/index.md) for more workflows,
-including customer enrichment and settlement reconciliation.
+[Browse pipeline walkthroughs and recipes](examples/index.md) with sample data, commands and expected results.
 
 ## Common workflow patterns
 

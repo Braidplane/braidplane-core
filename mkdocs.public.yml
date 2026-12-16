@@ -83,13 +83,14 @@ nav:
           - S3: connectors/s3.md
   - Examples:
       - Choose an example: examples/index.md
-      - Supplier prices with ODCS: examples/odcs-supplier.md
-      - PostgreSQL to S3 walkthrough: getting-started/first-pipeline.md
-      - Customer enrichment: examples/http-customer-enrichment.md
-      - Settlement reconciliation: examples/settlement-ledger-reconciliation.md
-      - Spreadsheet contact overrides: examples/spreadsheet-contact-overrides.md
-      - Document inventory projection: examples/document-inventory-projection.md
-      - Opaque file archive: examples/opaque-file-archive.md
+      - Walkthroughs and recipes:
+          - Supplier prices with ODCS: examples/odcs-supplier.md
+          - PostgreSQL to S3 walkthrough: getting-started/first-pipeline.md
+          - Customer enrichment: examples/http-customer-enrichment.md
+          - Settlement reconciliation: examples/settlement-ledger-reconciliation.md
+          - Spreadsheet contact overrides: examples/spreadsheet-contact-overrides.md
+          - Document inventory projection: examples/document-inventory-projection.md
+          - Opaque file archive: examples/opaque-file-archive.md
   - API:
       - Reference: api/index.md
       - Public Beta API contract: api/alpha.md
