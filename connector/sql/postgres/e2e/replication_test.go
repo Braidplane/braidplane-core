@@ -49,12 +49,8 @@ func TestPGOutputHandoff(t *testing.T) {
  GRANT USAGE ON SCHEMA handoff TO handoff_reader;
  GRANT SELECT ON handoff.items TO handoff_reader`)
 
-	slot := fmt.Sprintf("handoff_%d", writer.PgConn().PID())
-	var relation pgoutput.Relation
-	var point string
-	var baselineRows [][][]byte
+	slot := fmt.Sprintf("handoff_%d_%x", writer.PgConn().PID(), rand.Text()[:8])
 	const inactive = "SELECT NOT active FROM pg_replication_slots WHERE slot_name=$1"
-	var created bool
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer stop()
@@ -64,6 +60,8 @@ func TestPGOutputHandoff(t *testing.T) {
 			_, err := admin.Exec(cleanup, "DROP PUBLICATION handoff_feed; DROP SCHEMA handoff CASCADE; DROP ROLE handoff_reader")
 			require.NoError(t, err)
 		}()
+		var created bool
+		require.NoError(t, admin.QueryRow(cleanup, "SELECT EXISTS (SELECT 1 FROM pg_replication_slots WHERE slot_name=$1)", slot).Scan(&created))
 		if created {
 			waitForSlot(t, cleanup, admin, inactive, slot)
 			_, err := admin.Exec(cleanup, "SELECT pg_drop_replication_slot($1)", slot)
@@ -79,38 +77,54 @@ func TestPGOutputHandoff(t *testing.T) {
 		require.Error(t, pgoutput.LockReader(ctx, writer, slot))
 		require.NoError(t, pgoutput.LockReader(ctx, exporter, slot))
 		require.Error(t, pgoutput.LockReader(ctx, exporter, slot))
-		var name, snapshot, plugin string
-		err := exporter.QueryRow(ctx, "CREATE_REPLICATION_SLOT "+slot+" LOGICAL pgoutput (SNAPSHOT 'export')").Scan(&name, &point, &snapshot, &plugin)
-		require.NoError(t, err)
-		created = true
-		require.Equal(t, slot, name)
-		require.Equal(t, "pgoutput", plugin)
-		reader := connect(ctx, readerConfig)
-		defer func() { require.NoError(t, reader.Close(ctx)) }()
-		tx, err := reader.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
-		require.NoError(t, err)
-		defer func() { require.NoError(t, tx.Rollback(ctx)) }()
-		quoted, err := reader.PgConn().EscapeString(snapshot)
-		require.NoError(t, err)
-		_, err = tx.Exec(ctx, "SET TRANSACTION SNAPSHOT '"+quoted+"'")
-		require.NoError(t, err)
-		relation, err = pgoutput.InspectRelation(ctx, tx, "handoff_feed", "handoff", "items")
-		require.NoError(t, err)
+	}()
+	setup := pgoutput.Setup{Slot: slot, Publication: "handoff_feed", Schema: "handoff", Table: "items"}
+	setupCtx := providercall.WithCheck(ctx, func(context.Context) error { return nil })
+	refused, err := setup.Create(setupCtx, connect(ctx, streamConfig), connect(ctx, streamConfig), func(context.Context, pgoutput.SourceIdentity) error { return context.Canceled })
+	require.ErrorIs(t, err, context.Canceled)
+	require.Zero(t, refused)
+	revoked := false
+	live := providercall.WithCheck(ctx, func(context.Context) error {
+		if revoked {
+			return context.Canceled
+		}
+		return nil
+	})
+	refused, err = setup.Create(live, connect(ctx, streamConfig), connect(ctx, streamConfig), func(context.Context, pgoutput.SourceIdentity) error {
+		revoked = true
+		return nil
+	})
+	require.ErrorIs(t, err, context.Canceled)
+	require.Zero(t, refused)
+	require.NoError(t, live.Err())
+	trace := &snapshotTrace{onPage: func() {
 		exec("BEGIN; INSERT INTO handoff.items VALUES (1101,1); UPDATE handoff.items SET price=2 WHERE id=1101; DELETE FROM handoff.items WHERE id=1; COMMIT")
 		exec("INSERT INTO handoff.items VALUES (1102,3)")
-		copyCtx := providercall.WithCheck(ctx, func(context.Context) error { return nil })
-		rows, err := relation.Snapshot.Copy(copyCtx, tx)
-		require.NoError(t, err)
-		require.Len(t, rows, 1100)
-		baselineRows = rows
-		require.Equal(t, "1", string(rows[0][0]))
-		require.Equal(t, "1100", string(rows[1099][0]))
-	}()
-	var hi, lo uint32
-	_, err = fmt.Sscanf(point, "%X/%X", &hi, &lo)
+	}}
+	copyConfig := streamConfig.Copy()
+	copyConfig.Tracer = trace
+	var approved pgoutput.SourceIdentity
+	initial, err := setup.Create(setupCtx, connect(ctx, streamConfig), connect(ctx, copyConfig), func(_ context.Context, id pgoutput.SourceIdentity) error {
+		approved = id
+		return nil
+	})
 	require.NoError(t, err)
-	start := uint64(hi)<<32 | uint64(lo)
+	require.Equal(t, 3, trace.pages)
+	require.Equal(t, approved, initial.Source)
+	relation, baselineRows, start := initial.Relation, initial.Rows, initial.End
+	require.Len(t, baselineRows, 1100)
+	require.Equal(t, "1", string(baselineRows[0][0]))
+	require.Equal(t, "1100", string(baselineRows[1099][0]))
+	var stored pgoutput.Capture
+	require.NoError(t, json.Unmarshal(initial.Data, &stored))
+	require.Equal(t, baselineRows, stored.Snapshot)
+	require.Equal(t, start, stored.End)
+	require.Equal(t, approved.Digest, stored.Source)
 	waitForSlot(t, ctx, writer, inactive, slot)
+	// A second setup must leave the existing slot and position intact.
+	duplicate, err := setup.Create(setupCtx, connect(ctx, streamConfig), connect(ctx, streamConfig), func(context.Context, pgoutput.SourceIdentity) error { return nil })
+	require.Error(t, err)
+	require.Zero(t, duplicate)
 	first := connect(ctx, streamConfig)
 	defer func() { require.NoError(t, first.Close(ctx)) }()
 	exec("REVOKE SELECT ON handoff.items FROM handoff_reader")
