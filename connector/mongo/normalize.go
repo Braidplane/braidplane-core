@@ -38,6 +38,41 @@ func isMongoStructuredField(name string) bool {
 	}
 }
 
+// The BSON encoder falls back to double when json.Number.Int64 fails.
+// Check the resolved documents so a bound batch fails before its first write.
+func (q mongoQueryData) hasIntegerOverflow() bool {
+	for _, doc := range q.Documents {
+		if integerOverflow(doc) {
+			return true
+		}
+	}
+	return integerOverflow(q.Filter) || integerOverflow(q.Pipeline) || integerOverflow(q.Projection) ||
+		integerOverflow(q.Sort) || integerOverflow(q.Document) || integerOverflow(q.Update)
+}
+
+func integerOverflow(value any) bool {
+	switch v := value.(type) {
+	case json.Number:
+		if !strings.ContainsAny(v.String(), ".eE") {
+			_, err := v.Int64()
+			return err != nil
+		}
+	case map[string]any:
+		for _, child := range v {
+			if integerOverflow(child) {
+				return true
+			}
+		}
+	case []any:
+		for _, child := range v {
+			if integerOverflow(child) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 type mongoBindingPosition struct {
 	wholeField   bool
 	data         bool

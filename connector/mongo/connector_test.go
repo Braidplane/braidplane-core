@@ -484,6 +484,22 @@ func TestIncrementalWatermarkBoundsSubstituteIntoFindAndAggregateStatements(t *t
 	}
 }
 
+func TestMongoIntegerRange(t *testing.T) {
+	t.Parallel()
+	for _, literal := range []string{"-9223372036854775808", "9223372036854775807", "1.25", "1e2", `"18446744073709551615"`} {
+		query, err := decodeMongoQueryData([]byte(`{"filter":{"id":{"$in":[` + literal + `]}}}`))
+		require.NoError(t, err)
+		require.False(t, query.hasIntegerOverflow(), literal)
+	}
+	for _, literal := range []string{"-9223372036854775809", "9223372036854775808"} {
+		statement := []byte(`{"collection":"orders","operation":"find","filter":{"id":{"$in":[` + literal + `]}}}`)
+		out, err := (&Connector{}).Execute(t.Context(), statement, nil)
+		require.NoError(t, err)
+		require.ErrorIs(t, out.Error(), xerror.InvalidInput(xerror.Query))
+		require.Contains(t, xerror.PublicDetail(out.Error()), "64-bit")
+	}
+}
+
 func TestDecodeMongoQueryDataPreservesBoundIntegerForBSON(t *testing.T) {
 	t.Parallel()
 	statement, err := decodeMongoQueryData([]byte(`{"collection":"orders","operation":"find","filter":{"id":{"$gt":9007199254740993}}}`))

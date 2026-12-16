@@ -114,6 +114,11 @@ field such as `filter`, `pipeline`, or `documents`. Set `operation` in the
 statement. Use `$literal` for parameter text beginning with `$` in an expression.
 See the [API schema](../api/index.md) for aggregation and bulk-write forms.
 
+Use signed 64-bit integers in filters and documents. For a larger identifier,
+store and query it as a string, such as `"18446744073709551615"`. Core rejects
+an out-of-range integer before sending any writes in the batch. Decimal and
+exponent notation use floating point and can lose digits.
+
 Use native MongoDB query and aggregation operators. Core rejects server-side
 JavaScript and MongoDB internal operators in query expressions, including
 expressions supplied through parameters.

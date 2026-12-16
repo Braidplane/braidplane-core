@@ -1146,6 +1146,20 @@ func TestPipelineUpsertManyByStringKey(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 	sink := sinkbinding.WithSinkExecution(ctx)
 	op := map[string]any{"collection": collection, "operation": "upsert_many", "key_field": "sku", "documents": "{{input}}"}
+	overflow := map[string]any{"input": []map[string]any{
+		{"sku": "first", "value": "valid"},
+		{"sku": "wide", "value": uint64(1<<64 - 1)},
+	}}
+	guarded := writegate.WithBeforeWrite(sink, func(context.Context) error {
+		t.Fatal("an invalid batch reached the write guard")
+		return nil
+	})
+	_, err = executeMongo(guarded, conn, op, overflow)
+	require.ErrorIs(t, err, writegate.ErrPreparationFailed)
+	count, err := docs.CountDocuments(ctx, bson.M{})
+	require.NoError(t, err)
+	require.Equal(t, int64(1), count)
+
 	params := map[string]any{"input": []map[string]any{{"sku": "old", "value": "after"}, {"sku": "new", "value": "added"}}}
 	_, err = executeMongo(ctx, conn, op, params)
 	require.ErrorIs(t, err, xerror.InvalidInput(xerror.Query))
