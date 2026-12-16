@@ -17159,3 +17159,62 @@ UPDATE postgres_capture_owners SET claim_token = NULL
 WHERE organization_id = sqlc.arg('organization_id')
   AND generation = sqlc.arg('generation')
   AND claim_token = sqlc.arg('claim_token');
+
+-- name: ReadPostgresCaptureCheckpoint :one
+WITH eligible AS MATERIALIZED (
+    SELECT o.generation
+    FROM postgres_capture_owners o
+    JOIN data_source_bindings b ON b.id = o.binding_id
+        AND b.organization_id = o.organization_id AND b.project_environment_id = o.project_environment_id
+        AND b.data_source_id = o.data_source_id AND b.data_source_ref_id = o.data_source_ref_id
+    JOIN pipeline_specs p ON p.id = b.pipeline_spec_id AND p.slug = o.pipeline_slug
+    JOIN data_sources d ON d.id = b.data_source_id
+    JOIN project_environments pe ON pe.id = b.project_environment_id
+    JOIN environments e ON e.id = pe.environment_id
+    WHERE o.organization_id = sqlc.arg('organization_id')
+      AND o.generation = sqlc.arg('generation')
+      AND o.claim_token = sqlc.arg('claim_token')
+      AND o.pipeline_version_id IS NOT NULL AND p.deleted_at IS NULL
+      AND d.type = 'postgres' AND d.is_active AND d.deleted_at IS NULL
+      AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+    FOR SHARE OF o, b, p, d, pe, e
+)
+SELECT c.end_lsn, c.ciphertext
+FROM eligible
+LEFT JOIN postgres_capture_checkpoints c ON c.generation = eligible.generation;
+
+-- name: SavePostgresCaptureCheckpoint :execrows
+WITH eligible AS MATERIALIZED (
+    SELECT o.generation, o.organization_id, o.binding_id
+    FROM postgres_capture_owners o
+    JOIN data_source_bindings b ON b.id = o.binding_id
+        AND b.organization_id = o.organization_id AND b.project_environment_id = o.project_environment_id
+        AND b.data_source_id = o.data_source_id AND b.data_source_ref_id = o.data_source_ref_id
+    JOIN pipeline_specs p ON p.id = b.pipeline_spec_id AND p.slug = o.pipeline_slug
+    JOIN data_sources d ON d.id = b.data_source_id
+    JOIN project_environments pe ON pe.id = b.project_environment_id
+    JOIN environments e ON e.id = pe.environment_id
+    WHERE o.organization_id = sqlc.arg('organization_id')
+      AND o.generation = sqlc.arg('generation')
+      AND o.claim_token = sqlc.arg('claim_token')
+      AND o.pipeline_version_id IS NOT NULL AND p.deleted_at IS NULL
+      AND d.type = 'postgres' AND d.is_active AND d.deleted_at IS NULL
+      AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+    FOR SHARE OF o, b, p, d, pe, e
+)
+INSERT INTO postgres_capture_checkpoints AS checkpoint (
+    generation, organization_id, binding_id, end_lsn, ciphertext
+)
+SELECT eligible.generation, eligible.organization_id, eligible.binding_id,
+       sqlc.arg('end_lsn')::bytea, sqlc.arg('ciphertext')::bytea
+FROM eligible
+WHERE sqlc.arg('expected_lsn')::bytea < sqlc.arg('end_lsn')::bytea
+  AND (sqlc.arg('expected_lsn')::bytea = decode('0000000000000000', 'hex')
+       OR EXISTS (
+           SELECT 1 FROM postgres_capture_checkpoints prior
+           WHERE prior.generation = eligible.generation AND prior.end_lsn = sqlc.arg('expected_lsn')
+       ))
+ON CONFLICT (generation) DO UPDATE
+SET end_lsn = EXCLUDED.end_lsn, ciphertext = EXCLUDED.ciphertext
+WHERE checkpoint.end_lsn = sqlc.arg('expected_lsn')
+  AND checkpoint.end_lsn < EXCLUDED.end_lsn;
