@@ -129,6 +129,17 @@ the two closed logs to a temporary directory. The offline decoder recovered
 the update's old and new values and the delete key. A rolled-back update
 never appeared.
 
+A reset can be harder to spot than a purge. On the disposable server,
+the fixture reset the binary logs and transaction IDs, then wrote a
+different history. The server UUID, server ID, executed GTID set, log
+filename and byte offset all matched the saved checkpoint. The original
+insert used key `1`. Its replacement used key `2`. Resuming at the old
+position returned the update to key `2` and skipped its insert.
+
+After a reset, stop the reader and take a fresh snapshot. If the operator
+cannot rule out a reset since the checkpoint, those matching values alone
+cannot establish continuity.
+
 **Deployment limit.** The capture user could not select from `sample.other`,
 yet its table map appeared in the log. The reader still needed global
 replication grants. A table filter cannot restrict the log at the source.

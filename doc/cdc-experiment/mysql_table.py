@@ -97,7 +97,11 @@ def probe():
             file, pos, *_ = command(reader, input="SHOW BINARY LOG STATUS;").stdout.split("\t")
             return file, pos
 
+        def identity():
+            return command(reader, input="SELECT @@server_uuid, @@server_id, @@gtid_mode, @@global.gtid_executed;").stdout.strip()
+
         first, insert_end = status()
+        original_identity = identity()
         assert first == filename
         command(admin, input="START TRANSACTION; UPDATE sample.items SET value='rolled-back' WHERE id=1; ROLLBACK;"
                 "UPDATE sample.items SET value='updated' WHERE id=1; FLUSH BINARY LOGS;")
@@ -130,6 +134,32 @@ def probe():
         expired = command(reader, input=f"SHOW BINLOG EVENTS IN '{first}' FROM {insert_end};", check=False)
         assert expired.returncode and "Could not find target log" in expired.stderr, expired
         show("purged position", "refused")
+
+        # Only the disposable server created above. Recreate the first log
+        # with equally sized events but a different committed item.
+        assert re.fullmatch(r"cdc-bin\.[0-9]+", first)
+        number = int(first.split(".")[1])
+        assert number > 1
+        uuid, _, mode, executed = original_identity.split("\t")
+        interval = re.fullmatch(re.escape(uuid) + r":1-([0-9]+)", executed)
+        assert mode == "ON" and interval, executed
+        # The two inserts below must finish at the old GTID and byte offset.
+        before = int(interval[1]) - 2
+        assert 0 < before <= 100
+        seed = "".join(f"INSERT INTO sample.other VALUES ({100 + i},'seed');" for i in range(before))
+        command(admin, input=f"RESET BINARY LOGS AND GTIDS TO {number - 1};" + seed + "FLUSH BINARY LOGS;")
+        assert status() == (first, start)
+        command(admin, input="INSERT INTO sample.other VALUES (8,'unrelated');")
+        command(admin, input="INSERT INTO sample.items VALUES (2,'replaced');")
+        replacement = identity()
+        assert replacement == original_identity, replacement
+        assert status() == (first, insert_end)
+        assert command(reader, input="SELECT value FROM sample.items WHERE id=2;").stdout.strip() == "replaced"
+        command(admin, input="UPDATE sample.items SET value='later' WHERE id=2;")
+        reused = events(first, insert_end)
+        assert reused and reused[0].split("\t")[1] == insert_end, reused
+        assert [row.split("\t")[2] for row in reused if "_rows" in row] == ["Update_rows"], reused
+        show("log reset", f"same UUID, server ID, executed GTIDs and {first}:{insert_end}; resume skipped the new insert")
 
 
 if __name__ == "__main__":
