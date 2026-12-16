@@ -262,6 +262,9 @@ func (b *Broker) ExecuteConnector(
 	request queriessvc.ConnectorExecutionRequest,
 ) (*result.ExecutionResult, error) {
 	if authorization.HasQueuedPublication(ctx) {
+		if !providercall.HasCheck(ctx) {
+			return nil, authorization.ErrQueuedAuthorityLost
+		}
 		if err := providercall.Check(ctx); err != nil {
 			return nil, err
 		}
