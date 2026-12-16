@@ -21,24 +21,40 @@ type Run struct {
 	Slug                      string
 }
 
-// VerifySetupBinding checks the proposed owner before a slot exists. It
-// cannot replace the locked enrollment and scope check during reservation.
-func VerifySetupBinding(ctx context.Context, db postgres.DBTX, owner Owner, run Run) error {
-	if !owner.valid() || run.Slug == "" || owner.SourceStepSlug != run.Step.String() || int64(owner.PipelineVersionID) != run.Version {
-		return ErrOwnership
+// SetupOwner resolves the numeric scope from the run's logical reference.
+// Enrollment must check the binding again under the slot lock.
+func SetupOwner(ctx context.Context, db postgres.DBTX, run Run, system uint64, slot string, digest [32]byte) (Owner, error) {
+	if run.Slug == "" || run.Step == "" || run.Version <= 0 || int64(int(run.Version)) != run.Version {
+		return Owner{}, ErrOwnership
 	}
 	binding, err := dbgen.New(db).ResolvePostgresCaptureBinding(ctx, dbgen.ResolvePostgresCaptureBindingParams{
 		OrgSlug: run.Org, ProjectSlug: run.Project, EnvironmentSlug: run.Environment,
 		PipelineSlug: run.Pipeline, PipelineVersionID: run.Version, RefSlug: run.Ref,
 	})
 	if xerror.Is(err, pgx.ErrNoRows) {
-		return ErrOwnership
+		return Owner{}, ErrOwnership
 	}
 	if err != nil {
-		return xerror.Unexpected().With(err)
+		return Owner{}, xerror.Unexpected().With(err)
 	}
-	if binding.OrganizationID != owner.OrganizationID || binding.ProjectEnvironmentID != owner.ProjectEnvironmentID ||
-		binding.DataSourceID != owner.DataSourceID || binding.DataSourceRefID != owner.DataSourceRefID {
+	owner := Owner{
+		OrganizationID: binding.OrganizationID, ProjectEnvironmentID: binding.ProjectEnvironmentID,
+		DataSourceID: binding.DataSourceID, DataSourceRefID: binding.DataSourceRefID,
+		PipelineVersionID: int(run.Version), SourceStepSlug: run.Step.String(),
+		SystemID: system, SlotName: slot, Digest: digest,
+	}
+	if !owner.valid() {
+		return Owner{}, ErrOwnership
+	}
+	return owner, nil
+}
+
+func VerifySetupBinding(ctx context.Context, db postgres.DBTX, owner Owner, run Run) error {
+	current, err := SetupOwner(ctx, db, run, owner.SystemID, owner.SlotName, owner.Digest)
+	if err != nil {
+		return err
+	}
+	if current != owner {
 		return ErrOwnership
 	}
 	return nil

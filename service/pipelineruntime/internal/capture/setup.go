@@ -13,14 +13,18 @@ import (
 )
 
 // StartPostgres is only for explicit setup. The dispatcher must authorize
-// this exact assignment and resolve its login. If a copy fails after slot
-// creation, keep the reservation for the operator to inspect.
-func (s *Store) StartPostgres(ctx context.Context, manager *connector.Manager, p Assignment, credentials []byte) (result.SQLResult, *Delivery, error) {
+// this exact assignment, pass the digest confirmed by the operator and
+// resolve its login. If a copy fails after slot creation, keep the
+// reservation for the operator to inspect.
+func (s *Store) StartPostgres(ctx context.Context, manager *connector.Manager, p Assignment, confirmedDigest string, credentials []byte) (result.SQLResult, *Delivery, error) {
 	if s == nil || manager == nil || !p.matches() || p.Limits.ReadOnly || postgres.HasTransaction(ctx) || !providercall.HasCheck(ctx) {
 		return result.SQLResult{}, nil, postgrescapture.ErrOwnership
 	}
 	if err := providercall.CheckDispatch(ctx); err != nil {
 		return result.SQLResult{}, nil, err
+	}
+	if confirmedDigest == "" || confirmedDigest != p.SetupReviewDigest() {
+		return result.SQLResult{}, nil, ErrSetupReview
 	}
 	config, err := s.sourceConfig(ctx, p, true)
 	if err != nil {
