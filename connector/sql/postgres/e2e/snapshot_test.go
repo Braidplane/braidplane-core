@@ -8,6 +8,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/connector/sql/postgres/internal/pgoutput"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 )
@@ -63,12 +64,15 @@ func TestSnapshotPages(t *testing.T) {
 		_, err = writer.Exec(ctx, `INSERT INTO public."snapshot items" SELECT i, CASE WHEN i=1 THEN NULL ELSE repeat('x',$2) END FROM generate_series($1::int,1,-1) i`, n, size)
 		require.NoError(t, err)
 	}
-	read := func(readCtx context.Context, trace *snapshotTrace) ([][][]byte, error) {
+	readLimit := func(readCtx context.Context, trace *snapshotTrace, limit int) ([][][]byte, error) {
 		conn := open(trace)
 		tx, err := conn.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 		require.NoError(t, err)
 		defer func() { require.NoError(t, tx.Rollback(ctx)) }()
-		return table.Copy(readCtx, tx)
+		return table.Copy(readCtx, tx, limit)
+	}
+	read := func(readCtx context.Context, trace *snapshotTrace) ([][][]byte, error) {
+		return readLimit(readCtx, trace, 0)
 	}
 	trace := &snapshotTrace{}
 	missing, err := read(t.Context(), trace)
@@ -117,12 +121,23 @@ func TestSnapshotPages(t *testing.T) {
 		require.Nil(t, rows)
 		require.Equal(t, 1, trace.pages)
 	}
+	seed(1100, 0)
+	for _, limit := range []int{1, 499, 500, 501} {
+		trace = &snapshotTrace{}
+		rows, err = readLimit(ctx, trace, limit)
+		require.ErrorIs(t, err, xerror.ExecutionRowLimitExceeded())
+		require.Nil(t, rows)
+		require.Equal(t, 1+limit/500, trace.pages)
+	}
+	rows, err = readLimit(ctx, nil, 1100)
+	require.NoError(t, err)
+	require.Len(t, rows, 1100)
 	seed(10000, 0)
 	rows, err = read(ctx, &snapshotTrace{})
 	require.NoError(t, err)
 	require.Len(t, rows, 10000)
 	seed(10001, 0)
-	rows, err = read(ctx, &snapshotTrace{})
+	rows, err = readLimit(ctx, &snapshotTrace{}, 20000)
 	require.Error(t, err)
 	require.Nil(t, rows)
 	seed(1000, 9000)

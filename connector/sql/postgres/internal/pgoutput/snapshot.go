@@ -35,7 +35,7 @@ type SnapshotTable struct {
 // read transaction after snapshot import and table locking. End the dedicated
 // transaction after this call, including on failure. No result is durable yet.
 // Fields are in table order. Nil means SQL NULL and empty text stays non-nil.
-func (s SnapshotTable) Copy(ctx context.Context, tx pgx.Tx) ([][][]byte, error) {
+func (s SnapshotTable) Copy(ctx context.Context, tx pgx.Tx, maxResultRows int) ([][][]byte, error) {
 	if !providercall.HasCheck(ctx) || !validIdentifier(s.Schema) || !validIdentifier(s.Table) || len(s.Key) == 0 || len(s.Key) > 32 {
 		return nil, errSnapshot
 	}
@@ -51,8 +51,13 @@ func (s SnapshotTable) Copy(ctx context.Context, tx pgx.Tx) ([][][]byte, error) 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	// Ask for one extra row to distinguish an exact fit from an incomplete snapshot.
+	rowLimit := snapshotRows
+	if maxResultRows > 0 {
+		rowLimit = min(rowLimit, maxResultRows)
+	}
 	table := pgx.Identifier{s.Schema, s.Table}.Sanitize()
-	query := "DECLARE bp_snapshot NO SCROLL CURSOR FOR SELECT * FROM ONLY " + table + " ORDER BY " + strings.Join(keys, ",") + " LIMIT " + strconv.Itoa(snapshotRows+1)
+	query := "DECLARE bp_snapshot NO SCROLL CURSOR FOR SELECT * FROM ONLY " + table + " ORDER BY " + strings.Join(keys, ",") + " LIMIT " + strconv.Itoa(rowLimit+1)
 	if err := providercall.CheckDispatch(ctx); err != nil {
 		return nil, err
 	}
@@ -74,13 +79,20 @@ func (s SnapshotTable) Copy(ctx context.Context, tx pgx.Tx) ([][][]byte, error) 
 		}
 		start := len(result)
 		for rows.Next() {
+			if len(result) == rowLimit {
+				rows.Close()
+				if rowLimit < snapshotRows {
+					return nil, xerror.ExecutionRowLimitExceeded()
+				}
+				return nil, errSnapshotLimit
+			}
 			fields := rows.RawValues()
 			// Account for row and column slice headers even on all-NULL rows.
 			remaining -= 24 * (1 + len(fields))
 			for _, field := range fields {
 				remaining -= len(field)
 			}
-			if remaining < 0 || len(result) >= snapshotRows {
+			if remaining < 0 {
 				rows.Close()
 				return nil, errSnapshotLimit
 			}

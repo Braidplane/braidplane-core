@@ -187,6 +187,7 @@ func StartCapture(ctx context.Context, c Config, setup CaptureSetup, limits type
 	}
 	// Create owns both connections on every return path.
 	request := setup.request()
+	request.MaxResultRows = limits.MaxResultRows
 	initial, err := request.Create(ctx, exporter, reader, func(ctx context.Context, id pgoutput.SourceIdentity) error {
 		return reserve(ctx, setup.source(id))
 	})
