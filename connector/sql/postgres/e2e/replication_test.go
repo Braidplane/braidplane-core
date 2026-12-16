@@ -115,11 +115,11 @@ func TestPGOutputHandoff(t *testing.T) {
 	require.Len(t, baselineRows, 1100)
 	require.Equal(t, "1", string(baselineRows[0][0]))
 	require.Equal(t, "1100", string(baselineRows[1099][0]))
-	var stored pgoutput.Capture
-	require.NoError(t, json.Unmarshal(initial.Data, &stored))
-	require.Equal(t, baselineRows, stored.Snapshot)
-	require.Equal(t, start, stored.End)
-	require.Equal(t, approved.Digest, stored.Source)
+	var storedSnapshot pgoutput.Capture
+	require.NoError(t, json.Unmarshal(initial.Data, &storedSnapshot))
+	require.Equal(t, baselineRows, storedSnapshot.Snapshot)
+	require.Equal(t, start, storedSnapshot.End)
+	require.Equal(t, approved.Digest, storedSnapshot.Source)
 	waitForSlot(t, ctx, writer, inactive, slot)
 	// A second setup must leave the existing slot and position intact.
 	duplicate, err := setup.Create(setupCtx, connect(ctx, streamConfig), connect(ctx, streamConfig), func(context.Context, pgoutput.SourceIdentity) error { return nil })
