@@ -154,8 +154,7 @@ func TestNewRunStore_ComposesRunWriter(t *testing.T) {
 	require.True(t, ok)
 	require.NotNil(t, runStore.runWriter)
 
-	runWriter, ok := runStore.runWriter.(*runWriter)
-	require.True(t, ok)
+	runWriter := runStore.runWriter
 	require.NotNil(t, runWriter.clock)
 	require.NotNil(t, runWriter.runStorageSvc)
 	storage, ok := runWriter.runStorageSvc.(*persistedRunStorage)

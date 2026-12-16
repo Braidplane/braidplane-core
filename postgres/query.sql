@@ -17261,3 +17261,31 @@ WHERE o.organization_id = sqlc.arg('organization_id')
   AND o.generation = sqlc.arg('generation')
   AND o.claim_token = sqlc.arg('claim_token')
 FOR SHARE OF c, o;
+
+-- name: VerifyPostgresCaptureRun :one
+-- The run writer has just inserted or completed this run in its transaction.
+-- Match both the caller's slugs and the durable claim's numeric scope.
+SELECT EXISTS (
+    SELECT 1
+    FROM postgres_capture_owners o
+    JOIN data_source_refs ref ON ref.id = o.data_source_ref_id AND ref.slug = sqlc.arg('ref_slug')
+    JOIN organizations org ON org.id = o.organization_id
+    JOIN projects p ON p.organization_id = org.id AND p.id = o.project_id
+    JOIN project_environments pe ON pe.organization_id = org.id
+        AND pe.project_id = p.id AND pe.id = o.project_environment_id
+    JOIN environments e ON e.organization_id = org.id AND e.id = pe.environment_id
+    JOIN pipeline_runs r ON r.project_id = p.id AND r.project_environment_id = pe.id
+        AND r.pipeline_slug = o.pipeline_slug AND r.pipeline_version_id = o.pipeline_version_id
+    WHERE o.organization_id = sqlc.arg('organization_id')
+      AND o.generation = sqlc.arg('generation')
+      AND o.claim_token = sqlc.arg('claim_token')
+      AND o.source_step_slug = sqlc.arg('source_step_slug')
+      AND org.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
+      AND e.slug = sqlc.arg('environment_slug')
+      AND r.run_slug = sqlc.arg('run_slug') AND r.pipeline_slug = sqlc.arg('pipeline_slug')
+      AND r.pipeline_version_id = sqlc.arg('pipeline_version_id')::bigint
+      AND r.status = 'succeeded' AND r.ended_at IS NOT NULL
+      AND r.replay_of_run_slug IS NULL AND r.replay_from_step IS NULL
+      AND r.run_mode = 'full' AND r.backfill_series_slug IS NULL
+      AND r.source_retry_of_run_slug IS NULL AND r.source_attempt_number = 1
+) AS matches;
