@@ -53,6 +53,23 @@ func TestFeedbackAfterCommit(t *testing.T) {
  GRANT SELECT ON feedback.orders TO feedback_reader`)
 	require.NoError(t, err)
 	setup := adapter.CaptureSetup{Schema: "feedback", Table: "orders", Slot: "feedback_slot", Publication: "feedback_pub"}
+	const recoverySlot = "feedback_recovery"
+	defer func() {
+		_, err := admin.Exec(ctx, "DROP PUBLICATION feedback_pub; DROP SCHEMA feedback CASCADE; DROP ROLE feedback_reader")
+		require.NoError(t, err)
+	}()
+	// Either setup can fail after slot creation. A failed replacement can
+	// also leave the original name absent.
+	defer func() {
+		slots := []string{setup.Slot, recoverySlot}
+		require.Eventually(t, func() bool {
+			var idle bool
+			err := admin.QueryRow(ctx, "SELECT NOT EXISTS (SELECT 1 FROM pg_replication_slots WHERE slot_name::text = ANY($1) AND active)", slots).Scan(&idle)
+			return err == nil && idle
+		}, 5*time.Second, 20*time.Millisecond)
+		_, err := admin.Exec(ctx, "SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name::text = ANY($1)", slots)
+		require.NoError(t, err)
+	}()
 	manager, err := connector.NewManager(connector.NewConnectorWithTracing(connector.NewConnectorWithTransportPolicy(connector.NewConnector, true)), connector.RuntimePoolSettings{})
 	require.NoError(t, err)
 	defer func() { require.NoError(t, manager.Close()) }()
@@ -293,10 +310,6 @@ func TestFeedbackAfterCommit(t *testing.T) {
 		}, 5*time.Second, 20*time.Millisecond)
 	}
 	confirmed(initial.End)
-	defer func() {
-		_, err := admin.Exec(ctx, `SELECT pg_drop_replication_slot('feedback_slot'); DROP PUBLICATION feedback_pub; DROP SCHEMA feedback CASCADE; DROP ROLE feedback_reader`)
-		require.NoError(t, err)
-	}()
 	_, err = admin.Exec(ctx, "BEGIN; INSERT INTO feedback.orders VALUES(2); DELETE FROM feedback.orders WHERE id=1; COMMIT")
 	require.NoError(t, err)
 	request := capture.Poll{Assignment: approved, Generation: generation}
@@ -409,4 +422,50 @@ func TestFeedbackAfterCommit(t *testing.T) {
 	})
 	require.Nil(t, poll())
 	confirmed(retry.Batch.End)
+
+	t.Run("replacement slot starts after a missed write", func(t *testing.T) {
+		_, err := admin.Exec(ctx, "SELECT pg_drop_replication_slot($1)", setup.Slot)
+		require.NoError(t, err)
+		_, err = admin.Exec(ctx, "INSERT INTO feedback.orders VALUES(3)")
+		require.NoError(t, err)
+		_, err = admin.Exec(ctx, "SELECT pg_create_logical_replication_slot($1, 'pgoutput')", setup.Slot)
+		require.NoError(t, err)
+		rejected, delivery, err := store.ReadPostgres(ctx, manager, request, credentials)
+		var failure *xerror.Error
+		require.ErrorAs(t, err, &failure)
+		require.Equal(t, "PGOUTPUT_CONTINUITY", failure.Code())
+		require.Nil(t, delivery)
+		require.Zero(t, rejected)
+		var saved string
+		require.NoError(t, pool.QueryRow(ctx, `SELECT encode(c.end_lsn,'hex')
+ FROM postgres_capture_owners o JOIN postgres_capture_checkpoints c USING (generation)
+ WHERE o.slot_name=$1 AND o.organization_id=$2 AND o.claim_token IS NULL`, setup.Slot, owner.OrganizationID).Scan(&saved))
+		require.Equal(t, fmt.Sprintf("%016x", retry.Batch.End), saved)
+
+		fresh := setup
+		fresh.Slot = recoverySlot
+		preview, err := manager.PreviewPostgresCapture(ctx, id, config, credentials, fresh, types.ExecutionLimits{})
+		require.NoError(t, err)
+		review, err := store.ReviewSetup(ctx, run, id, preview, types.ExecutionLimits{})
+		require.NoError(t, err)
+		baseline, pendingSnapshot, err := store.StartPostgres(ctx, manager, review, review.SetupReviewDigest(), credentials)
+		require.NoError(t, err)
+		require.NotNil(t, pendingSnapshot)
+		freshGeneration := pendingSnapshot.Reader.Generation()
+		require.NotEqual(t, generation, freshGeneration)
+		require.Len(t, baseline.Rows, 2)
+		for i, want := range []string{`{"id":"2"}`, `{"id":"3"}`} {
+			image, ok := baseline.Rows[i]["after_row"].(string)
+			require.True(t, ok)
+			require.JSONEq(t, want, image)
+		}
+		require.NoError(t, txm.RunInTx(ctx, func(ctx context.Context, _ postgres.DBTX) error {
+			return pendingSnapshot.Reader.Complete(ctx, pendingSnapshot.Batch)
+		}))
+		next := capture.Poll{Assignment: review, Generation: freshGeneration}
+		empty, delivery, err := store.ReadPostgres(ctx, manager, next, credentials)
+		require.NoError(t, err)
+		require.Nil(t, delivery)
+		require.Zero(t, empty.RowCount)
+	})
 }
