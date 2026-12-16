@@ -60,18 +60,25 @@ func (l Layout) Decode(msg []byte) (Change, error) {
 	if len(rest) != 0 {
 		return Change{}, errTuple
 	}
-	for i, k := range l.Key {
-		if k < 0 || k >= l.Columns || slices.Contains(l.Key[:i], k) {
-			return Change{}, errKey
-		}
-		if (c.Before != nil && c.Before[k] == nil) || (c.After != nil && c.After[k] == nil) {
-			return Change{}, errKey
-		}
-		if c.Before != nil && c.After != nil && *c.Before[k] != *c.After[k] {
-			return Change{}, errKey
-		}
+	if err := l.checkKey(c); err != nil {
+		return Change{}, err
 	}
 	return c, nil
+}
+
+func (l Layout) checkKey(c Change) error {
+	for i, k := range l.Key {
+		if k < 0 || k >= l.Columns || slices.Contains(l.Key[:i], k) {
+			return errKey
+		}
+		if (c.Before != nil && c.Before[k] == nil) || (c.After != nil && c.After[k] == nil) {
+			return errKey
+		}
+		if c.Before != nil && c.After != nil && *c.Before[k] != *c.After[k] {
+			return errKey
+		}
+	}
+	return nil
 }
 
 func (l Layout) image(data []byte, tag byte, old []*string) ([]*string, []byte, error) {
