@@ -16542,6 +16542,11 @@ type PipelineRunStepInputSnapshot struct {
 	// SinkEffectState Durable side-effect ledger state when a sink was dispatched.
 	SinkEffectState *PipelineRunStepInputSnapshotSinkEffectState `json:"sink_effect_state,omitempty"`
 
+	// SinkRecoveryHint Recovery guidance based on the visible delivery evidence. The server checks authorization and retained inputs before recovery.
+	//
+	// Example: Recovery skips this confirmed write.
+	SinkRecoveryHint *string `json:"sink_recovery_hint,omitempty"`
+
 	// SinkReplayDecision Durable decision for this delivery attempt or replay.
 	//
 	// Example: skip_ledger_succeeded

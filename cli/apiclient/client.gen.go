@@ -12148,6 +12148,7 @@ type PipelineRunStepInputSnapshot struct {
 	ParameterKeys       []string                                         `json:"parameter_keys"`
 	SinkDeliveryOutcome *PipelineRunStepInputSnapshotSinkDeliveryOutcome `json:"sink_delivery_outcome,omitempty"`
 	SinkEffectState     *PipelineRunStepInputSnapshotSinkEffectState     `json:"sink_effect_state,omitempty"`
+	SinkRecoveryHint    *string                                          `json:"sink_recovery_hint,omitempty"`
 	SinkReplayDecision  *string                                          `json:"sink_replay_decision,omitempty"`
 	SinkReplayMethod    *string                                          `json:"sink_replay_method,omitempty"`
 	SinkReplayStrategy  *PipelineRunStepInputSnapshotSinkReplayStrategy  `json:"sink_replay_strategy,omitempty"`

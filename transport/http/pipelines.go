@@ -2310,6 +2310,7 @@ func toAPIPipelineRunTimeline(timeline pipelinerun.RunTimeline) api.PipelineRunT
 				SinkReplayDecision:  optionalAPIString(snapshot.Input.SinkReplayDecision),
 				SinkEffectState:     optionalSinkEffectState(snapshot.Input.SinkEffectState),
 				SinkDeliveryOutcome: optionalSinkDeliveryOutcome(snapshot.Input.SinkDeliveryOutcome),
+				SinkRecoveryHint:    sinkRecoveryHint(snapshot.Input),
 			},
 			Output: toAPIPipelineRunStepOutputSnapshot(snapshot.Output),
 		}
@@ -3409,6 +3410,23 @@ func optionalSinkEffectState(value pipelinerun.SinkEffectState) *api.PipelineRun
 	}
 	converted := api.PipelineRunStepInputSnapshotSinkEffectState(value.String())
 	return &converted
+}
+
+// Delegated reads have already removed operation details. Use only the
+// evidence that will appear in this response.
+func sinkRecoveryHint(input pipelinerun.StepInputSnapshot) *string {
+	if input.SinkDeliveryOutcome == "" {
+		return nil
+	}
+	evidence := pipelineruntimevars.SinkRecoveryEvidence{
+		Outcome:        input.SinkDeliveryOutcome,
+		Strategy:       input.SinkReplayStrategy,
+		EffectState:    input.SinkEffectState.String(),
+		OperationType:  input.OperationType,
+		SavedOperation: input.OperationRef != "",
+		ParameterKeys:  input.ParameterKeys,
+	}
+	return new(evidence.Hint())
 }
 
 func optionalSinkDeliveryOutcome(value string) *api.PipelineRunStepInputSnapshotSinkDeliveryOutcome {

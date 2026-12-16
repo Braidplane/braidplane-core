@@ -25973,6 +25973,11 @@ components:
           type: string
           description: Outcome at this attempt. failed means dispatch did not begin; unknown means dispatch may have produced effects. confirmed means ledger-confirmed completion; no_op means explicitly skipped empty input.
           enum: [confirmed, failed, unknown, no_op]
+        sink_recovery_hint:
+          type: string
+          readOnly: true
+          description: Recovery guidance based on the visible delivery evidence. The server checks authorization and retained inputs before recovery.
+          example: Recovery skips this confirmed write.
         sink_effect_state:
           type: string
           description: Durable side-effect ledger state when a sink was dispatched.
