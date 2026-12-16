@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Braidplane/braidplane-core/connector/sql/postgres/internal/pgoutput"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 )
@@ -33,7 +34,7 @@ func TestSnapshotPages(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires isolated PostgreSQL fixture")
 	}
-	ctx := t.Context()
+	ctx := providercall.WithCheck(t.Context(), func(context.Context) error { return nil })
 	cfg := getTestConfig()
 	open := func(trace *snapshotTrace) *pgx.Conn {
 		config, err := pgx.ParseConfig(fmt.Sprintf("host=localhost port=%d dbname=%s user=%s password=%s sslmode=disable connect_timeout=5", cfg.Port, cfg.Database, cfg.User, cfg.Password))
@@ -69,12 +70,17 @@ func TestSnapshotPages(t *testing.T) {
 		defer func() { require.NoError(t, tx.Rollback(ctx)) }()
 		return table.Copy(readCtx, tx)
 	}
+	trace := &snapshotTrace{}
+	missing, err := read(t.Context(), trace)
+	require.Error(t, err)
+	require.Nil(t, missing)
+	require.Zero(t, trace.pages)
 	empty, err := read(ctx, nil)
 	require.NoError(t, err)
 	require.NotNil(t, empty)
 	require.Empty(t, empty)
 	seed(1100, 0)
-	trace := &snapshotTrace{onPage: func() {
+	trace = &snapshotTrace{onPage: func() {
 		_, err := writer.Exec(ctx, `INSERT INTO public."snapshot items" VALUES (1101,'later')`)
 		require.NoError(t, err)
 	}}
@@ -93,6 +99,24 @@ func TestSnapshotPages(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	require.Nil(t, rows)
 	require.Equal(t, 1, trace.pages)
+	// Lose permission after the first page, including when that
+	// page is the entire snapshot. Neither read can publish rows.
+	for _, n := range []int{1100, 10} {
+		seed(n, 0)
+		revoked := false
+		trace = &snapshotTrace{onPage: func() { revoked = true }}
+		guarded := providercall.WithCheck(ctx, func(context.Context) error {
+			if revoked {
+				return context.Canceled
+			}
+			return nil
+		})
+		rows, err = read(guarded, trace)
+		require.ErrorIs(t, err, context.Canceled)
+		require.NoError(t, guarded.Err())
+		require.Nil(t, rows)
+		require.Equal(t, 1, trace.pages)
+	}
 	seed(10000, 0)
 	rows, err = read(ctx, &snapshotTrace{})
 	require.NoError(t, err)

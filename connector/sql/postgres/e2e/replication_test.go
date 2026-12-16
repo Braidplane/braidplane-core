@@ -98,7 +98,8 @@ func TestPGOutputHandoff(t *testing.T) {
 		require.NoError(t, err)
 		exec("BEGIN; INSERT INTO handoff.items VALUES (1101,1); UPDATE handoff.items SET price=2 WHERE id=1101; DELETE FROM handoff.items WHERE id=1; COMMIT")
 		exec("INSERT INTO handoff.items VALUES (1102,3)")
-		rows, err := relation.Snapshot.Copy(ctx, tx)
+		copyCtx := providercall.WithCheck(ctx, func(context.Context) error { return nil })
+		rows, err := relation.Snapshot.Copy(copyCtx, tx)
 		require.NoError(t, err)
 		require.Len(t, rows, 1100)
 		baselineRows = rows
