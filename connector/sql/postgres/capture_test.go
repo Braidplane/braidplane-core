@@ -37,10 +37,18 @@ func TestCaptureConnectionPolicy(t *testing.T) {
 	unexpected := func(context.Context) (uint64, error) { t.Fatal("unexpected claim"); return 0, nil }
 	_, err = ReadCapture(ctx, config, source, types.ExecutionLimits{}, unexpected)
 	require.ErrorIs(t, err, errCaptureSource)
+	setup := CaptureSetup{Slot: source.Slot, Publication: source.Publication, Schema: source.Schema, Table: source.Table}
+	reserve := func(context.Context, CaptureSource) error { t.Fatal("unexpected reservation"); return nil }
+	_, err = StartCapture(ctx, config, setup, types.ExecutionLimits{}, reserve)
+	require.ErrorIs(t, err, errCaptureSource)
 	config.Authorize = func(context.Context) error { return context.Canceled }
 	allowed := providercall.WithCheck(ctx, func(context.Context) error { return nil })
 	_, err = ReadCapture(allowed, config, source, types.ExecutionLimits{}, unexpected)
 	require.ErrorIs(t, err, context.Canceled)
+	_, err = StartCapture(allowed, config, setup, types.ExecutionLimits{}, reserve)
+	require.ErrorIs(t, err, context.Canceled)
+	_, err = StartCapture(allowed, config, setup, types.ExecutionLimits{}, nil)
+	require.ErrorIs(t, err, errCaptureSource)
 	config.SSLMode = "disable"
 	_, err = captureConfig(transportsecurity.WithPlaintext(ctx), config)
 	require.ErrorIs(t, err, errCaptureSource)
