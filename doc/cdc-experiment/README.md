@@ -146,9 +146,31 @@ replication grants. A table filter cannot restrict the log at the source.
 Consider this approach only for an operator who can authorize instance-wide
 log access and briefly block writes to the selected table.
 
-Core still needs a bounded reader that decodes rows under the capture
-identity and rejects a reset log generation. The offline decoder ran on
-admin copies. This probe does not qualify a pipeline source.
+### Decode as the capture user
+
+[The second probe](mysql_reader.py) uses Python 3.12 and local copies of
+`mysqld`, `mysql` and `mysqlbinlog`, all at 26.10.0. Run it as a regular
+user on a Unix host. It starts a fresh server in a private temporary
+directory with TCP disabled. Both clients use its Unix socket.
+
+```sh
+python3.12 doc/cdc-experiment/mysql_reader.py
+```
+
+The capture account could decode the values in `sample.other` even though
+`SELECT` failed. The earlier probe saw only the table name through
+`SHOW BINLOG EVENTS`.
+
+One transaction updated key `1` and inserted key `2`. Stopping after the
+update printed the new price without a commit marker. A reader that saves
+that offset can split a transaction. Starting again at the previous commit
+returned both changes and their shared commit position. A later delete
+appeared only when the reader moved the upper bound forward. The rolled-back
+price never appeared.
+
+These probes use small, known log ranges. Core still needs a reader that
+bounds memory and time, discards partial transactions and stops when log
+continuity is uncertain. Neither probe enables a pipeline source.
 
 ## Grants used
 
