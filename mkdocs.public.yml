@@ -61,6 +61,7 @@ nav:
       - CLI tutorial: getting-started/first-result-cli.md
       - Pipeline specifications: getting-started/pipeline-specifications.md
       - ODCS support and enforcement: getting-started/odcs-support.md
+      - Verify supplier prices: getting-started/odcs-supplier.md
   - Connectors:
       - Connector directory: connectors/index.md
       - Maturity and evidence: connectors/support-levels.md
