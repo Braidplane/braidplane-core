@@ -179,7 +179,11 @@ func (s Setup) primary(ctx context.Context, c *pgx.Conn) (Primary, error) {
 	if err := providercall.CheckDispatch(ctx); err != nil {
 		return Primary{}, err
 	}
-	err = c.QueryRow(ctx, `SELECT oid FROM pg_catalog.pg_database WHERE datname=pg_catalog.current_database() AND NOT pg_catalog.pg_is_in_recovery()`, pgx.QueryExecModeSimpleProtocol).Scan(&p.DatabaseOID)
+	err = c.QueryRow(ctx, `
+SELECT d.oid, r.oid
+FROM pg_catalog.pg_database d CROSS JOIN pg_catalog.pg_roles r
+WHERE d.datname = pg_catalog.current_database() AND r.rolname = session_user
+  AND NOT pg_catalog.pg_is_in_recovery()`, pgx.QueryExecModeSimpleProtocol).Scan(&p.DatabaseOID, &p.LoginOID)
 	if err != nil {
 		return Primary{}, errSnapshot.With(err)
 	}

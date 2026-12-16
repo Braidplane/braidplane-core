@@ -366,6 +366,14 @@ See [Grants used](#grants-used). A publication cannot isolate tenants.
 Use a database the account is allowed to read. Keep other readers and
 operators from changing the slot or publication while capture is active.
 
+The private reader records the login’s PostgreSQL role ID when it checks
+the source. A replacement role with the same name and grants has a different
+ID. The reader stops before it sends feedback for the old slot. Review the
+new account and start a fresh snapshot with a new slot. Follow the
+[retirement steps](#monitor-and-retire-the-slot) for the old slot.
+Earlier experimental checkpoints lack the role ID and also need a fresh
+snapshot.
+
 The handoff test needs all columns, a stable primary key and
 `REPLICA IDENTITY FULL`. Publish inserts, updates, deletes and truncates
 for that table alone. The reader needs to see a truncate so it can stop.

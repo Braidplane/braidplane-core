@@ -46,7 +46,7 @@ func TestRelationMatchesWire(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, wire, first.Message)
 	require.NoError(t, first.Check(first))
-	primary := pgoutput.Primary{SystemID: "1", Timeline: 1, Database: cfg.Database, DatabaseOID: 1, Slot: slot}
+	primary := pgoutput.Primary{SystemID: "1", Timeline: 1, Database: cfg.Database, DatabaseOID: 1, LoginOID: 2, Slot: slot}
 	enrolled, err := first.Identity(primary)
 	require.NoError(t, err)
 

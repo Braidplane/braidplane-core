@@ -14,13 +14,14 @@ var (
 	errSource = xerror.New(xerror.KindInvalidInput, "PGOUTPUT_CONTINUITY", "cannot resume PostgreSQL capture from the saved source and position")
 )
 
-// Primary identifies one database on one primary timeline. Also bind
+// Primary identifies one replication login and database on one primary timeline. Also bind
 // checkpoints to the tenant, source, table, schema and publication.
 type Primary struct {
 	SystemID    string
 	Timeline    uint32
 	Database    string
 	DatabaseOID uint32
+	LoginOID    uint32
 	Slot        string
 }
 
@@ -51,13 +52,13 @@ func InspectSlot(ctx context.Context, conn *pgx.Conn, name string) (SlotState, e
 	if err != nil {
 		return SlotState{}, errSlot.With(err)
 	}
-	err = conn.QueryRow(ctx, slotSQL, pgx.QueryExecModeSimpleProtocol, name).Scan(&s.Primary.DatabaseOID, &confirmed, &flushed)
+	err = conn.QueryRow(ctx, slotSQL, pgx.QueryExecModeSimpleProtocol, name).Scan(&s.Primary.DatabaseOID, &s.Primary.LoginOID, &confirmed, &flushed)
 	if err != nil {
 		return SlotState{}, errSlot.With(err)
 	}
 	s.Confirmed = parseLSN(confirmed)
 	s.Flushed = parseLSN(flushed)
-	if s.Confirmed == 0 || s.Flushed < s.Confirmed || s.Primary.Timeline == 0 || s.Primary.SystemID == "" || s.Primary.Database == "" || s.Primary.DatabaseOID == 0 {
+	if s.Confirmed == 0 || s.Flushed < s.Confirmed || s.Primary.Timeline == 0 || s.Primary.SystemID == "" || s.Primary.Database == "" || s.Primary.DatabaseOID == 0 || s.Primary.LoginOID == 0 {
 		return SlotState{}, errSlot
 	}
 	return s, nil
@@ -80,7 +81,8 @@ func parseLSN(text string) uint64 {
 }
 
 const slotSQL = `
-SELECT datoid, confirmed_flush_lsn::text, pg_catalog.pg_current_wal_flush_lsn()::text
+SELECT datoid, (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = session_user),
+       confirmed_flush_lsn::text, pg_catalog.pg_current_wal_flush_lsn()::text
 FROM pg_catalog.pg_replication_slots
 WHERE slot_name::text = $1 AND database = pg_catalog.current_database()
   AND NOT pg_catalog.pg_is_in_recovery()

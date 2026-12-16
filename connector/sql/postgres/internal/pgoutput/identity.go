@@ -20,7 +20,7 @@ type SourceIdentity struct {
 func (r Relation) Identity(p Primary) (SourceIdentity, error) {
 	system, err := strconv.ParseUint(p.SystemID, 10, 64)
 	if err != nil || system == 0 || strconv.FormatUint(system, 10) != p.SystemID ||
-		p.Timeline == 0 || p.DatabaseOID == 0 || !validIdentifier(p.Database) || !validIdentifier(p.Slot) {
+		p.Timeline == 0 || p.DatabaseOID == 0 || p.LoginOID == 0 || !validIdentifier(p.Database) || !validIdentifier(p.Slot) {
 		return SourceIdentity{}, errSource
 	}
 	keyCount := len(r.Layout.Key)
@@ -31,11 +31,13 @@ func (r Relation) Identity(p Primary) (SourceIdentity, error) {
 		return SourceIdentity{}, errRelation
 	}
 
-	// v1 uses fixed-width integers, zero-terminated PostgreSQL names,
-	// counted key offsets and the exact pgoutput relation message.
-	data := binary.BigEndian.AppendUint64([]byte("pgoutput/v1\x00"), system)
+	// v2 binds approval to the login OID so recreating a role under the
+	// same name cannot inherit the original slot. Use fixed-width integers,
+	// zero-terminated PostgreSQL names, counted key offsets and the exact pgoutput relation message.
+	data := binary.BigEndian.AppendUint64([]byte("pgoutput/v2\x00"), system)
 	data = binary.BigEndian.AppendUint32(data, p.Timeline)
 	data = binary.BigEndian.AppendUint32(data, p.DatabaseOID)
+	data = binary.BigEndian.AppendUint32(data, p.LoginOID)
 	data = binary.BigEndian.AppendUint32(data, r.Publication.PublicationOID)
 	for _, name := range []string{p.Database, p.Slot, r.publicationName} {
 		data = append(data, name...)
