@@ -201,10 +201,13 @@ and leave `starting_after` empty.
 }
 ```
 
-A bounded read fails if it cannot finish within the page, row, byte, or time
-limit. It returns rows only after the last page succeeds. Use a smaller window
-if the read exceeds a limit. After a rate limit, wait before rerunning the same
-read. A new read starts the window again.
+A bounded read returns rows only after the last page succeeds. A zero amount
+is valid. If Stripe omits the currency or any of the three amounts, Core
+returns no rows and reports an error. Check the invoice in Stripe before
+retrying the same window. An invoice can have a null status.
+
+Use a smaller window if the read exceeds the page, row, byte or time limit.
+After a rate limit, wait before retrying. A new read starts the window again.
 
 ### Run a bounded invoice backfill
 

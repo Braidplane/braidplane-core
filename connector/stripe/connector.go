@@ -303,6 +303,9 @@ func (c *Connector) listInvoiceWindow(ctx context.Context, r resource, created *
 			return nil, err
 		}
 		for _, row := range page.rows.Rows {
+			if row["currency"] == nil || row["currency"] == "" || row["amount_due"] == nil || row["amount_paid"] == nil || row["amount_remaining"] == nil {
+				return nil, xerror.ConnectionFailed(xerror.DataSource).WithPublicDetail("Stripe returned an invoice without its currency or amounts. No rows were returned for this window.")
+			}
 			id := row["id"].(string) // list validates every object ID before returning a page.
 			if seen[id] {
 				return nil, xerror.ConnectionFailed(xerror.DataSource).WithPublicDetail("Stripe returned a duplicate invoice in the same window.")

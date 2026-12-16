@@ -359,9 +359,10 @@ func TestInvoiceBackfillRequiresBothPinnedBoundsAndPageTraversal(t *testing.T) {
 }
 
 func TestBoundedInvoiceReadCompletesWindowOrReturnsNoRows(t *testing.T) {
-	const first = `{"object":"list","data":[{"id":"in_newest","created":199,"livemode":false}],"has_more":true}`
-	const last = `{"object":"list","data":[{"id":"in_oldest","created":100,"livemode":false}],"has_more":false}`
-	const late = `{"object":"list","data":[{"id":"in_late","created":200,"livemode":false}],"has_more":false}`
+	const fields = `"object":"invoice","livemode":false,"currency":"usd","status":null,"customer":"cus_1","amount_due":1250,"amount_paid":0,"amount_remaining":1250`
+	const first = `{"object":"list","data":[{"id":"in_newest","created":199,` + fields + `}],"has_more":true}`
+	const last = `{"object":"list","data":[{"id":"in_oldest","created":100,` + fields + `}],"has_more":false}`
+	const late = `{"object":"list","data":[{"id":"in_late","created":200,` + fields + `}],"has_more":false}`
 	for _, tc := range []struct {
 		name      string
 		pageCap   int
@@ -376,6 +377,10 @@ func TestBoundedInvoiceReadCompletesWindowOrReturnsNoRows(t *testing.T) {
 		{name: "page cap", pageCap: 1, calls: 1, wantError: xerror.ExecutionFailed()},
 		{name: "row cap", pageCap: 2, limits: types.ExecutionLimits{MaxResultRows: 1}, calls: 1, wantError: xerror.ExecutionRowLimitExceeded()},
 		{name: "cumulative byte cap", pageCap: 2, second: last, status: 200, limits: types.ExecutionLimits{HTTPMaxResponseBytes: int64(len(first) + len(last) - 1)}, calls: 2, wantError: xerror.ExecutionResponseSizeExceeded()},
+		{name: "missing payment", pageCap: 2, second: strings.Replace(last, `"amount_paid":0,`, "", 1), status: 200, calls: 2, wantError: xerror.ConnectionFailed(xerror.DataSource)},
+		{name: "null amount", pageCap: 2, second: strings.Replace(last, `"amount_due":1250`, `"amount_due":null`, 1), status: 200, calls: 2, wantError: xerror.ConnectionFailed(xerror.DataSource)},
+		{name: "missing balance", pageCap: 2, second: strings.Replace(last, `,"amount_remaining":1250`, "", 1), status: 200, calls: 2, wantError: xerror.ConnectionFailed(xerror.DataSource)},
+		{name: "missing currency", pageCap: 2, second: strings.Replace(last, `"currency":"usd",`, "", 1), status: 200, calls: 2, wantError: xerror.ConnectionFailed(xerror.DataSource)},
 		{name: "late invoice", pageCap: 2, second: late, status: 200, calls: 2, wantError: xerror.ConnectionFailed(xerror.DataSource)},
 		{name: "duplicate invoice", pageCap: 2, second: first, status: 200, calls: 2, wantError: xerror.ConnectionFailed(xerror.DataSource)},
 		{name: "second request throttled", pageCap: 2, second: `{}`, status: 429, calls: 2, wantError: xerror.Unavailable(xerror.DataSource)},
@@ -424,6 +429,8 @@ func TestBoundedInvoiceReadCompletesWindowOrReturnsNoRows(t *testing.T) {
 			require.Len(t, rows.Rows, 2)
 			require.Equal(t, "in_newest", rows.Rows[0]["id"])
 			require.Equal(t, "in_oldest", rows.Rows[1]["id"])
+			require.Equal(t, int64(0), rows.Rows[1]["amount_paid"])
+			require.Nil(t, rows.Rows[1]["status"])
 			require.Equal(t, 2, rows.RowCount)
 			require.False(t, rows.HasMore)
 			require.Nil(t, rows.NextCursor)

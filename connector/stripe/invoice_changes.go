@@ -84,7 +84,7 @@ func (c *Connector) currentInvoice(raw []byte, id string, fields []PropertySchem
 			return invalid
 		}
 		if bytes.Equal(value, []byte("null")) {
-			if field.Name != "customer" {
+			if field.Name != "customer" && field.Name != "status" {
 				return invalid
 			}
 			row[field.Name] = nil
