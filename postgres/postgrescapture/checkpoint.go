@@ -72,3 +72,26 @@ func Save(ctx context.Context, db postgres.DBTX, key ClaimKey, expected uint64, 
 	}
 	return nil
 }
+
+// LockRecovery pins the saved batch after ReplaceClaim has locked the
+// owner. A concurrent save must be visible or abort this transaction.
+func LockRecovery(ctx context.Context, db postgres.DBTX, key ClaimKey) (Checkpoint, error) {
+	if _, err := postgres.AsPgxTx(db); err != nil {
+		return Checkpoint{}, ErrOwnership
+	}
+	row, err := dbgen.New(db).LockPostgresCaptureRecovery(ctx, dbgen.LockPostgresCaptureRecoveryParams{
+		OrganizationID: key.OrganizationID,
+		Generation:     pgtype.UUID{Bytes: key.Generation, Valid: true},
+		ClaimToken:     pgtype.UUID{Bytes: key.Token, Valid: true},
+	})
+	if xerror.Is(err, pgx.ErrNoRows) {
+		return Checkpoint{}, ErrOwnership
+	}
+	if err != nil {
+		return Checkpoint{}, xerror.Unexpected().With(err)
+	}
+	if len(row.EndLsn) != 8 || len(row.Ciphertext) == 0 {
+		return Checkpoint{}, ErrOwnership
+	}
+	return Checkpoint{End: binary.BigEndian.Uint64(row.EndLsn), Ciphertext: row.Ciphertext}, nil
+}

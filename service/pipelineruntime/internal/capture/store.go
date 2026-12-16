@@ -76,6 +76,10 @@ func (s *Store) Committed(ctx context.Context, key postgrescapture.ClaimKey) (Ba
 	if err != nil || saved.End == 0 {
 		return Batch{}, err
 	}
+	return s.open(key, saved)
+}
+
+func (s *Store) open(key postgrescapture.ClaimKey, saved postgrescapture.Checkpoint) (Batch, error) {
 	plain, err := s.cipher.Decrypt(saved.Ciphertext)
 	if err != nil {
 		return Batch{}, errCapture.With(err)
@@ -86,4 +90,56 @@ func (s *Store) Committed(ctx context.Context, key postgrescapture.ClaimKey) (Ba
 		return Batch{}, errCapture
 	}
 	return Batch{End: saved.End, Data: data}, nil
+}
+
+// Inspection is valid only after the inspection transaction commits.
+type Inspection struct {
+	prior postgrescapture.Recovery
+}
+
+// End is for the source continuity check only. Never send it as feedback.
+func (i Inspection) End() uint64 { return i.prior.End() }
+
+// InspectRecovery cannot share a transaction with an uncommitted save.
+func (s *Store) InspectRecovery(ctx context.Context, owner postgrescapture.Owner, generation [16]byte) (Inspection, error) {
+	if postgres.HasTransaction(ctx) {
+		return Inspection{}, errCapture
+	}
+	return postgres.InTx(ctx, s.txm, func(ctx context.Context, db postgres.DBTX) (Inspection, error) {
+		prior, err := postgrescapture.InspectRecovery(ctx, db, owner, generation)
+		return Inspection{prior: prior}, err
+	})
+}
+
+// Recover replaces one explicitly selected orphan after the operator has
+// stopped its worker. The caller must hold the source session lock, verify
+// the observed owner and authorize this operation. Check continuity against
+// prior.End() on that same session. Never call this on an ordinary retry.
+//
+// A save can finish between inspection and acquiring the owner row. Read
+// again after fencing the old token and roll back on any change. Only a
+// separate Committed read can supply progress for replication feedback.
+func (s *Store) Recover(ctx context.Context, observed postgrescapture.Owner, prior Inspection) (postgrescapture.ClaimKey, error) {
+	if postgres.HasTransaction(ctx) || prior.End() == 0 {
+		return postgrescapture.ClaimKey{}, errCapture
+	}
+	return postgres.InTx(ctx, s.txm, func(ctx context.Context, db postgres.DBTX) (postgrescapture.ClaimKey, error) {
+		key, err := postgrescapture.ReplaceClaim(ctx, db, observed, prior.prior)
+		if err != nil {
+			return postgrescapture.ClaimKey{}, err
+		}
+		saved, err := postgrescapture.LockRecovery(ctx, db, key)
+		if err != nil {
+			return postgrescapture.ClaimKey{}, err
+		}
+		if saved.End != prior.End() {
+			return postgrescapture.ClaimKey{}, errCapture
+		}
+		batch, err := s.open(key, saved)
+		if err != nil {
+			return postgrescapture.ClaimKey{}, err
+		}
+		clear(batch.Data)
+		return key, nil
+	})
 }

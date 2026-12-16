@@ -6,6 +6,7 @@ package postgrescapture
 
 import (
 	"context"
+	"encoding/binary"
 	"strconv"
 
 	"github.com/jackc/pgx/v5"
@@ -54,6 +55,58 @@ func Enroll(ctx context.Context, db postgres.DBTX, o Owner) ([16]byte, error) {
 // Claim issues a fresh token only for an idle generation. There is no
 // automatic takeover on timeout or worker loss.
 func Claim(ctx context.Context, db postgres.DBTX, o Owner, generation [16]byte) ([16]byte, error) {
+	return claim(ctx, db, o, generation, nil)
+}
+
+// Recovery is a private observation, never a request parameter. It does not
+// expose the current token or authorize reads, releases or writes.
+type Recovery struct {
+	owner      Owner
+	generation [16]byte
+	digest     [32]byte
+	end        uint64
+}
+
+func (r Recovery) End() uint64 { return r.end }
+
+// InspectRecovery requires a committed snapshot and an outstanding claim.
+func InspectRecovery(ctx context.Context, db postgres.DBTX, o Owner, generation [16]byte) (Recovery, error) {
+	if !o.valid() {
+		return Recovery{}, ErrOwnership
+	}
+	row, err := dbgen.New(db).InspectPostgresCaptureRecovery(ctx, dbgen.InspectPostgresCaptureRecoveryParams{
+		SystemID: strconv.FormatUint(o.SystemID, 10), SlotName: o.SlotName,
+		SourceStepSlug: o.SourceStepSlug, SourceDigest: o.Digest[:],
+		OrganizationID: o.OrganizationID, ProjectEnvironmentID: pgtype.Int8{Int64: o.ProjectEnvironmentID, Valid: true},
+		DataSourceID: pgtype.Int8{Int64: o.DataSourceID, Valid: true}, DataSourceRefID: o.DataSourceRefID, PipelineVersionID: int64(o.PipelineVersionID),
+		Generation: pgtype.UUID{Bytes: generation, Valid: true},
+	})
+	if xerror.Is(err, pgx.ErrNoRows) {
+		return Recovery{}, ErrOwnership
+	}
+	if err != nil {
+		return Recovery{}, xerror.Unexpected().With(err)
+	}
+	if len(row.TokenDigest) != 32 || len(row.EndLsn) != 8 || binary.BigEndian.Uint64(row.EndLsn) == 0 {
+		return Recovery{}, ErrOwnership
+	}
+	return Recovery{owner: o, generation: generation, digest: [32]byte(row.TokenDigest), end: binary.BigEndian.Uint64(row.EndLsn)}, nil
+}
+
+// ReplaceClaim must run in a transaction. The caller must read and
+// authenticate the checkpoint against r.End() before committing.
+func ReplaceClaim(ctx context.Context, db postgres.DBTX, o Owner, r Recovery) (ClaimKey, error) {
+	if _, err := postgres.AsPgxTx(db); err != nil || o != r.owner || r.end == 0 {
+		return ClaimKey{}, ErrOwnership
+	}
+	token, err := claim(ctx, db, o, r.generation, r.digest[:])
+	if err != nil {
+		return ClaimKey{}, err
+	}
+	return ClaimKey{OrganizationID: o.OrganizationID, Generation: r.generation, Token: token}, nil
+}
+
+func claim(ctx context.Context, db postgres.DBTX, o Owner, generation [16]byte, previous []byte) ([16]byte, error) {
 	if !o.valid() {
 		return [16]byte{}, ErrOwnership
 	}
@@ -62,7 +115,7 @@ func Claim(ctx context.Context, db postgres.DBTX, o Owner, generation [16]byte) 
 		SourceStepSlug: o.SourceStepSlug, SourceDigest: o.Digest[:],
 		OrganizationID: o.OrganizationID, ProjectEnvironmentID: pgtype.Int8{Int64: o.ProjectEnvironmentID, Valid: true},
 		DataSourceID: pgtype.Int8{Int64: o.DataSourceID, Valid: true}, DataSourceRefID: o.DataSourceRefID, PipelineVersionID: int64(o.PipelineVersionID),
-		Generation: pgtype.UUID{Bytes: generation, Valid: true},
+		Generation: pgtype.UUID{Bytes: generation, Valid: true}, PreviousDigest: previous,
 	}))
 }
 
