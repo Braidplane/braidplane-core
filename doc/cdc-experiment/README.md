@@ -309,6 +309,16 @@ another. The source inserts key `2` and deletes key `1` in one transaction.
 3. The next read finds no new rows. It acknowledges the committed position
    and the slot catches up.
 
+The test then drops the slot, inserts key `3` and creates a slot with
+the old name. The replacement starts past the saved position. Core refuses
+to resume and keeps the original checkpoint. A fresh snapshot on a new
+slot contains keys `2` and `3`. After Core saves that snapshot, the next
+read returns no changes.
+
+If you lose a slot, reconcile the destination before starting over. A new
+snapshot shows current rows. It cannot tell you which rows disappeared
+during the gap.
+
 A disconnected reader can still have a batch in flight. Stop the old
 worker and prevent it from restarting before replacing its claim. The
 [recovery test](../../service/pipelineruntime/internal/capture/e2e/store_test.go)
