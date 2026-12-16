@@ -650,7 +650,8 @@ func (s *service) createOnce(
 		return nil, err
 	}
 
-	if hubSpotQueryDataIsUpsert(params.Data) {
+	statement, _ := ExtractQueryStatement(params.Data)
+	if reason := connector.ReadOnlyCreateRejection(statement); reason != "" {
 		ds, err := s.datasourcesSvc.FindBySlug(ctx, orgSlug, dsSlug)
 		if err != nil {
 			if xerror.Is(err, datasourcessvc.ErrDataSourceNotFound) {
@@ -660,8 +661,7 @@ func (s *service) createOnce(
 		}
 		if ds.ReadOnly {
 			return nil, datasourcessvc.ErrDataSourceReadOnly.Detailf(
-				"data source %s is read-only: HubSpot upsert queries require a writable data source",
-				dsSlug,
+				"data source %s is read-only: %s", dsSlug, reason,
 			)
 		}
 	}
