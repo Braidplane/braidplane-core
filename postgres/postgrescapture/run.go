@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/Braidplane/braidplane-core/pkg/slug"
@@ -18,6 +19,29 @@ type Run struct {
 	Pipeline, Step, Ref       slug.Slug
 	Version                   int64
 	Slug                      string
+}
+
+// VerifySetupBinding checks the proposed owner before a slot exists. It
+// cannot replace the locked enrollment and scope check during reservation.
+func VerifySetupBinding(ctx context.Context, db postgres.DBTX, owner Owner, run Run) error {
+	if !owner.valid() || run.Slug == "" || owner.SourceStepSlug != run.Step.String() || int64(owner.PipelineVersionID) != run.Version {
+		return ErrOwnership
+	}
+	binding, err := dbgen.New(db).ResolvePostgresCaptureBinding(ctx, dbgen.ResolvePostgresCaptureBindingParams{
+		OrgSlug: run.Org, ProjectSlug: run.Project, EnvironmentSlug: run.Environment,
+		PipelineSlug: run.Pipeline, PipelineVersionID: run.Version, RefSlug: run.Ref,
+	})
+	if xerror.Is(err, pgx.ErrNoRows) {
+		return ErrOwnership
+	}
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	if binding.OrganizationID != owner.OrganizationID || binding.ProjectEnvironmentID != owner.ProjectEnvironmentID ||
+		binding.DataSourceID != owner.DataSourceID || binding.DataSourceRefID != owner.DataSourceRefID {
+		return ErrOwnership
+	}
+	return nil
 }
 
 func VerifyRun(ctx context.Context, db postgres.DBTX, key ClaimKey, run Run) error {

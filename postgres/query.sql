@@ -17105,6 +17105,27 @@ SELECT claimed_project_git_source_authorization(sqlc.arg('request_id')::uuid, sq
     sqlc.arg('user_scope')::text, sqlc.arg('machine_scope')::text, sqlc.arg('pipeline_directory')::text,
     sqlc.arg('project_permission')::text)::jsonb AS facts;
 
+-- name: ResolvePostgresCaptureBinding :one
+-- Resolve the run's logical reference before opening a setup connection.
+-- Enrollment still locks the binding and checks it again under the slot lock.
+SELECT b.organization_id, b.project_environment_id, b.data_source_id, b.data_source_ref_id
+FROM organizations org
+JOIN projects p ON p.organization_id = org.id
+JOIN project_environments pe ON pe.organization_id = org.id AND pe.project_id = p.id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = org.id
+JOIN pipeline_specs spec ON spec.project_id = p.id
+JOIN pipeline_versions v ON v.project_id = p.id AND v.pipeline_slug = spec.slug
+JOIN data_source_refs ref ON ref.pipeline_spec_id = spec.id
+JOIN data_source_bindings b ON b.organization_id = org.id AND b.project_environment_id = pe.id
+    AND b.pipeline_spec_id = spec.id AND b.data_source_ref_id = ref.id
+JOIN data_sources d ON d.id = b.data_source_id AND d.organization_id = org.id
+WHERE org.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
+  AND e.slug = sqlc.arg('environment_slug') AND e.deleted_at IS NULL AND pe.deleted_at IS NULL
+  AND spec.slug = sqlc.arg('pipeline_slug') AND spec.deleted_at IS NULL
+  AND v.id = sqlc.arg('pipeline_version_id')::bigint
+  AND ref.slug = sqlc.arg('ref_slug') AND ref.data_source_type = 'postgres'
+  AND d.type = 'postgres' AND d.is_active AND d.deleted_at IS NULL;
+
 -- name: EnrollPostgresCapture :one
 INSERT INTO postgres_capture_owners (
     system_id, slot_name, organization_id, project_id, project_environment_id,
