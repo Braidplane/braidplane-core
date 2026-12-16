@@ -41,6 +41,7 @@ type testConnectorExecutor struct {
 }
 
 type errorConnectorExecutor struct {
+	cancel context.CancelFunc
 	output *result.ExecutionResult
 	err    error
 }
@@ -49,6 +50,9 @@ func (e errorConnectorExecutor) ExecuteConnector(
 	context.Context,
 	queriessvc.ConnectorExecutionRequest,
 ) (*result.ExecutionResult, error) {
+	if e.cancel != nil {
+		e.cancel()
+	}
 	return e.output, e.err
 }
 
@@ -2898,6 +2902,21 @@ func TestExecute_PreservesConnectorConcurrencyLimitError(t *testing.T) {
 
 	require.ErrorIs(t, err, xerror.ExecutionConcurrencyLimitExceeded())
 	require.NotErrorIs(t, err, queriessvc.ErrDataSourceUnavailable)
+}
+
+func TestExecutePreservesAcknowledgementAfterCancellation(t *testing.T) {
+	outcome := xerror.HTTPAcknowledgementUncertain()
+	for _, executor := range []errorConnectorExecutor{{err: outcome}, {output: result.NewHTTPResult(nil, 1, outcome)}} {
+		ctx, cancel := context.WithCancel(t.Context())
+		executor.cancel = cancel
+		repo, sources := safetyLimitQueryFixtures(t, []byte(`{"statement":"SELECT 1"}`))
+		svc, err := queriessvc.NewWithExecutionLimits(&testutil.FakeTransactionManager{}, repo, sources,
+			executor, newFakeCredentialService(), &testutil.FakeClock{}, testExecutionLimits(), eventtest.NewProducer(&fakeQueryEventRecorder{}))
+		require.NoError(t, err)
+		_, err = svc.Execute(ctx, must.Slug("org-1"), must.Slug("postgres-main"), must.Slug("limited-query"), model.SystemEventActor(), nil)
+		cancel()
+		assert.ErrorIs(t, err, outcome)
+	}
 }
 
 func TestExecutePreservesRecognizedProviderOutcomes(t *testing.T) {
