@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/connector"
 	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -579,27 +580,17 @@ func (s *service) resolvePipelineBackend(
 		)
 	}
 
-	var cfg gitconnector.Config
-	var providerConfig gitconnector.ProviderConfig
-	if err := json.Unmarshal(ds.Config, &cfg); err != nil {
-		return resolvedProjectPipelineBackend{}, xerror.Wrapf(
-			"decode project pipeline backend config: %w",
-			err,
-		)
+	repoURL, repositoryID, err := connector.SelectedRepository(ds.Type, ds.Config)
+	if err != nil {
+		return resolvedProjectPipelineBackend{}, err
 	}
-	if ds.Type != model.DataSourceTypeGit {
-		if err := json.Unmarshal(ds.Config, &providerConfig); err != nil {
-			return resolvedProjectPipelineBackend{}, xerror.Wrapf("decode managed pipeline backend config: %w", err)
-		}
-		cfg.RepoURL = providerConfig.Repository.WebURL
-	}
-	if strings.TrimSpace(cfg.RepoURL) == "" {
+	if strings.TrimSpace(repoURL) == "" {
 		return resolvedProjectPipelineBackend{}, ErrPipelineBackendDataSourceUnavailable.Detail("pipeline backend repository is required")
 	}
 
 	var proposalAuthority *datasourcessvc.GitHubProposalAuthority
 	if ds.Type == model.DataSourceTypeGithub && authorization.DelegatedSource(ctx) == "" {
-		if providerConfig.Repository.ID != "" {
+		if repositoryID != "" {
 			auth, err := s.dataSourcesService.ResolveGitExecutionAuth(ctx, orgSlug, dataSourceSlug)
 			if err != nil {
 				return resolvedProjectPipelineBackend{}, err
@@ -617,7 +608,7 @@ func (s *service) resolvePipelineBackend(
 		proposalAuthority: proposalAuthority,
 		dataSourceSlug:    dataSourceSlug,
 		provider:          ds.Type,
-		repo:              repostore.NormalizeRemoteURL(cfg.RepoURL),
+		repo:              repostore.NormalizeRemoteURL(repoURL),
 		trackedBranch:     trackedBranch,
 		pipelineDir:       pipelineDir,
 	}, nil
@@ -691,15 +682,15 @@ func (s *service) openRemoteProjectBackendRepo(
 	if auth == nil {
 		return nil, nil, nil, ErrPipelineBackendDataSourceUnavailable
 	}
-	var cfg gitconnector.Config
-	if err := json.Unmarshal(auth.ConfigJSON, &cfg); err != nil {
+	remote, err := connector.GitExecutionRemote(auth.ConfigJSON)
+	if err != nil {
 		return nil, nil, nil, xerror.InvalidInput(xerror.DataSource).Detail("Git connection config is invalid")
 	}
-	if err := validateProjectBackendAuthRepo(backend, &datasourcessvc.GitDataSourceAuth{RepoURL: cfg.RepoURL}); err != nil {
+	if err := validateProjectBackendAuthRepo(backend, &datasourcessvc.GitDataSourceAuth{RepoURL: remote}); err != nil {
 		return nil, nil, nil, err
 	}
 	if backend.createdRepoURL != "" {
-		auth.ConfigJSON, err = gitExecutionConfigForRepository(auth.ConfigJSON, backend.createdRepoURL)
+		auth.ConfigJSON, err = connector.GitExecutionConfigForRepository(auth.ConfigJSON, backend.createdRepoURL)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -717,20 +708,12 @@ func (s *service) openRemoteProjectBackendRepo(
 		return nil, nil, nil, xerror.Wrapf("snapshot project pipeline backend remote: %w", err)
 	}
 	if snapshot == nil || snapshot.SourceRepo == nil ||
-		!backend.matchesRepository(*snapshot.SourceRepo) {
+		!connector.MatchesRepository(backend.provider, backend.repo, *snapshot.SourceRepo) {
 		return nil, nil, nil, ErrPipelineBackendDataSourceChanged.Detail(
 			"project pipeline backend snapshot source does not match the selected data source",
 		)
 	}
 	return pipelinegit.NewSnapshotRepoStore(snapshot.Files), snapshot.LastAppliedCommit, func() {}, nil
-}
-
-func (backend resolvedProjectPipelineBackend) matchesRepository(remote string) bool {
-	actual := repostore.NormalizeRemoteURL(remote)
-	if backend.provider == model.DataSourceTypeGitlab && strings.Contains(backend.repo, "://") && strings.HasSuffix(actual, ".git") {
-		return strings.TrimSuffix(actual, ".git") == backend.repo
-	}
-	return actual == backend.repo
 }
 
 func validateProjectBackendAuthRepo(
@@ -743,7 +726,7 @@ func validateProjectBackendAuthRepo(
 		)
 	}
 
-	if backend.matchesRepository(auth.RepoURL) || backend.createdRepoURL != "" {
+	if connector.MatchesRepository(backend.provider, backend.repo, auth.RepoURL) || backend.createdRepoURL != "" {
 		return nil
 	}
 
@@ -752,19 +735,6 @@ func validateProjectBackendAuthRepo(
 		backend.repo,
 		repostore.NormalizeRemoteURL(auth.RepoURL),
 	)
-}
-
-func gitExecutionConfigForRepository(configJSON []byte, repo string) ([]byte, error) {
-	var config map[string]any
-	if err := json.Unmarshal(configJSON, &config); err != nil {
-		return nil, xerror.InvalidInput(xerror.DataSource).Detail("GitHub connection config is invalid")
-	}
-	config["repo_url"] = repo
-	encoded, err := json.Marshal(config)
-	if err != nil {
-		return nil, xerror.Wrapf("encode GitHub repository execution config: %w", err)
-	}
-	return encoded, nil
 }
 
 func validateTrackedBranch(value string) (string, error) {
