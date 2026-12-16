@@ -315,6 +315,14 @@ func (c *Connector) Execute(
 	if err := validateResolvedStructuredFields(resolvedStatementJSON); err != nil {
 		return result.NewMongoDBResult(nil, time.Since(start).Milliseconds(), err), nil
 	}
+	if qd.hasIntegerOverflow() {
+		const detail = "MongoDB integers must fit in a signed 64-bit value. Use a string for a larger identifier."
+		err := xerror.InvalidInput(xerror.Query).WithPublicDetail(detail)
+		if sinkbinding.IsSinkExecution(ctx) {
+			err = writegate.ErrPreparationFailed.With(err).WithPublicDetail(detail)
+		}
+		return result.NewMongoDBResult(nil, time.Since(start).Milliseconds(), err), nil
+	}
 	if qd.Collection == "" {
 		durationMs := time.Since(start).Milliseconds()
 		return result.NewMongoDBResult(
