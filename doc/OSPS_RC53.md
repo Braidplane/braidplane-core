@@ -1,11 +1,12 @@
 # OpenSSF OSPS Baseline assessment for v0.6.0-rc.53
 
-**16 December 2026 · Level 1 remains unverified.** This assessment covers all
+**16 December 2026 · Level 1 is not met.** This assessment covers all
 24 requirements in the [v2026.08.28 checklist](https://baseline.openssf.org/versions/2026-08-28-checklist.md),
 the [current published version](https://baseline.openssf.org/) on the assessment date.
 We chose Level 1 because Community Core has one named maintainer, accepts
 public contributions and has yet to declare a support window for this candidate.
-We count public prereleases as releases. We make no conformance claim.
+We count public prereleases as releases. Of 24 requirements, 19 are met, one is unmet, three remain unverified and
+one does not apply. We make no conformance claim.
 
 ## Evidence boundaries
 
@@ -47,17 +48,17 @@ Keep sensitive evidence private under [the security policy](../SECURITY.md).
 
 | Requirement | Decision | Evidence and next check |
 | --- | --- | --- |
-| OSPS-BR-01.01 | Unverified | .github/workflows/release-labels.yml passes the PR number through the environment and parses API JSON. Trace each workflow's external inputs and retain validation results for each use, including malformed synthetic inputs. |
+| OSPS-BR-01.01 | Met | The five workflows constrain metadata by type, context and validation. See [CI metadata](#ci-metadata). |
 | OSPS-BR-01.03 | Unverified | ci.yml and release-labels.yml request read access. Actions defaults to read and requires approval for all external contributors. Complete the synthetic fork checks in COMMUNITY_BUILD.md and retain evidence of runner isolation and denial of privileged access. |
-| OSPS-BR-03.01 | Unverified | README.md and SUPPORT.md link to GitHub over HTTPS. Inventory all official project URIs and confirm encryption through every redirect. |
-| OSPS-BR-03.02 | Unverified | Both GitHub release API responses list eight HTTPS downloads each. The release record pins GHCR manifests by digest. Confirm authenticated TLS through download redirects and registry pulls for both platforms. |
+| OSPS-BR-03.01 | Met | The published Core web channels use HTTPS. The [channel checks](#channel-checks) distinguish transport from page availability. |
+| OSPS-BR-03.02 | Met | GitHub downloads and GHCR manifests matched the pinned digests over authenticated channels. See [channel checks](#channel-checks). |
 | OSPS-BR-07.01 | Met | Repository settings show GitHub secret scanning push protection enabled. This covers recognized patterns and cannot guarantee a secret-free history. |
 
 ### Documentation, licensing and reporting
 
 | Requirement | Decision | Evidence and next check |
 | --- | --- | --- |
-| OSPS-DO-01.01 | Unverified | mkdocs.public.yml lists UI and CLI tutorials, pipeline specifications and upgrade guidance. Map each basic candidate operation to a working guide and fill any missing steps before accepting coverage. |
+| OSPS-DO-01.01 | Met | The tagged guides cover the basic workflows advertised in the candidate README. See the [guide map](#guide-map). |
 | OSPS-DO-02.01 | Met | SUPPORT.md explains where to file a defect, what environment details to include and how to provide a synthetic reproduction. |
 | OSPS-LE-02.01 | Met | Core source uses [Apache-2.0](https://opensource.org/license/apache-2-0). doc/RELEASE_RIGHTS.md distinguishes third-party terms and trademarks. |
 | OSPS-LE-02.02 | Unverified | The release inventories leave license determinations unresolved and lack separate binary inventories. Reconcile shipped components against notices and confirm eligible terms for each artifact on both platforms. |
@@ -73,8 +74,101 @@ Keep sensitive evidence private under [the security policy](../SECURITY.md).
 | OSPS-QA-01.02 | Met | Public Git history records changes, authors and dates. The [candidate commit](https://github.com/Braidplane/braidplane-core/commit/48c4ccced01c285b7985e8e3f89bf4bab073e1b7) returned author and timestamp metadata. Main rules block force pushes. |
 | OSPS-QA-02.01 | Met | Root, tools and fixture go.mod files list Go dependencies. frontend/package.json and bruno/package.json cover JavaScript. requirements-docs.txt and comparison/requirements.txt cover Python. SECURITY.md assigns weekly and pre-release advisory review. This assesses declarations only. |
 | OSPS-QA-04.01 | Not applicable | CONTRIBUTING.md identifies this single repository as the canonical Community implementation and CLI. The assessment excludes separately operated services. |
-| OSPS-QA-05.01 | Unverified | A candidate Git archive check found no ELF, MZ, WebAssembly or little-endian 64-bit Mach-O headers. Classify remaining formats and generated scripts, then confirm no generated executable artifacts are tracked. |
-| OSPS-QA-05.02 | Unverified | Files containing zero bytes in the archive included PNG, JPEG, MP4, ICO and SHA-256 data. Record a review or reproduction method for each binary and confirm reviewers can inspect every change. |
+| OSPS-QA-05.01 | Unmet | Core tracks and runs a generated browser script. Replace it with reviewed source or generate it during the build. Repeat the [file inventory](#file-inventory) and confirm the UI loads the intended asset without committing generated executable output. |
+| OSPS-QA-05.02 | Met | The [file inventory](#file-inventory) found ordinary media and one documented, reproducible data file. No opaque binary program or library was found. |
+
+## Candidate checks on 16 December 2026
+
+### CI metadata
+
+We reviewed the five files in [.github/workflows](https://github.com/Braidplane/braidplane-core/tree/48c4ccced01c285b7985e8e3f89bf4bab073e1b7/.github/workflows)
+and the two local actions. The workflow files match the signing revision.
+
+| Workflow | How the candidate handles external values |
+| --- | --- |
+| ci.yml | Dispatch options are booleans. The local actions use flags for cache and cleanup decisions. The PR number or ref groups concurrent runs. It does not become a shell command. |
+| release-labels.yml | The GitHub PR number passes through a quoted environment variable. The workflow parses JSON and calls classified in scripts/prepare_core_release.py, which requires one known classification and single-line titles for release notes. |
+| core-release-plan.yml | The workflow checks the repository, main push and successful outcome. scripts/admit_core_ci.py checks the SHA, numeric run and attempt, required results and main ancestry before planning. |
+| core-release.yml | Dispatch values pass as quoted arguments. CI admission precedes the build. scripts/build_core_candidate.py checks the version against the plan and the platform and image references against ci/core-release.json. |
+| core-release-promote.yml | scripts/promote_core_release.py accepts a pre-v1 candidate identifier and either supported Linux platform. It checks the workflow context and verifies the candidate before promotion. |
+
+On an export of the source commit, `bash scripts/go-toolchain.sh test -short ./ci`
+passed. Python 3.12 ran 67 passing unittest cases in the scripts modules
+`test_prepare_core_release`, `test_admit_core_ci`, `test_build_core_candidate`,
+`test_promote_core_release` and `test_core_release_version`. They include conflicting
+labels, wrong CI identities and invalid promotion inputs. Five additional synthetic
+title checks rejected empty, whitespace-only, LF, CR and null values for a patch.
+These checks did not dispatch releases or exercise external fork permissions.
+
+### Channel checks
+
+We inventoried Core entry points in README.md, CONTRIBUTING.md, SUPPORT.md,
+SECURITY.md, COMMUNITY_BUILD.md, the issue templates, installer guide and public
+guides. We counted official web destinations, excluding local services,
+operator examples and third-party references.
+
+- We requested the GitHub repository, Issues and issue chooser, pull requests,
+  private reporting form, CI workflow, contribution, support and security pages,
+  releases, latest release, both candidate tags and the Settlement Review recipe
+  in Braidplane/examples. We also checked the docs.braidplane.com root, sitemap
+  and Settlement Review path. Curl required HTTPS on every hop with certificate
+  verification. Sign-in redirects establish transport only.
+- The [hosted guide](https://docs.braidplane.com/getting-started/settlement-review/)
+  returned HTTP 404 twice over HTTPS. The [tagged guide](https://github.com/Braidplane/braidplane-core/blob/48c4ccced01c285b7985e8e3f89bf4bab073e1b7/docs-public/getting-started/settlement-review/index.md)
+  remains available in source. Recheck the public path after the docs site updates.
+- For each tag we fetched all eight files from GitHub Releases with
+  `curl -q -fsSL --proto '=https' --proto-redir '=https'`. Each redirected once
+  to release-assets.githubusercontent.com. All 16 SHA-256 values matched the
+  release inventory. The GitHub source archive for the unsuffixed tag also passed the
+  HTTPS redirect check.
+- For each pinned GHCR digest we ran `docker buildx imagetools inspect --raw`
+  with the image reference. All 12 raw manifest hashes matched across AMD64 and
+  ARM64. This checks registry distribution at the manifest level. We did not
+  download every layer or repeat the license review.
+
+### Guide map
+
+We used the candidate README's “What you can do” list and its UI, CLI and API
+entry points to define basic use. Paths below are relative to
+[docs-public](https://github.com/Braidplane/braidplane-core/tree/48c4ccced01c285b7985e8e3f89bf4bab073e1b7/docs-public)
+unless marked otherwise.
+
+| Task | Where the candidate explains it |
+| --- | --- |
+| Start locally, sign in and upgrade | Repository README.md and COMMUNITY_BUILD.md cover local setup. upgrade-v0.6.md covers backup, verification and recovery. |
+| Connect a system, save and run a query | connectors/connect-a-system.md and getting-started/first-result.md cover setup, verification, failed connections and cleanup. |
+| Authenticate and automate a read | getting-started/cli.md and getting-started/first-result-cli.md cover CLI setup and execution. api/index.md covers authentication, requests and errors. api/authorization-migration.md covers grants. |
+| Define contracts, bind environments and deploy from Git | getting-started/pipeline-specifications.md describes contracts and schedules. Steps 2–3 of getting-started/first-pipeline.md cover Git, binding, validation and deployment. |
+| Inspect results, diagnose failures and review changes | Steps 4–7 of the same walkthrough cover destination checks, run inspection and recovery. getting-started/proof.md explains receipts and Git results. |
+
+The exact source export passed `task docs-check`, including eight tests,
+local links, navigation and strict site generation. This decision covers guide
+content. It does not certify the hosted site, runtime or connector behavior.
+
+### File inventory
+
+We compared the recursive Git tree with a source export. Of 4,242 files,
+4,207 decoded as UTF-8 without zero bytes. Only scripts/go-toolchain.sh and
+scripts/migrate.sh had executable mode. Both are shell source. File mode alone
+misses browser code.
+
+[head.templ](https://github.com/Braidplane/braidplane-core/blob/48c4ccced01c285b7985e8e3f89bf4bab073e1b7/frontend/views/head.templ)
+loads `frontend/assets/vendor/htmx-2.0.11.min.js`. Its SHA-256 matches
+[the published package file](https://cdn.jsdelivr.net/npm/htmx.org@2.0.11/dist/htmx.min.js)
+at `d6fdc75f204e6bdefa99b69bf1e6d4ac69b8a364f77929f45c13476b4000f717`.
+The [upstream build](https://github.com/bigskysoftware/htmx/blob/v2.0.11/scripts/dist.sh)
+generates it with UglifyJS. We count this ready-to-run browser output as a
+generated executable even though Git stores it as text. The Baseline does
+not explicitly name minified JavaScript.
+
+The [Baseline guidance](https://baseline.openssf.org/versions/2026-08-28#osps-qa-0502)
+excludes ordinary media from the binary review requirement. That accounts for
+29 PNGs, two JPEGs, two MP4s and one ICO. The remaining file,
+`pkg/passwordpolicy/common-passwords.sha256`, contains 3,000 sorted, distinct
+32-byte values. Its 96,000 bytes matched the SHA-256 recorded in
+[DATA_SOURCE.txt](https://github.com/Braidplane/braidplane-core/blob/48c4ccced01c285b7985e8e3f89bf4bab073e1b7/pkg/passwordpolicy/DATA_SOURCE.txt),
+which pins the input and describes regeneration. We checked structure and the
+output digest without rebuilding the list.
 
 ## When to repeat the checks
 
