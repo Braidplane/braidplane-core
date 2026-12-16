@@ -29,6 +29,15 @@ checks verify fork approval, token denial and runner exclusion. Both repository
 and organization settings must prevent public
 candidates from using private runners. See [public contribution acceptance](../COMMUNITY_BUILD.md#public-contribution-acceptance).
 
+## Community Core Pages
+
+The [Pages workflow](../.github/workflows/docs-pages.yml) runs the strict
+project build on pull requests with read-only access. Only an enabled push
+to Core main can upload the site. A separate job in the `github-pages`
+environment deploys that run's artifact with Pages and OIDC write access.
+It checks out no source and runs only the pinned deployment action. See
+[publication and recovery](DOCUMENTATION.md#community-core-on-github-pages).
+
 ## Caches and artifacts
 
 The `community-` caches hold public dependencies, compiled tools, browser

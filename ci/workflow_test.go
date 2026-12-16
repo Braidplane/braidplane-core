@@ -305,6 +305,11 @@ func TestCommunityWorkflowTrustBoundary(t *testing.T) {
 	}
 
 	for _, change := range []struct{ name, path, from, to string }{
+		{"pages PR upload", ".github/workflows/docs-pages.yml", "github.event_name == 'push'", "true"},
+		{"pages disabled guard", ".github/workflows/docs-pages.yml", "vars.CORE_PAGES_ENABLED == 'true'", "true"},
+		{"pages validation bypass", ".github/workflows/docs-pages.yml", "needs: build", "needs: []"},
+		{"pages build write", ".github/workflows/docs-pages.yml", "contents: read", "contents: write"},
+		{"pages deployment checkout", ".github/workflows/docs-pages.yml", "actions/deploy-pages@", "actions/checkout@"},
 		{"privileged event", ".github/workflows/ci.yml", "  pull_request:", "  pull_request_target:"},
 		{"labels privileged event", ".github/workflows/release-labels.yml", "  pull_request:", "  pull_request_target:"},
 		{"labels missing removal event", ".github/workflows/release-labels.yml", ", unlabeled", ""},
@@ -394,6 +399,7 @@ func TestCommunityWorkflowTrustBoundary(t *testing.T) {
 
 func communityBoundary(files map[string]string) error {
 	allowedFiles := map[string]bool{
+		".github/workflows/docs-pages.yml":                 true,
 		".github/workflows/ci.yml":                         true,
 		".github/workflows/core-release.yml":               true,
 		".github/workflows/core-release-plan.yml":          true,
@@ -412,6 +418,12 @@ func communityBoundary(files map[string]string) error {
 		var document map[string]any
 		if err := yaml.Unmarshal([]byte(source), &document); err != nil {
 			return fmt.Errorf("%s: %w", path, err)
+		}
+		if path == ".github/workflows/docs-pages.yml" {
+			if err := pagesBoundary(document); err != nil {
+				return fmt.Errorf("%s: %w", path, err)
+			}
+			continue
 		}
 		if path == ".github/workflows/release-labels.yml" {
 			if err := releaseLabelsBoundary(document); err != nil {
@@ -461,6 +473,36 @@ func communityBoundary(files map[string]string) error {
 		if err := checkCommunityNode(document); err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
+	}
+	return nil
+}
+
+func pagesBoundary(document map[string]any) error {
+	type node = map[string]any
+	const publish = "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Braidplane/braidplane-core' && vars.CORE_PAGES_ENABLED == 'true' }}"
+	if !reflect.DeepEqual(document["on"], node{"pull_request": nil, "push": node{"branches": []any{"main"}}}) ||
+		!reflect.DeepEqual(document["permissions"], node{"contents": "read"}) ||
+		!reflect.DeepEqual(document["concurrency"], node{"group": "core-pages-${{ github.ref }}", "cancel-in-progress": false}) || len(document) != 5 {
+		return fmt.Errorf("Pages requires read-only validation on PRs and main pushes")
+	}
+	jobs, _ := document["jobs"].(node)
+	if len(jobs) != 2 || !reflect.DeepEqual(jobs["build"], node{
+		"runs-on": "ubuntu-24.04", "timeout-minutes": 15,
+		"steps": []any{
+			node{"uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "with": node{"persist-credentials": false}},
+			node{"run": "bash scripts/docs-check.sh --pages"},
+			node{"if": publish, "uses": "actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9", "with": node{"path": "out/pages/braidplane-core"}},
+		},
+	}) {
+		return fmt.Errorf("Pages must validate before uploading only the trusted project site")
+	}
+	if !reflect.DeepEqual(jobs["deploy"], node{
+		"needs": "build", "if": publish, "runs-on": "ubuntu-24.04", "timeout-minutes": 10,
+		"permissions": node{"pages": "write", "id-token": "write"},
+		"environment": node{"name": "github-pages", "url": "${{ steps.deployment.outputs.page_url }}"},
+		"steps":       []any{node{"id": "deployment", "uses": "actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346"}},
+	}) {
+		return fmt.Errorf("only the gated Pages deployment may receive write and OIDC permissions")
 	}
 	return nil
 }
