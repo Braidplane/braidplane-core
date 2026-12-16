@@ -219,6 +219,7 @@ func TestPrepareStatementWithArrowAccessorsOnNestedJSONColumn(t *testing.T) {
 }
 
 func TestPostgresDecimalColumnTypeIsIndependentOfRowOrder(t *testing.T) {
+	require.Equal(t, "text", postgresInputColumnType("amount", []map[string]any{{"amount": "unknown"}, {"amount": uint64(18446744073709551615)}}))
 	require.Equal(t, postgresInputColumnTypeBigInt, postgresInputColumnType("amount", []map[string]any{{"amount": int64(1)}, {"amount": json.Number("2")}}))
 	value, err := decimal.Parse("1.25")
 	require.NoError(t, err)
