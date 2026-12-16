@@ -5,10 +5,9 @@ import (
 	"encoding/json"
 
 	"github.com/Braidplane/braidplane-core/connector"
-	httpconnector "github.com/Braidplane/braidplane-core/connector/http"
 	"github.com/Braidplane/braidplane-core/pkg/connector/catalog"
-	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
 func registeredStatementType(statement []byte) bool {
@@ -20,30 +19,29 @@ func registeredStatementType(statement []byte) bool {
 
 func (s *service) validateSavedConnectorStatement(ctx context.Context, org, source slug.Slug, data json.RawMessage, params []*QueryParameter) error {
 	statement, err := ExtractQueryStatement(data)
-	if err != nil && s.connectorRegistry != nil {
+	if err != nil {
+		if s.connectorRegistry == nil {
+			return nil
+		}
 		return ErrInvalidInput.With(err)
 	}
-	fields, _ := decodeStatementFields(statement)
-	ack := fields["acknowledgement"]
-	if s.connectorRegistry == nil && ack == nil {
-		return nil
+	if s.datasourcesSvc == nil {
+		return xerror.Unexpected().Detail("data source service is required to validate a saved operation")
 	}
 	ds, err := s.datasourcesSvc.FindBySlug(ctx, org, source)
 	if err != nil {
 		return err
 	}
-	if ds.Type == model.DataSourceTypeHTTP && ack != nil {
-		if err := httpconnector.ValidateAcknowledgement(ack); err != nil {
-			return ErrInvalidInput.With(err)
-		}
-	}
-	if s.connectorRegistry == nil {
-		return nil
-	}
 	if !ds.Type.IsCustom() {
-		if registeredStatementType(statement) {
+		if s.connectorRegistry != nil && registeredStatementType(statement) {
 			return ErrInvalidInput.Detail("registered operations require a registered connector")
 		}
+		if err := connector.ValidateBuiltinStatement(ds.Type, statement); err != nil {
+			return ErrInvalidInput.With(err)
+		}
+		return nil
+	}
+	if s.connectorRegistry == nil {
 		return nil
 	}
 	if err := s.connectorRegistry.Require(ds.Type, connector.MethodToken); err != nil {

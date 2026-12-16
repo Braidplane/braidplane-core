@@ -1072,7 +1072,7 @@ func TestUpdate(t *testing.T) {
 				tc.repoSetupFn(queryRepo)
 			}
 
-			svc, err := newTestService(queryRepo, nil, nil, nil)
+			svc, err := newTestService(queryRepo, &fakes.DataSourceService{}, nil, nil)
 			require.NoError(t, err)
 
 			ctx := context.Background()
@@ -3990,4 +3990,12 @@ func TestSaveHTTPAcknowledgement(t *testing.T) {
 	require.NoError(t, update(data(`{"method":"POST"}`)))
 	sourceType = model.DataSourceTypePostgres
 	require.NoError(t, update(invalid))
+}
+
+func TestSaveRequiresDataSourceLookup(t *testing.T) {
+	svc, err := newTestService(&testutil.FakeQueryRepository{}, nil, nil, nil)
+	require.NoError(t, err)
+	_, err = svc.Update(t.Context(), must.Slug("org-1"), must.Slug("orders"), must.Slug("list-orders"),
+		model.SystemEventActor(), &queriessvc.UpdateParams{Name: "List orders", Data: []byte(`{"statement":"SELECT 1"}`)})
+	require.ErrorIs(t, err, xerror.Unexpected())
 }
