@@ -65,7 +65,7 @@ func registerMCPSkills(server *mcp.Server, entries []mcpCatalogEntry) (mcpSkills
 	} {
 		raw, err := plugins.Skill(spec.name)
 		if err != nil {
-			return nil, xerror.Wrapf("load MCP skill %q: %w", spec.name, err)
+			return nil, err
 		}
 		skill, err := compileMCPSkill(spec.name, raw)
 		if err != nil {
