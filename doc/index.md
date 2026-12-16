@@ -12,6 +12,7 @@ Public user guides live under `docs-public/` with separate MkDocs navigation.
 - [Connector package inventory](CONNECTOR_PACKAGE_INVENTORY.md)
 - [Connector registration](CONNECTOR_REGISTRATION.md)
 - [ADR: Keep connector adapters in Core](ADR_CONNECTORS_IN_CORE.md)
+- [Supplier ODCS qualification](ODCS_SUPPLIER.md)
 - [Connector support evidence](CONNECTOR_SUPPORT_EVIDENCE.md)
 - [Data sources](DATA_SOURCES.md)
   - [BigQuery data source](data-sources/BIGQUERY.md)

@@ -1,144 +1,323 @@
-# Verify supplier prices with ODCS
+# Catch a bad supplier price before it reaches your catalog
 
-Follow ten synthetic CSV feeds through one pipeline. Check the prices in
-PostgreSQL, break a required field, then repair the mapping. This local
-rehearsal covers part of the v0.6.0 Public Beta evaluation.
+Northstar sells a bottle for €2.10. What happens if tomorrow’s feed lists
+a negative price? Run three offers through Braidplane, then check the
+destination yourself. Finally, repair a renamed column and verify that
+the new price of €2.40 reaches the catalog.
 
-## Run the fixtures
+## What you need
 
-Use a clean Core checkout with Bash, Git, Go, OpenSSL, Python 3 and Docker
-with its resource reaper enabled. Allow public image and module downloads.
-The tests create disposable services and synthetic identities. You need
-no cloud account or running Braidplane instance.
+- An [authenticated CLI](cli.md) and a workspace where you can manage
+  projects, connections, queries, contracts, bindings, deployments and runs.
+  Use an existing unprotected environment called `dev`, or substitute yours.
+- An empty PostgreSQL database for this exercise. Use `psql` as its setup
+  owner. Give Braidplane a separate role with schema access, `SELECT` on
+  `northstar` and `SELECT`, `INSERT` and `UPDATE` on `offers`.
+- A dedicated Git repository with an initialized `main` branch. You need
+  push access. Braidplane needs its own read/write connection.
+  Both systems must be reachable from Braidplane.
+- Bash, Git, `jq`, `sed`, `diff` and the PostgreSQL client.
 
-From the repository root, record the commit and run these checks.
-For the recorded example, use commit
-`d6e6ceeae63233ab5fc37ff58e093c03cf9a60dc`.
+If you want a Proof receipt, use a managed GitHub or GitLab connection
+for this repository. Skip the Git connection file, token and data-source
+commands. Use your managed connection slug wherever you see `supplier-git`.
+Plain Git works for the rest of the walkthrough.
 
-```sh
-export GOWORK=off
-git rev-parse HEAD
-bash scripts/go-toolchain.sh test -v -short -count=1 \
-  ./service/proofreceiptsvc ./service/pipelinesvc ./service/pipelineruntime \
-  -run '^Test(SupplierOfferStaticReceipt|SupplierOfferDecimalPinsResolveAndReloadWithoutCatalog|StructuralCheckEmptyTruncatedBackfillAndUnavailable)$'
-bash scripts/go-toolchain.sh test -v -count=1 ./service/queriessvc/e2e \
-  -run '^TestQueryServiceE2E$/^SupplierPriceDeskUnionAll$'
-```
+Keep the same Bash session throughout. Use a new private folder outside Git.
+Set `umask 077` before creating files.
+Save these files there under the names shown.
 
-Look for each named test to pass, including the supplier subtest.
-A skip or an empty selection gives no evidence. If Docker setup fails,
-start Docker and rerun the second test command.
-
-## Follow the checks
-
-1. Open `pkg/testutil/supplierfixture/data/`. Compare `supplier-offer.odcs.json`
-   with `supplier-price-desk.pipeline.yaml`. The test imports the JSON through
-   the catalog service and inspects object `offer`. The helper in
-   `../pinned.go` replaces 22 inline contracts with the reference below.
-   Each raw CSV retains its own query contract.
-2. The runner reads three offers per supplier from local S3-compatible storage.
-   Ten transforms normalize them. A SQL `UNION ALL` feeds one upsert.
-   A separate PostgreSQL connection selects all eight offer fields,
-   keyed by provider and product code. Compare all 30 rows with
-   `expected-baseline.json`, including the exact decimal strings.
-3. The test adds `v2` with a text quality rule and `unique: true` on
-   `product_code`. Inspection reports both as unsupported. The deployment
-   hash stays unchanged. All stored pins still match `v1` and the rerun
-   matches the baseline. This example assumes unique SKUs within each
-   supplier. It does not test duplicate rejection.
-4. Northstar changes its header from `product_code` to `sku`.
-   The old query fails its required field check. The repair changes the
-   raw declaration and selects `TRIM(sku) AS product_code`. The new version
-   keeps the normalized offer contract.
-5. The test removes the three old Northstar rows and supplies only the header.
-   Expect 27 offers and zero from Northstar. Restore the full feed to get 30.
-   A passing empty or truncated batch says nothing about unseen rows.
-6. After the failures below, the Cedar update changes its bottle unit price
-   from `1.4500` to `2.2000`. Check all 30 rows against `expected-update.json`.
-
-```yaml
-output_contract_ref:
-  contract_slug: supplier-offer
-  revision_slug: v1
-  schema_object_id: offer
-  representation: rows
-```
-
-The same selection applies to the ten named inputs and the sink input.
-See [ODCS support](odcs-support.md) for admission, mapping and run evidence.
-
-| Northstar change | Expected failure |
+| Files | Purpose |
 |---|---|
-| Rename the required product header | `read-northstar` requires `product_code` |
-| Remove the `price_eur` header by renaming it | `read-northstar` requires `price_eur` |
-| Change 2.10 to −2.10 | `normalize-northstar` rejects `quoted_price` below the minimum |
-| Change EUR to USD | `normalize-northstar` rejects `currency` outside the enum |
+| [setup.sql](files/supplier/setup.sql) | Create the input and destination tables |
+| [postgres.json](files/supplier/postgres.json) and [git.json](files/supplier/git.json) | Connect the database and repository |
+| [read.json](files/supplier/read.json) and [write.json](files/supplier/write.json) | Read Northstar rows and insert or update offers |
+| [offer.json](files/supplier/offer.json) | Define the normalized offer in ODCS v3.2.0 |
+| [prices.pipeline.yaml](files/supplier/prices.pipeline.yaml) | Map the source fields and check each offer |
 
-For each failure the test compares the baseline and PostgreSQL row versions
-(`xmin`) before retrying. Even an update with identical prices changes the
-row version. Fix the source or mapping before rerunning.
+## 1. Prepare the database and workspace
 
-## Read the evidence
+Set your [PostgreSQL connection](../connectors/postgresql.md) for `psql`
+using `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` and your usual secure
+authentication. Check the database name before loading anything.
 
-On 16 December 2026 the local arm64 macOS run used Go 1.26.11,
-SeaweedFS 4.48 and PostgreSQL 18.6. The environment named `prod` exists
-only in the disposable fixture. The test uses a Git snapshot and the
-deployment store with a system actor. It resolves the deployed specification,
-compares it with retained pins and passes the version ID to the runner.
-The separate reload test checks operation without catalog access.
+```bash
+psql -X -c '\conninfo'
+```
 
-The static Proof test uses simulated bindings, validation and receipt
-storage for the repaired template. All 22 revision checks passed.
-Port compatibility passed for 12 ports. The ten named inputs remained
-unverified, as did all 22 runtime payload claims. The receipt cannot
-confirm a CSV header or a write. The provider test substitutes new
-resource identifiers on each run, so its hashes differ from the template.
+Continue only in your empty practice database. Replace `supplier_reader_writer`
+with your Braidplane database role. Keep TLS verification enabled.
+
+```bash
+psql -X -v ON_ERROR_STOP=1 -f setup.sql
+psql -X -v ON_ERROR_STOP=1 -c '
+  GRANT SELECT ON northstar TO supplier_reader_writer;
+  GRANT SELECT, INSERT, UPDATE ON offers TO supplier_reader_writer;'
+```
+
+Replace the placeholders in both connection files. Use the same database
+and the initialized Git repository. Save the database role’s password in
+`postgres-password` and the repository token in `git-token`, without trailing
+newlines. Keep both out of Git. Your own Git login is separate.
+
+```bash
+chmod 600 postgres-password git-token
+export BRAIDPLANE_PROJECT=supplier-lab BRAIDPLANE_ENVIRONMENT=dev
+braidplane organization get
+braidplane project list
+braidplane data-source list
+```
+
+Check the workspace and confirm that `supplier-lab`, `supplier-db` and
+`supplier-git` are unused. Run the commands one at a time. Stop on any unexpected failure.
+
+```bash
+braidplane project create --name 'Supplier lab' --slug "$BRAIDPLANE_PROJECT"
+braidplane project-environment enable "$BRAIDPLANE_ENVIRONMENT" --default
+braidplane data-source test --file postgres.json
+braidplane data-source create --file postgres.json
+braidplane data-source test --file git.json
+braidplane data-source create --file git.json
+braidplane query create --data-source supplier-db --name 'Read Northstar' \
+  --slug read-northstar --statement-file read.json --row-limit 10 --timeout-seconds 10
+braidplane query create --data-source supplier-db --name 'Write offers' \
+  --slug write-offers --statement-file write.json --timeout-seconds 10
+```
+
+Each connection test should report `succeeded`.
+
+## 2. Import the contract
+
+```bash
+braidplane contract create --name 'Supplier offer' --slug supplier-offer --odcs-id supplier-offer
+braidplane contract revision create supplier-offer --slug v1 --file offer.json
+braidplane contract revision inspect supplier-offer v1 --object offer > v1.json
+jq '{document_valid,projection_available,schema_object_id,digest:.revision.digest},
+    (.shape.fields[] | select(.name == "quoted_price" or .name == "currency"))' v1.json
+```
+
+Expect two `true` flags and object `offer`. The quoted price has two
+decimal places and a minimum of zero. The only allowed currency is EUR.
+Save the digest. The pipeline uses `supplier-offer`, revision `v1` and object
+`offer` at both the transform output and the write input. The read has its
+own requirements for the raw columns.
+
+## 3. Import and deploy the pipeline
+
+Use your own clone URL. Commit only the pipeline file. For a protected
+branch, use a pull request and wait for merge before importing.
+
+```bash
+git clone --branch main '<your-repository-clone-url>' repo
+mkdir -p repo/pipelines
+cp prices.pipeline.yaml repo/pipelines/
+braidplane pipeline validate --local --file repo/pipelines/prices.pipeline.yaml
+git -C repo add pipelines/prices.pipeline.yaml
+git -C repo commit -m 'Import Northstar prices'
+git -C repo push origin main
+braidplane project pipeline-backend set "$BRAIDPLANE_PROJECT" \
+  --data-source supplier-git --tracked-branch main --pipeline-dir pipelines --mode adopt_existing
+braidplane pipeline apply --dir pipelines --pipeline supplier-prices
+braidplane data-source-binding bind pricing --pipeline supplier-prices --data-source supplier-db
+```
+
+Check that the import reports zero failures. Define these two functions
+so you can review and deploy the repair the same way.
+
+```bash
+preview_prices() {
+  braidplane pipeline validate --file repo/pipelines/prices.pipeline.yaml || return 1
+  braidplane pipeline get supplier-prices > pipeline.json || return 1
+  jq '.last_applied_commit, .spec.steps[1].transform.output_contract_ref' pipeline.json
+  HASH=$(jq -er .current_version_spec_hash pipeline.json) || return 1
+  braidplane pipeline deployment preview supplier-prices --spec-hash "$HASH" > preview.json || return 1
+  jq '{candidate_spec_hash,candidate_targets,target_changes}' preview.json
+}
+deploy_prices() {
+  braidplane pipeline deploy supplier-prices --spec-hash "$HASH" \
+    --preview-digest "$(jq -er .preview_digest preview.json)" \
+    --expected-revision "$(jq -er .deployment_revision preview.json)"
+}
+preview_prices
+```
+
+Match the commit to your Git branch. Check that `pricing` points to
+`supplier-db` for both `read-northstar` and `write-offers`. If anything
+differs, stop and check the branch and binding. Deploy only after review.
+
+```bash
+deploy_prices
+```
+
+The returned `current_version_spec_hash` should match `$HASH`. If the
+preview expired or changed, run `preview_prices` and review it again.
+
+## 4. Check the first three prices
+
+These helpers wait for a terminal result, check the executed version and
+read PostgreSQL independently. Expect `true` for the version and status check. Stop if it prints `false`.
+Give each run a fresh name, even on retry.
+
+```bash
+run_prices() {
+  local run="prices-$1"
+  braidplane pipeline run start supplier-prices --run-slug "$run" > /dev/null || return 1
+  braidplane pipeline run watch "$run" --timeout-seconds 120 --output text || echo "Check the final status below."
+  braidplane pipeline run get "$run" --output json > "$run.json" || return 1
+  jq '{status:.metadata.status,step:.metadata.step_slug,failure:.timeline.failure}' "$run.json"
+  jq -e --arg hash "$HASH" --arg want "${2:-succeeded}" '
+    .metadata.pipeline_version_spec_hash == $hash and .metadata.status == $want
+  ' "$run.json"
+}
+read_offers() {
+  psql -X -v ON_ERROR_STOP=1 -Atc 'SELECT product_code, currency, quoted_price, unit_price, xmin FROM offers ORDER BY product_code'
+}
+run_prices first
+read_offers
+```
+
+Expect `succeeded` and these rows. The last column, PostgreSQL’s `xmin`,
+identifies the transaction that wrote the row. Your numbers will differ.
 
 ```text
-supplier-offer/v1 offer  sha256:824de837bffc0ba2f753206ccd726c469cf66445fbcfa03b2aa9555e512e7db8
-template                sha256:46f16713b5ba7cb18cbb09ddcc236ac13b00a99af1d5d4451b11ad7f8270b74b
-simulated receipt       proof-4e3b11cf193517cb57909018e5f7ba18
-original execution      87ac479a448906291938c55f7c42f20f0de6005137f092b8d799297265d2b0d6
-repaired execution      b6fdae55618c123d776004d4dc526a0a260de622c3da20fccd4e216f2440a761
+000104|EUR|2.10|2.1000|767
+000205|EUR|24.00|24.0000|767
+000306|EUR|8.00|8.0000|767
 ```
 
-## Pending candidate checks
+## 5. Add a revision without changing the deployment
 
-After Core #919, rerun both commands on the exact release candidate.
-Add a present, non-null value of the wrong type on a flat port without
-a value rule, such as a string for an optional object. Require a field
-and port error before sink dispatch and unchanged destination rows.
-A malformed decimal cast exercises a different check.
-
-For release evidence, use an authorized evaluator in a disposable project.
-Record the candidate SHA, project, environment, revision digest and Proof
-receipt for the actual repaired version. Follow the
-[deployment preview and confirmation steps](pipeline-specifications.md#review-deployment-targets)
-with `supplier-price-desk` and that version's full hash. Stop if the
-targets change. Set `PROJECT` and `ENVIRONMENT` to the same target slugs. Start the run with execution permission.
-
-```sh
-braidplane pipeline run start supplier-price-desk --project "$PROJECT" --environment "$ENVIRONMENT"
+```bash
+jq '.version = "2" |
+    .schema[0].quality = [{"type":"text","description":"Must reconcile"}] |
+    .schema[0].properties[1].unique = true' offer.json > offer-v2.json
+braidplane contract revision create supplier-offer --slug v2 --file offer-v2.json
+braidplane contract revision inspect supplier-offer v2 --object offer |
+  jq '.coverage[] | select(.state == "unsupported") | .path'
+braidplane contract revision impact supplier-offer --from v1 --to v2 > impact.json
+jq '.consumers[] | select(.origin == "deployed") |
+    {step_slug,port,revision_slug,spec_hash}' impact.json
+run_prices pinned
+read_offers > baseline.txt
+cat baseline.txt
 ```
 
-Set `RUN` to the returned slug. Wait for the run to finish.
+Both deployed ports should still show `v1` and the original hash.
+The prices stay the same. A successful upsert can change `xmin`, so keep
+this fresh baseline. The new text quality rule and product code uniqueness
+appear as unsupported. Don’t rely on them to catch duplicates. See
+[ODCS support](odcs-support.md) for the full list of checks.
 
-```sh
-braidplane pipeline run watch "$RUN" --project "$PROJECT" --environment "$ENVIRONMENT" --output text
-braidplane pipeline run get "$RUN" --project "$PROJECT" --environment "$ENVIRONMENT" --output json
+## 6. Find the step that rejects each bad offer
+
+Each run below should fail. The CLI reports a nonzero watch result for a
+failed run. Check the final step and `failure.contract` in the saved result.
+Each `diff` should print nothing, including for `xmin`. If a row changed
+or a run timed out, stop and inspect the run before continuing.
+
+```bash
+psql -X -v ON_ERROR_STOP=1 -c "UPDATE northstar SET price_eur = NULL WHERE product_code = '000104'"
+run_prices missing failed
+read_offers > missing.txt
+diff baseline.txt missing.txt
+psql -X -v ON_ERROR_STOP=1 -c "UPDATE northstar SET price_eur = '-2.10' WHERE product_code = '000104'"
+run_prices negative failed
+read_offers > negative.txt
+diff baseline.txt negative.txt
+psql -X -v ON_ERROR_STOP=1 -c "UPDATE northstar SET price_eur = '2.10', currency = 'usd' WHERE product_code = '000104'"
+run_prices currency failed
+read_offers > currency.txt
+diff baseline.txt currency.txt
 ```
 
-Require terminal status `succeeded` before checking prices. Match the executed
-version to the reviewed deployment. Query the disposable destination with
-a separate read connection, binding the synthetic organization slug to `$1`.
+| Run | Where it stops | What to look for |
+|---|---|---|
+| `prices-missing` | `read-northstar` | The required `price_eur` is null |
+| `prices-negative` | `normalize-northstar` | `quoted_price` fails `min` |
+| `prices-currency` | `normalize-northstar` | `currency` fails `enum` |
 
-```sql
-SELECT provider, product_code, title, currency, pack_units,
-       quoted_price::text, unit_price::text, source_date::text
-FROM supplier_price_offers
-WHERE org_slug = $1
-ORDER BY provider, product_code
+## 7. Try an empty feed
+
+Restore EUR and save the three source rows before clearing the feed.
+
+```bash
+psql -X -v ON_ERROR_STOP=1 -c "
+  UPDATE northstar SET currency = 'eur' WHERE product_code = '000104';
+  CREATE TABLE saved_prices AS TABLE northstar;
+  DELETE FROM northstar;"
+run_prices empty
+jq '.timeline.snapshots[0].output.details.row_count' prices-empty.json
+read_offers > empty.txt
+diff baseline.txt empty.txt
+psql -X -v ON_ERROR_STOP=1 -c 'INSERT INTO northstar TABLE saved_prices'
 ```
 
-Retain the comparison result alongside the receipt. The local fixture
-does not establish this authorized release path.
+Expect success, zero rows read and no destination changes. An empty
+batch tells you nothing about prices outside that run.
+
+## 8. Repair a renamed column
+
+Northstar now calls its product code `sku`. The bottle price rises to €2.40.
+
+```bash
+psql -X -v ON_ERROR_STOP=1 -c "
+  ALTER TABLE northstar RENAME COLUMN product_code TO sku;
+  UPDATE northstar SET price_eur = '2.40' WHERE sku = '000104';"
+run_prices renamed failed
+read_offers > renamed.txt
+diff baseline.txt renamed.txt
+```
+
+Expect `read-northstar` to fail. The first run after the rename may say
+`data source unavailable` instead of naming the missing column. Check
+the read directly.
+
+```bash
+braidplane query execute read-northstar --data-source supplier-db | jq '.payload.rows[0]'
+```
+
+If the read shows `sku` and the destination is unchanged, retry once
+with `run_prices renamed2 failed`. Look for `contract_missing_required_field`
+on `product_code`. Repeat the destination check with
+`read_offers > retry.txt && diff baseline.txt retry.txt`.
+Resolve any connection error before changing the mapping.
+
+Change the required source field and the SQL expression. Keep
+`AS product_code` so the normalized offer still matches `v1`.
+
+```bash
+sed -e 's/name: product_code,/name: sku,/' -e 's/TRIM(product_code)/TRIM(sku)/' \
+  prices.pipeline.yaml > repo/pipelines/prices.pipeline.yaml
+git -C repo diff -- pipelines/prices.pipeline.yaml
+braidplane pipeline validate --local --file repo/pipelines/prices.pipeline.yaml
+git -C repo add pipelines/prices.pipeline.yaml
+git -C repo commit -m 'Read the new Northstar SKU column'
+```
+
+**With managed Proof**, configure the [assessment target](proof.md#configure-assessments)
+for `pipelines/prices.pipeline.yaml` in this project and environment.
+Push the commit to a review branch, open a pull or merge request and
+inspect its receipt for that exact commit. Open the receipt link or run
+`braidplane proof receipt get '<receipt-slug>'`. Check revision validity and
+port compatibility. Static Proof cannot confirm the live header or a write.
+Merge the reviewed change before continuing. Plain Git has no managed
+receipt. On an unprotected practice branch, use `git -C repo push origin main`.
+
+```bash
+braidplane pipeline apply --dir pipelines --pipeline supplier-prices
+preview_prices
+```
+
+Confirm a new hash, the same database and the same two operations.
+After review, deploy and check the bottle again.
+
+```bash
+deploy_prices
+run_prices repaired
+read_offers
+```
+
+Expect `succeeded` and three rows. The first now starts with
+`000104|EUR|2.40|2.4000`. The other two prices stay at €24 and €8.
+Keep the run JSON and the contract digest if you want to compare results.
+Remove the practice resources and local credential files when you’re done.

@@ -5,7 +5,7 @@ in a project catalog. A revision can include terms the pipeline never
 evaluates. Inspect the revision to see what maps to a flat pipeline port.
 Open the run details to see which checks ran.
 
-Try the [supplier price walkthrough](odcs-supplier.md) to check a pinned revision against local CSV feeds and PostgreSQL rows.
+Try the [supplier price walkthrough](odcs-supplier.md) to check a pinned revision against three PostgreSQL offers.
 
 ## Document admission and preservation
 

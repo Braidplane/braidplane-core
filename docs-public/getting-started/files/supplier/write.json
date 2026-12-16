@@ -1,0 +1,4 @@
+{
+  "type": "postgres",
+  "sql": "INSERT INTO offers (provider, product_code, title, currency, pack_units, quoted_price, unit_price, source_date) SELECT provider, product_code, title, currency, pack_units, quoted_price, unit_price, source_date::date FROM input ON CONFLICT (provider, product_code) DO UPDATE SET title = EXCLUDED.title, currency = EXCLUDED.currency, pack_units = EXCLUDED.pack_units, quoted_price = EXCLUDED.quoted_price, unit_price = EXCLUDED.unit_price, source_date = EXCLUDED.source_date"
+}

@@ -1,0 +1,17 @@
+{
+  "type": "postgres",
+  "name": "Supplier database",
+  "slug": "supplier-db",
+  "read_only": false,
+  "config": {
+    "host": "<your-database-host>",
+    "port": 5432,
+    "database": "<your-database>",
+    "ssl_mode": "verify-full",
+    "connect_timeout": 5
+  },
+  "credentials": {
+    "username": "<your-supplier-role>",
+    "password_file": "postgres-password"
+  }
+}
