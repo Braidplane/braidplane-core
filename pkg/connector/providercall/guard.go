@@ -16,6 +16,21 @@ func WithCheck(ctx context.Context, check func(context.Context) error) context.C
 	return context.WithValue(ctx, contextKey{}, check)
 }
 
+// WithAdditionalCheck runs both checks with the provider's deadline and
+// cancellation. If either is missing, leave the original guard unchanged.
+func WithAdditionalCheck(ctx context.Context, next func(context.Context) error) context.Context {
+	prior, _ := ctx.Value(contextKey{}).(func(context.Context) error)
+	if prior == nil || next == nil {
+		return ctx
+	}
+	return WithCheck(ctx, func(child context.Context) error {
+		if err := prior(child); err != nil {
+			return err
+		}
+		return next(child)
+	})
+}
+
 func HasCheck(ctx context.Context) bool {
 	check, _ := ctx.Value(contextKey{}).(func(context.Context) error)
 	return check != nil

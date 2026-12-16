@@ -28,7 +28,20 @@ func (s *Store) StartPostgres(ctx context.Context, manager *connector.Manager, p
 	}
 	setup := adapter.CaptureSetup{Schema: p.Source.Schema, Table: p.Source.Table, Publication: p.Source.Publication, Slot: p.Source.Slot}
 	var reader Reader
-	observed, err := manager.StartPostgresCapture(ctx, p.Identity, config, credentials, setup, p.Limits, func(child context.Context, source adapter.CaptureSource) error {
+	// Once the reservation commits, recheck its token and physical binding
+	// at the adapter's dispatch points, including immediately before CREATE.
+	guarded := providercall.WithAdditionalCheck(ctx, func(child context.Context) error {
+		if reader.store == nil {
+			return nil
+		}
+		return s.txm.RunRead(child, func(child context.Context, db postgres.DBTX) error {
+			if _, err := p.checkSource(child, db, true); err != nil {
+				return err
+			}
+			return postgrescapture.VerifyScope(child, db, p.Owner, reader.key, p.Run)
+		})
+	})
+	observed, err := manager.StartPostgresCapture(guarded, p.Identity, config, credentials, setup, p.Limits, func(child context.Context, source adapter.CaptureSource) error {
 		if source != p.Source || reader.store != nil {
 			return postgrescapture.ErrOwnership
 		}
@@ -46,15 +59,7 @@ func (s *Store) StartPostgres(ctx context.Context, manager *connector.Manager, p
 		return result.SQLResult{}, nil, err
 	}
 	if err == nil {
-		_, err = s.sourceConfig(ctx, p, true)
-	}
-	if err == nil {
-		err = s.txm.RunRead(ctx, func(ctx context.Context, db postgres.DBTX) error {
-			return postgrescapture.VerifyScope(ctx, db, p.Owner, reader.key, p.Run)
-		})
-	}
-	if err == nil {
-		err = providercall.Check(ctx)
+		err = providercall.Check(guarded)
 	}
 	if err == nil {
 		err = ctx.Err()

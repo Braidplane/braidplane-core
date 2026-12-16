@@ -102,6 +102,37 @@ func TestFeedbackAfterCommit(t *testing.T) {
 		_, err = pool.Exec(ctx, "UPDATE data_sources SET read_only=false WHERE id=$1", owner.DataSourceID)
 		require.NoError(t, err)
 	})
+	t.Run("source disabled after reservation", func(t *testing.T) {
+		changed := setup
+		changed.Slot = "feedback_disabled"
+		p := approved
+		source, err := manager.PreviewPostgresCapture(ctx, id, config, credentials, changed, types.ExecutionLimits{})
+		require.NoError(t, err)
+		p.Source = source
+		p.Owner.SlotName, p.Owner.Digest = source.Slot, source.Digest
+		disabled := false
+		attempt := providercall.WithCheck(ctx, func(child context.Context) error {
+			if disabled {
+				return nil
+			}
+			tag, err := pool.Exec(child, `UPDATE data_sources SET is_active=false WHERE id=$1
+ AND EXISTS (SELECT 1 FROM postgres_capture_owners WHERE data_source_id=$1 AND slot_name=$2 AND claim_token IS NOT NULL)`, owner.DataSourceID, changed.Slot)
+			disabled = tag.RowsAffected() == 1
+			return err
+		})
+		rejected, d, err := store.StartPostgres(attempt, manager, p, credentials)
+		_, restoreErr := pool.Exec(ctx, "UPDATE data_sources SET is_active=true WHERE id=$1", owner.DataSourceID)
+		require.NoError(t, restoreErr)
+		require.True(t, disabled)
+		require.ErrorIs(t, err, postgrescapture.ErrOwnership)
+		require.Nil(t, d)
+		require.Zero(t, rejected)
+		var released, exists bool
+		require.NoError(t, pool.QueryRow(ctx, "SELECT claim_token IS NULL FROM postgres_capture_owners WHERE slot_name=$1", changed.Slot).Scan(&released))
+		require.True(t, released)
+		require.NoError(t, admin.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_replication_slots WHERE slot_name=$1)", changed.Slot).Scan(&exists))
+		require.False(t, exists, "the source was already disabled before slot creation")
+	})
 	// Once a slot exists, an interrupted copy must release only the claim.
 	for _, slot := range []string{"feedback_limited", "feedback_canceled"} {
 		t.Run(slot, func(t *testing.T) {
