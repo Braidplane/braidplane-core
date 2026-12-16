@@ -267,9 +267,38 @@ The snapshot still contains the original 1,100 rows.
 Disconnect before saving progress and the first transaction arrives again,
 including the deleted key. Reconnect from its end position and only the
 second insert arrives. The test checks that PostgreSQL acknowledges the
-saved position and leaves the second insert unacknowledged. A local
-variable stands in for durable storage. Core has no public PostgreSQL
-change source yet.
+saved position and leaves the second insert unacknowledged. This
+test keeps the position in memory. Core has no public PostgreSQL change
+source yet.
+
+### Check what survives a rollback
+
+With Docker running, run these tests from the repository root. They use
+disposable databases and synthetic rows.
+
+```sh
+bash scripts/go-toolchain.sh test -race -count=1 ./service/pipelineruntime/internal/capture/e2e -run '^Test(FeedbackAfterCommit|RecoverCaptureClaim|ReadRejectsReplacedClaim)$'
+```
+
+The [feedback test](../../service/pipelineruntime/internal/capture/e2e/feedback_test.go)
+keeps the slot on one server and Core’s encrypted batch and checkpoint on
+another. The source inserts key `2` and deletes key `1` in one transaction.
+
+1. Core saves both changes, then rolls back the transaction that holds the
+   checkpoint. The slot still confirms the snapshot position.
+2. The next read returns the same batch. This time Core commits it. The
+   slot still shows the old position because the reader has disconnected.
+3. The next read finds no new rows. It acknowledges the committed position
+   and the slot catches up.
+
+A disconnected reader can still have a batch in flight. Stop the old
+worker and prevent it from restarting before replacing its claim. The
+[recovery test](../../service/pipelineruntime/internal/capture/e2e/store_test.go)
+rejects a replacement if the checkpoint changed after inspection. Inspect
+the latest checkpoint before trying again. If the claim changes before the
+[reader’s final ownership check](../../service/pipelineruntime/internal/capture/e2e/read_test.go),
+the reader discards the late batch. Replacing the claim cannot recall rows
+the worker already received.
 
 ### What fits in one read
 
