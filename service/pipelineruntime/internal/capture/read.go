@@ -5,7 +5,6 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
-	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/postgrescapture"
@@ -17,8 +16,8 @@ type Source func(ctx context.Context, progress func(context.Context) (uint64, er
 
 // Read keeps the claim only for a nonempty delivery. The caller must commit
 // it with the successful run or discard it after a failed delivery.
-func (s *Store) Read(ctx context.Context, owner postgrescapture.Owner, generation [16]byte, runSlug string, read Source) (rows result.SQLResult, pending *Delivery, err error) {
-	if s == nil || read == nil || runSlug == "" || owner.OrganizationID <= 0 || owner.SourceStepSlug == "" || generation == [16]byte{} || postgres.HasTransaction(ctx) || !providercall.HasCheck(ctx) {
+func (s *Store) Read(ctx context.Context, owner postgrescapture.Owner, generation [16]byte, run postgrescapture.Run, read Source) (rows result.SQLResult, pending *Delivery, err error) {
+	if s == nil || read == nil || run.Slug == "" || owner.OrganizationID <= 0 || owner.SourceStepSlug == "" || generation == [16]byte{} || postgres.HasTransaction(ctx) || !providercall.HasCheck(ctx) {
 		return result.SQLResult{}, nil, errCapture
 	}
 	if err = ctx.Err(); err != nil {
@@ -28,6 +27,17 @@ func (s *Store) Read(ctx context.Context, owner postgrescapture.Owner, generatio
 		return result.SQLResult{}, nil, err
 	}
 
+	verify := func(ctx context.Context) error {
+		return s.txm.RunRead(ctx, func(ctx context.Context, db postgres.DBTX) error {
+			return postgrescapture.VerifyScope(ctx, db, owner, generation, run)
+		})
+	}
+	if err = verify(ctx); err != nil {
+		return result.SQLResult{}, nil, err
+	}
+	if err = providercall.CheckDispatch(ctx); err != nil {
+		return result.SQLResult{}, nil, err
+	}
 	var reader Reader
 	var claimErr error
 	called := false
@@ -46,7 +56,16 @@ func (s *Store) Read(ctx context.Context, owner postgrescapture.Owner, generatio
 		if claimErr == nil {
 			reader, claimErr = s.Resume(child, owner, generation)
 		}
-		return reader.End(), claimErr
+		if claimErr == nil {
+			claimErr = verify(child)
+		}
+		if claimErr == nil {
+			claimErr = providercall.Check(child)
+		}
+		if claimErr != nil {
+			return 0, claimErr
+		}
+		return reader.End(), nil
 	}
 	defer func() {
 		if pending == nil && reader.End() != 0 {
@@ -67,6 +86,9 @@ func (s *Store) Read(ctx context.Context, owner postgrescapture.Owner, generatio
 	if reader.End() == 0 || rows.RowCount != len(rows.Rows) {
 		return result.SQLResult{}, nil, errCapture
 	}
+	if err = verify(ctx); err != nil {
+		return result.SQLResult{}, nil, err
+	}
 	if err = providercall.Check(ctx); err != nil {
 		return result.SQLResult{}, nil, err
 	}
@@ -79,5 +101,5 @@ func (s *Store) Read(ctx context.Context, owner postgrescapture.Owner, generatio
 	if rows.RowCount == 0 || batch.End <= reader.End() || len(batch.Data) == 0 {
 		return result.SQLResult{}, nil, errCapture
 	}
-	return rows, &Delivery{Reader: reader, Batch: batch, RunSlug: runSlug, Step: slug.Slug(owner.SourceStepSlug)}, nil
+	return rows, &Delivery{Reader: reader, Batch: batch, RunSlug: run.Slug, Step: run.Step}, nil
 }

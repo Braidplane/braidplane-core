@@ -13,7 +13,7 @@ import (
 // before creating a new slot. Keep the claim through snapshot delivery.
 // Failure requires explicit setup with a fresh name. Discarding the reader
 // releases its token but never makes an abandoned slot available for reuse.
-func (s *Store) ReserveSnapshot(ctx context.Context, owner postgrescapture.Owner) (Reader, [16]byte, error) {
+func (s *Store) ReserveSnapshot(ctx context.Context, owner postgrescapture.Owner, run postgrescapture.Run) (Reader, [16]byte, error) {
 	if s == nil || postgres.HasTransaction(ctx) || !providercall.HasCheck(ctx) {
 		return Reader{}, [16]byte{}, errCapture
 	}
@@ -23,6 +23,9 @@ func (s *Store) ReserveSnapshot(ctx context.Context, owner postgrescapture.Owner
 	key, err := postgres.InTx(ctx, s.txm, func(txCtx context.Context, db postgres.DBTX) (postgrescapture.ClaimKey, error) {
 		generation, err := postgrescapture.Enroll(txCtx, db, owner)
 		if err != nil {
+			return postgrescapture.ClaimKey{}, err
+		}
+		if err := postgrescapture.VerifyScope(txCtx, db, owner, generation, run); err != nil {
 			return postgrescapture.ClaimKey{}, err
 		}
 		token, err := postgrescapture.Claim(txCtx, db, owner, generation)

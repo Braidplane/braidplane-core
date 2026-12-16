@@ -21,19 +21,25 @@ func TestReserveSnapshot(t *testing.T) {
 	txm := postgres.NewTransactionManager(pool)
 	store, owner, _, _ := seedReader(t, pool, txm)
 	owner.SlotName = "new_orders"
+	run := boundRun(t, pool, owner)
 	ctx := providercall.WithCheck(t.Context(), func(context.Context) error { return nil })
-	_, _, err := store.ReserveSnapshot(t.Context(), owner)
+	_, _, err := store.ReserveSnapshot(t.Context(), owner, run)
 	require.Error(t, err)
 	require.NoError(t, txm.RunInTx(ctx, func(ctx context.Context, _ postgres.DBTX) error {
-		_, _, err := store.ReserveSnapshot(ctx, owner)
+		_, _, err := store.ReserveSnapshot(ctx, owner, run)
 		require.Error(t, err)
 		return nil
 	}))
-	reader, generation, err := store.ReserveSnapshot(ctx, owner)
+	// A rejected binding must leave the slot name available for a valid setup.
+	wrong := run
+	wrong.Ref = "another"
+	_, _, err = store.ReserveSnapshot(ctx, owner, wrong)
+	require.ErrorIs(t, err, postgrescapture.ErrOwnership)
+	reader, generation, err := store.ReserveSnapshot(ctx, owner, run)
 	require.NoError(t, err)
 	require.NotZero(t, generation)
 	require.Zero(t, reader.End())
-	_, _, err = store.ReserveSnapshot(ctx, owner)
+	_, _, err = store.ReserveSnapshot(ctx, owner, run)
 	require.ErrorIs(t, err, postgrescapture.ErrOwnership)
 	_, err = store.Resume(ctx, owner, generation)
 	require.ErrorIs(t, err, postgrescapture.ErrOwnership)
@@ -56,12 +62,12 @@ func TestReserveSnapshot(t *testing.T) {
 
 	// A failed copy can neither resume from zero nor transfer the slot.
 	owner.SlotName = "interrupted"
-	abandoned, id, err := store.ReserveSnapshot(ctx, owner)
+	abandoned, id, err := store.ReserveSnapshot(ctx, owner, run)
 	require.NoError(t, err)
 	require.NoError(t, abandoned.Discard(ctx))
 	_, err = store.Resume(ctx, owner, id)
 	require.Error(t, err)
-	_, _, err = store.ReserveSnapshot(ctx, owner)
+	_, _, err = store.ReserveSnapshot(ctx, owner, run)
 	require.ErrorIs(t, err, postgrescapture.ErrOwnership)
 
 	owner.SlotName = "revoked"
@@ -73,7 +79,7 @@ func TestReserveSnapshot(t *testing.T) {
 		}
 		return nil
 	})
-	_, id, err = store.ReserveSnapshot(revoked, owner)
+	_, id, err = store.ReserveSnapshot(revoked, owner, run)
 	require.ErrorIs(t, err, context.Canceled)
 	require.Zero(t, id)
 	var idle bool

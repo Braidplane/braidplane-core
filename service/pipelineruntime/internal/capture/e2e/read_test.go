@@ -4,12 +4,14 @@ import (
 	"context"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/postgrescapture"
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime/internal/capture"
 )
 
@@ -19,7 +21,30 @@ func TestReadClaim(t *testing.T) {
 	}
 	pool := e2edb.OpenIsolatedPostgresPool(t, "capture source")
 	store, owner, generation, _ := seedReader(t, pool, postgres.NewTransactionManager(pool))
-	for _, mode := range []string{"unauthorized", "skipped", "twice", "failed", "canceled", "revoked", "rows only", "batch only", "stale", "idle", "delivery"} {
+	bound := boundRun(t, pool, owner)
+	for name, change := range map[string]func(*postgrescapture.Run){
+		"organization": func(r *postgrescapture.Run) { r.Org = "another" },
+		"project":      func(r *postgrescapture.Run) { r.Project = "another" },
+		"environment":  func(r *postgrescapture.Run) { r.Environment = "another" },
+		"pipeline":     func(r *postgrescapture.Run) { r.Pipeline = "another" },
+		"step":         func(r *postgrescapture.Run) { r.Step = "another" },
+		"reference":    func(r *postgrescapture.Run) { r.Ref = "another" },
+		"version":      func(r *postgrescapture.Run) { r.Version++ },
+	} {
+		t.Run("wrong "+name, func(t *testing.T) {
+			run := bound
+			change(&run)
+			ctx := providercall.WithCheck(t.Context(), func(context.Context) error { return nil })
+			rows, d, err := store.Read(ctx, owner, generation, run, func(context.Context, func(context.Context) (uint64, error)) (result.SQLResult, capture.Batch, error) {
+				t.Fatal("mismatched source reached the provider")
+				return result.SQLResult{}, capture.Batch{}, nil
+			})
+			require.ErrorIs(t, err, postgrescapture.ErrOwnership)
+			require.Zero(t, rows)
+			require.Nil(t, d)
+		})
+	}
+	for _, mode := range []string{"before progress", "before handoff", "unauthorized", "skipped", "twice", "failed", "canceled", "revoked", "rows only", "batch only", "stale", "idle", "delivery"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -34,8 +59,24 @@ func TestReadClaim(t *testing.T) {
 			}
 			rows := result.SQLResult{Rows: []map[string]any{{"operation": "insert"}}, RowCount: 1}
 			batch := capture.Batch{End: 20, Data: []byte("private")}
-			out, d, err := store.Read(ctx, owner, generation, "run-new", func(ctx context.Context, progress func(context.Context) (uint64, error)) (result.SQLResult, capture.Batch, error) {
-				require.NotEqual(t, "unauthorized", mode)
+			rename := func() {
+				_, err := pool.Exec(ctx, "UPDATE data_source_refs SET slug='renamed' WHERE id=$1", owner.DataSourceRefID)
+				require.NoError(t, err)
+				t.Cleanup(func() {
+					_, err := pool.Exec(context.WithoutCancel(ctx), "UPDATE data_source_refs SET slug='source' WHERE id=$1", owner.DataSourceRefID)
+					require.NoError(t, err)
+				})
+			}
+			called := false
+			out, d, err := store.Read(ctx, owner, generation, bound, func(ctx context.Context, progress func(context.Context) (uint64, error)) (result.SQLResult, capture.Batch, error) {
+				called = true
+				if mode == "before progress" {
+					rename()
+					end, err := progress(ctx)
+					require.ErrorIs(t, err, postgrescapture.ErrOwnership)
+					require.Zero(t, end)
+					return rows, batch, nil
+				}
 				if mode == "skipped" {
 					return rows, batch, nil
 				}
@@ -43,6 +84,8 @@ func TestReadClaim(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, uint64(10), end)
 				switch mode {
+				case "before handoff":
+					rename()
 				case "twice":
 					_, err = progress(ctx)
 					require.Error(t, err)
@@ -64,6 +107,15 @@ func TestReadClaim(t *testing.T) {
 				return rows, batch, nil
 			})
 			switch mode {
+			case "unauthorized":
+				require.Error(t, err)
+				require.False(t, called)
+				require.Nil(t, d)
+				require.Zero(t, out)
+			case "before handoff", "before progress":
+				require.ErrorIs(t, err, postgrescapture.ErrOwnership)
+				require.Nil(t, d)
+				require.Zero(t, out)
 			case "delivery":
 				require.NoError(t, err)
 				require.Equal(t, rows, out)
@@ -90,4 +142,11 @@ func TestReadClaim(t *testing.T) {
 			require.NoError(t, reader.Discard(fresh))
 		})
 	}
+}
+
+func boundRun(t *testing.T, pool *pgxpool.Pool, owner postgrescapture.Owner) postgrescapture.Run {
+	t.Helper()
+	bound := postgrescapture.Run{Project: "project", Environment: "dev", Pipeline: "pipeline-0", Version: int64(owner.PipelineVersionID), Step: "orders", Ref: "source", Slug: "run-new"}
+	require.NoError(t, pool.QueryRow(t.Context(), "SELECT slug FROM organizations WHERE id=$1", owner.OrganizationID).Scan(&bound.Org))
+	return bound
 }

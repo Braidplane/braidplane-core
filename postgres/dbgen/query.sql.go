@@ -42560,3 +42560,78 @@ func (q *Queries) VerifyPostgresCaptureRun(ctx context.Context, arg VerifyPostgr
 	err := row.Scan(&matches)
 	return matches, err
 }
+
+const verifyPostgresCaptureScope = `-- name: VerifyPostgresCaptureScope :one
+SELECT EXISTS (
+    SELECT 1
+    FROM postgres_capture_owners o
+    JOIN organizations org ON org.id = o.organization_id
+    JOIN projects p ON p.organization_id = org.id AND p.id = o.project_id
+    JOIN project_environments pe ON pe.organization_id = org.id AND pe.project_id = p.id
+        AND pe.id = o.project_environment_id AND pe.deleted_at IS NULL
+    JOIN environments e ON e.organization_id = org.id AND e.id = pe.environment_id AND e.deleted_at IS NULL
+    JOIN data_source_bindings b ON b.id = o.binding_id AND b.organization_id = org.id
+        AND b.project_environment_id = pe.id AND b.data_source_id = o.data_source_id
+        AND b.data_source_ref_id = o.data_source_ref_id
+    JOIN data_source_refs ref ON ref.id = b.data_source_ref_id AND ref.pipeline_spec_id = b.pipeline_spec_id
+    JOIN pipeline_specs spec ON spec.id = b.pipeline_spec_id AND spec.project_id = p.id
+        AND spec.slug = o.pipeline_slug AND spec.deleted_at IS NULL
+    JOIN data_sources d ON d.id = b.data_source_id AND d.organization_id = org.id
+        AND d.type = 'postgres' AND d.is_active AND d.deleted_at IS NULL
+    WHERE o.organization_id = $1
+      AND o.project_environment_id = $2::bigint
+      AND o.data_source_id = $3::bigint
+      AND o.data_source_ref_id = $4
+      AND o.generation = $5
+      AND o.system_id = $6 AND o.slot_name = $7
+      AND o.source_digest = $8
+      AND o.source_step_slug = $9
+      AND org.slug = $10 AND p.slug = $11
+      AND e.slug = $12 AND ref.slug = $13
+      AND o.pipeline_slug = $14
+      AND o.pipeline_version_id = $15::bigint
+) AS matches
+`
+
+type VerifyPostgresCaptureScopeParams struct {
+	OrganizationID       int32
+	ProjectEnvironmentID int64
+	DataSourceID         int64
+	DataSourceRefID      int64
+	Generation           pgtype.UUID
+	SystemID             string
+	SlotName             string
+	SourceDigest         []byte
+	SourceStepSlug       string
+	OrgSlug              slug.Slug
+	ProjectSlug          slug.Slug
+	EnvironmentSlug      slug.Slug
+	RefSlug              slug.Slug
+	PipelineSlug         string
+	PipelineVersionID    int64
+}
+
+// Check the logical source against the enrolled binding before dispatch.
+// The reader claim and terminal transaction still fence later changes.
+func (q *Queries) VerifyPostgresCaptureScope(ctx context.Context, arg VerifyPostgresCaptureScopeParams) (bool, error) {
+	row := q.db.QueryRow(ctx, verifyPostgresCaptureScope,
+		arg.OrganizationID,
+		arg.ProjectEnvironmentID,
+		arg.DataSourceID,
+		arg.DataSourceRefID,
+		arg.Generation,
+		arg.SystemID,
+		arg.SlotName,
+		arg.SourceDigest,
+		arg.SourceStepSlug,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.RefSlug,
+		arg.PipelineSlug,
+		arg.PipelineVersionID,
+	)
+	var matches bool
+	err := row.Scan(&matches)
+	return matches, err
+}
