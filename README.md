@@ -159,8 +159,9 @@ cover runtime settings and code ownership.
 ## License
 
 Braidplane sp. z o.o. develops and publishes Braidplane Community core.
-The company holds the economic rights to the portions of the source code and
-technical documentation that it acquired from kerak19.
+The company holds economic rights to the original code and technical
+documentation that kerak19 assigned to it from [revision `f2d55b96`](doc/RELEASE_RIGHTS.md#first-party-scope).
+That assignment excludes later contributions, third-party materials and branding.
 
 First-party code and technical documentation use [Apache-2.0](LICENSE).
 Third-party files retain their own licenses; see [NOTICE](NOTICE).

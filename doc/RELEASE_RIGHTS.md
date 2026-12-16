@@ -8,10 +8,11 @@ documentation as an individual under [Apache-2.0](../LICENSE).
 [NOTICE](../NOTICE) preserves that attribution. Earlier Apache grants,
 including those for the CLI, remain in effect.
 
-The assignment from kerak19 to Braidplane sp. z o.o. covers economic rights
-to specified portions of the source code and technical documentation.
-Later contributions, third-party materials and the project logo fall outside
-that assignment.
+kerak19 assigned Braidplane sp. z o.o. the economic rights to his original
+source code and technical documentation in
+[Core revision `f2d55b96`](https://github.com/Braidplane/braidplane-core/tree/f2d55b96825af00030d984418b20c8ff3d4f1ce5).
+The assignment excludes later contributions, third-party materials, the
+project logo and other branding.
 
 Before changing copyright notices, verify which rights the holder acquired,
 which revision and assets they cover, and who holds rights to later changes.
