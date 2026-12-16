@@ -383,7 +383,7 @@ func TestValidateSinkInputContract_JSONIntegerValidationRejectsStringValues(t *t
 	require.ErrorIs(t, err, ErrSinkInputContractViolation)
 	require.ErrorContains(t, err, "http_sink_users")
 	require.ErrorContains(t, err, "id")
-	require.ErrorContains(t, err, "min")
+	require.ErrorContains(t, err, "expects integer")
 	require.NotContains(t, err.Error(), `"2"`)
 }
 

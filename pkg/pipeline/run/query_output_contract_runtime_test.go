@@ -361,7 +361,7 @@ func TestValidateQueryOutputContractAtRuntime_JSONIntegerValidationRejectsString
 	require.ErrorIs(t, err, ErrQueryOutputContractSchemaMismatch)
 	require.ErrorContains(t, err, "http_users")
 	require.ErrorContains(t, err, "id")
-	require.ErrorContains(t, err, "min")
+	require.ErrorContains(t, err, "expects integer")
 	require.NotContains(t, err.Error(), `"2"`)
 }
 
@@ -399,4 +399,40 @@ func loadRuntimeQueryOutputContractFromYAML(t *testing.T, data string) *payload.
 	require.NotNil(t, pipeline.Steps[0].Query)
 	require.NotNil(t, pipeline.Steps[0].Query.OutputContract)
 	return pipeline.Steps[0].Query.OutputContract
+}
+
+func TestLiteralColumnCannotHideInexactNestedDecimal(t *testing.T) {
+	precision, scale := 5, 2
+	contract := &payload.Contract{Fields: []payload.ContractField{{
+		Name: "profile.price", Type: model.ContractFieldTypeValueDecimal, Required: true, Precision: &precision, Scale: &scale,
+	}}}
+	for _, tc := range []struct {
+		field     string
+		execution *result.ExecutionResult
+	}{
+		{"profile.price", result.NewHTTPResult(&result.HTTPResult{
+			Headers: map[string]string{"Content-Type": "application/json"},
+			Body:    []byte(`{"profile.price":"1.00","profile":{"price":"1.001"}}`),
+		}, 0, nil)},
+		{"profile.price", result.NewSQLResult("postgres", &result.SQLResult{
+			Rows:     []map[string]any{{"profile.price": "1.00", "profile": map[string]any{"price": "1.001"}}},
+			RowCount: 1,
+		}, 0, nil)},
+		{"prices[]", result.NewSQLResult("postgres", &result.SQLResult{
+			Rows:     []map[string]any{{"prices[]": "1.00", "prices": []any{"1.001"}}},
+			RowCount: 1,
+		}, 0, nil)},
+	} {
+		contract.Fields[0].Name = tc.field
+		for _, err := range []error{
+			ValidateQueryOutputContractAtRuntime(tc.execution, contract),
+			ValidateSinkInputContract(NewStepResult(tc.execution), contract),
+		} {
+			var failure *payload.ContractFieldValidationError
+			require.ErrorAs(t, err, &failure)
+			require.Equal(t, tc.field, failure.FieldName)
+			require.Equal(t, payload.ContractValidationRuleType, failure.Rule)
+			require.NotContains(t, err.Error(), "1.001")
+		}
+	}
 }

@@ -185,7 +185,7 @@ func TestValidateOutputContract_RowsNestedNonNullable(t *testing.T) {
 	require.Error(t, err)
 	require.ErrorIs(t, err, ErrOutputContractViolation)
 	require.ErrorContains(t, err, "profile.email")
-	require.ErrorContains(t, err, "non-nullable")
+	require.ErrorContains(t, err, "required/non-null")
 }
 
 func TestValidateOutputContract_RowsArrayElementPath(t *testing.T) {
@@ -408,4 +408,41 @@ func loadTransformInputContractFromYAML(t *testing.T, data string) *pipepayload.
 	require.NotNil(t, pipeline.Steps[0].Transform)
 	require.NotNil(t, pipeline.Steps[0].Transform.InputContract)
 	return pipeline.Steps[0].Transform.InputContract
+}
+
+func TestOutputLiteralKeyCannotMaskNestedField(t *testing.T) {
+	contract := &pipepayload.Contract{Fields: []pipepayload.ContractField{{
+		Name: "profile.id", Type: model.ContractFieldTypeValueInteger, Required: true,
+	}}}
+	for _, doc := range []string{
+		`{"profile.id":1,"profile":{"id":"private-value"}}`,
+		`{"profile.id":1}`,
+	} {
+		output := &pipepayload.Output{OutputKind: model.TransformOutputKindJSON, Document: json.RawMessage(doc)}
+		err := ValidateOutputContract(output, contract)
+		require.ErrorIs(t, err, ErrOutputContractViolation)
+		require.ErrorContains(t, err, "profile.id")
+		require.NotContains(t, err.Error(), "private-value")
+	}
+	csv := &pipepayload.Output{OutputKind: model.TransformOutputKindCSV, ColumnNames: []string{"profile.id"}, CSV: "profile.id\n1\n"}
+	require.NoError(t, ValidateOutputContract(csv, contract))
+}
+
+func TestSerializedUnsignedOutputRange(t *testing.T) {
+	contract := &pipepayload.Contract{Fields: []pipepayload.ContractField{{
+		Name: "id", Type: model.ContractFieldTypeValueInteger, Required: true,
+	}}}
+	for _, literal := range []string{"18446744073709551615", "18446744073709551616", "1.25"} {
+		for _, output := range []*pipepayload.Output{
+			{OutputKind: model.TransformOutputKindJSON, Document: json.RawMessage(`{"id":` + literal + `}`)},
+			{OutputKind: model.TransformOutputKindCSV, ColumnNames: []string{"id"}, CSV: "id\n" + literal + "\n"},
+		} {
+			err := ValidateOutputContract(output, contract)
+			if literal == "18446744073709551615" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, ErrOutputContractViolation)
+			}
+		}
+	}
 }

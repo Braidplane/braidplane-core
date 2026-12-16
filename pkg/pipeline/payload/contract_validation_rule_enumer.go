@@ -8,11 +8,11 @@ import (
 	"strings"
 )
 
-const _ContractValidationRuleName = "unknownformatenumminmaxmin_lengthmax_lengthunique"
+const _ContractValidationRuleName = "unknownformatenumminmaxmin_lengthmax_lengthuniquetype"
 
-var _ContractValidationRuleIndex = [...]uint8{0, 7, 13, 17, 20, 23, 33, 43, 49}
+var _ContractValidationRuleIndex = [...]uint8{0, 7, 13, 17, 20, 23, 33, 43, 49, 53}
 
-const _ContractValidationRuleLowerName = "unknownformatenumminmaxmin_lengthmax_lengthunique"
+const _ContractValidationRuleLowerName = "unknownformatenumminmaxmin_lengthmax_lengthuniquetype"
 
 func (i ContractValidationRule) String() string {
 	if i < 0 || i >= ContractValidationRule(len(_ContractValidationRuleIndex)-1) {
@@ -33,9 +33,10 @@ func _ContractValidationRuleNoOp() {
 	_ = x[ContractValidationRuleMinLength-(5)]
 	_ = x[ContractValidationRuleMaxLength-(6)]
 	_ = x[ContractValidationRuleUnique-(7)]
+	_ = x[ContractValidationRuleType-(8)]
 }
 
-var _ContractValidationRuleValues = []ContractValidationRule{ContractValidationRuleUnknown, ContractValidationRuleFormat, ContractValidationRuleEnum, ContractValidationRuleMin, ContractValidationRuleMax, ContractValidationRuleMinLength, ContractValidationRuleMaxLength, ContractValidationRuleUnique}
+var _ContractValidationRuleValues = []ContractValidationRule{ContractValidationRuleUnknown, ContractValidationRuleFormat, ContractValidationRuleEnum, ContractValidationRuleMin, ContractValidationRuleMax, ContractValidationRuleMinLength, ContractValidationRuleMaxLength, ContractValidationRuleUnique, ContractValidationRuleType}
 
 var _ContractValidationRuleNameToValueMap = map[string]ContractValidationRule{
 	_ContractValidationRuleName[0:7]:        ContractValidationRuleUnknown,
@@ -54,6 +55,8 @@ var _ContractValidationRuleNameToValueMap = map[string]ContractValidationRule{
 	_ContractValidationRuleLowerName[33:43]: ContractValidationRuleMaxLength,
 	_ContractValidationRuleName[43:49]:      ContractValidationRuleUnique,
 	_ContractValidationRuleLowerName[43:49]: ContractValidationRuleUnique,
+	_ContractValidationRuleName[49:53]:      ContractValidationRuleType,
+	_ContractValidationRuleLowerName[49:53]: ContractValidationRuleType,
 }
 
 var _ContractValidationRuleNames = []string{
@@ -65,6 +68,7 @@ var _ContractValidationRuleNames = []string{
 	_ContractValidationRuleName[23:33],
 	_ContractValidationRuleName[33:43],
 	_ContractValidationRuleName[43:49],
+	_ContractValidationRuleName[49:53],
 }
 
 // ContractValidationRuleString retrieves an enum value from the enum constants string name.

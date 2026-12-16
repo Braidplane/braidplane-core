@@ -48,14 +48,8 @@ func validateQueryOutputContractAtRuntime(
 	if contract.Representation == model.ContractRepresentationMultipartForm {
 		return nil
 	}
-	rows, err = payload.CoerceDecimalRows(contract, rows)
-	if err != nil {
-		return xerror.Wrapf("decimal contract validation: %w", xerror.Join(ErrQueryOutputContractSchemaMismatch, err))
-	}
-	if shouldCoerceContractFieldValidationRows(source, contract) {
-		rows = payload.CoerceContractFieldValidationRows(contract, rows)
-	}
-	if failure := payload.ValidateContractFieldValues(contract, rows); failure != nil {
+
+	if failure := validateRuntimeFields(source, contract, rows); failure != nil {
 		return xerror.Wrapf(
 			"%s: %w",
 			failure.Summary(),

@@ -182,6 +182,9 @@ func TestValidateSinkInputContract(t *testing.T) {
 			row := make(map[string]any, len(columnNames))
 			for _, col := range columnNames {
 				row[col] = "value"
+				if col == "id" {
+					row[col] = 1
+				}
 			}
 			rows = append(rows, row)
 		}

@@ -99,10 +99,8 @@ func validationsDisjoint(a, b ContractField) bool {
 					}
 				}
 			}
-			left, right := a, b
-			left.Name, right.Name = "value", "value"
-			rows := []map[string]any{{"value": value}}
-			if validationLiteralMatchesFieldType(value, left.Type) && validationLiteralMatchesFieldType(value, right.Type) && ValidateContractFieldValues(&Contract{Fields: []ContractField{left}}, rows) == nil && ValidateContractFieldValues(&Contract{Fields: []ContractField{right}}, rows) == nil {
+			if validationLiteralMatchesFieldType(value, a.Type) && validationLiteralMatchesFieldType(value, b.Type) &&
+				validateValueRules(nil, a, []any{value}) == nil && validateValueRules(nil, b, []any{value}) == nil {
 				possible = true
 				break
 			}

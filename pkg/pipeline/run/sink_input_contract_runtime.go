@@ -25,7 +25,10 @@ func validateSinkInputContract(source *StepResult, contract *payload.Contract) e
 
 	columnNames, rows, err := ContractData(source)
 	if err != nil {
-		if !contractHasRequiredFields(contract) && !payload.ContractHasFieldValidations(contract) {
+		// Legacy untyped representations can pass opaque input through the
+		// public binding when no field or value rule requires structured rows.
+		if len(contract.Fields) == 0 || (contract.Representation == model.ContractRepresentationUnknown &&
+			!contractHasRequiredFields(contract) && !payload.ContractHasFieldValidations(contract)) {
 			return nil
 		}
 		return xerror.Wrapf(
@@ -48,14 +51,8 @@ func validateSinkInputContract(source *StepResult, contract *payload.Contract) e
 	if contract.Representation == model.ContractRepresentationMultipartForm {
 		return nil
 	}
-	rows, err = payload.CoerceDecimalRows(contract, rows)
-	if err != nil {
-		return xerror.Wrapf("decimal contract validation: %w", xerror.Join(ErrSinkInputContractViolation, err))
-	}
-	if shouldCoerceContractFieldValidationRows(source, contract) {
-		rows = payload.CoerceContractFieldValidationRows(contract, rows)
-	}
-	if failure := payload.ValidateContractFieldValues(contract, rows); failure != nil {
+
+	if failure := validateRuntimeFields(source, contract, rows); failure != nil {
 		return xerror.Wrapf(
 			"%s: %w",
 			failure.Summary(),

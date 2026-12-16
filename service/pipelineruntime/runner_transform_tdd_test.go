@@ -808,8 +808,7 @@ func TestRunner_RunTransform_ProjectionRuntime(t *testing.T) {
 		)
 
 		err := runProjectionError(t, runner, "run-projection-order-incomparable-values", pipeline)
-		require.ErrorContains(t, err, "apply transform ORDER BY/LIMIT")
-		require.ErrorContains(t, err, "ordered WHERE comparison is unsupported")
+		require.ErrorContains(t, err, `input "input": contract "contract" field "id" expects integer`)
 	})
 	t.Run("ExecutesCSVIndexAccessProjection", func(t *testing.T) {
 		t.Parallel()
@@ -1715,7 +1714,7 @@ func TestRunner_RunTransform_AggregateRuntime(t *testing.T) {
 		})
 
 		require.Error(t, err)
-		require.ErrorContains(t, err, "sum field \"amount\"")
+		require.ErrorContains(t, err, `input "input": contract "contract" field "amount" expects number`)
 	})
 
 	t.Run("ExecutesMaxMinAggregates", func(t *testing.T) {
@@ -1897,7 +1896,7 @@ func TestRunner_RunTransform_AggregateRuntime(t *testing.T) {
 		})
 
 		require.Error(t, err)
-		require.ErrorContains(t, err, "max field \"amount\"")
+		require.ErrorContains(t, err, `input "input": contract "contract" field "amount" expects number`)
 	})
 
 	t.Run("ExecutesAvgAggregate", func(t *testing.T) {
@@ -2053,7 +2052,7 @@ func TestRunner_RunTransform_AggregateRuntime(t *testing.T) {
 		})
 
 		require.Error(t, err)
-		require.ErrorContains(t, err, "avg field \"amount\"")
+		require.ErrorContains(t, err, `input "input": contract "contract" field "amount" expects number`)
 	})
 }
 

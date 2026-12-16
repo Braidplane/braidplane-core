@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -33,6 +34,7 @@ const (
 	ContractValidationRuleMinLength                               // min_length
 	ContractValidationRuleMaxLength                               // max_length
 	ContractValidationRuleUnique                                  // unique
+	ContractValidationRuleType                                    // type
 )
 
 var uuidPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
@@ -42,8 +44,16 @@ var uuidPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]
 type ContractFieldValidationError struct {
 	ContractName   string
 	FieldName      string
+	ExpectedType   model.ContractFieldType
 	Rule           ContractValidationRule
 	ViolationCount int
+}
+
+func (f *ContractFieldValidationError) Unwrap() error {
+	if f != nil && f.Rule == ContractValidationRuleType && f.ExpectedType == model.ContractFieldTypeValueDecimal {
+		return decimal.ErrConversion
+	}
+	return nil
 }
 
 func (f *ContractFieldValidationError) Error() string {
@@ -62,6 +72,9 @@ func (f ContractFieldValidationError) Summary() string {
 	count := f.ViolationCount
 	if count <= 0 {
 		count = 1
+	}
+	if f.Rule == ContractValidationRuleType {
+		return fmt.Sprintf("contract %q field %q expects %s (type validation failed)", contractName, f.FieldName, f.ExpectedType)
 	}
 	if f.Rule == ContractValidationRuleUnknown {
 		return fmt.Sprintf(
@@ -136,15 +149,27 @@ func ValidateContractFieldValues(
 	contract *Contract,
 	rows []map[string]any,
 ) *ContractFieldValidationError {
+	return validateFields(contract, rows, resolveRuntimeValidationFieldValues)
+}
+
+// ValidateContractFieldPaths resolves nested paths even when a literal column
+// with the same spelling is present in transform rows or JSON.
+func ValidateContractFieldPaths(contract *Contract, rows []map[string]any) *ContractFieldValidationError {
+	return validateFields(contract, rows, ResolveFieldPathValues)
+}
+
+type fieldResolver func(map[string]any, string) ([]any, bool, bool, error)
+
+func validateFields(contract *Contract, rows []map[string]any, resolve fieldResolver) *ContractFieldValidationError {
 	if contract == nil || len(rows) == 0 {
 		return nil
 	}
 
 	for _, field := range contract.Fields {
-		if field.Validations == nil && !field.Required && field.Nullable {
+		if field.Type == model.ContractFieldTypeUnknown && field.Validations == nil && !field.Required && field.Nullable {
 			continue
 		}
-		if failure := validateRuntimeField(contract, field, rows); failure != nil {
+		if failure := validateRuntimeField(contract, field, rows, resolve); failure != nil {
 			return failure
 		}
 	}
@@ -280,11 +305,13 @@ func coerceSerializedValidationValue(value any, fieldType model.ContractFieldTyp
 
 	switch fieldType {
 	case model.ContractFieldTypeValueInteger:
-		parsed, err := strconv.ParseInt(text, 10, 64)
-		if err != nil {
-			return value, true
+		if parsed, err := strconv.ParseInt(text, 10, 64); err == nil {
+			return parsed, true
 		}
-		return parsed, true
+		if parsed, err := strconv.ParseUint(text, 10, 64); err == nil {
+			return parsed, true
+		}
+		return value, true
 	case model.ContractFieldTypeValueDecimal:
 		parsed, err := decimal.From(value)
 		if err != nil {
@@ -317,14 +344,52 @@ func invalidValidationDeclaration(field ContractField, rule ContractValidationRu
 	)
 }
 
+func matchesRuntimeType(field ContractField, value any) bool {
+	switch field.Type {
+	case model.ContractFieldTypeUnknown:
+		return true
+	case model.ContractFieldTypeValueObject:
+		typ := reflect.TypeOf(value)
+		return typ.Kind() == reflect.Map && typ.Key().Kind() == reflect.String
+	case model.ContractFieldTypeValueArray:
+		kind := reflect.TypeOf(value).Kind()
+		return kind == reflect.Array || kind == reflect.Slice
+	case model.ContractFieldTypeValueInteger:
+		// SQL CAST AS UNSIGNED can produce the full uint64 range.
+		switch typed := value.(type) {
+		case uint, uint64:
+			return true
+		case json.Number:
+			if _, err := strconv.ParseUint(typed.String(), 10, 64); err == nil {
+				return true
+			}
+		}
+		_, ok := integerValue(value)
+		return ok
+	case model.ContractFieldTypeValueDatetime:
+		_, ok := comparableRuntimeValue(value, field.Type)
+		return ok
+	case model.ContractFieldTypeValueDecimal:
+		_, err := DecimalFieldValue(value, field)
+		return err == nil
+	default:
+		return validationLiteralMatchesFieldType(value, field.Type)
+	}
+}
+
 func validateRuntimeField(
 	contract *Contract,
 	field ContractField,
 	rows []map[string]any,
+	resolve fieldResolver,
 ) *ContractFieldValidationError {
-	values := make([]any, 0, len(rows))
+	var values []any
+	checkRules := hasActiveValidationRule(field.Validations)
+	if checkRules {
+		values = make([]any, 0, len(rows))
+	}
 	for _, row := range rows {
-		resolved, exists, hasMissing, err := resolveRuntimeValidationFieldValues(row, field.Name)
+		resolved, exists, hasMissing, err := resolve(row, field.Name)
 		if err != nil {
 			return contractFieldValidationFailure(
 				contract,
@@ -364,13 +429,19 @@ func validateRuntimeField(
 					1,
 				)
 			}
-			values = append(values, value)
+			if !matchesRuntimeType(field, value) {
+				return contractFieldValidationFailure(contract, field, ContractValidationRuleType, 1)
+			}
+			if checkRules {
+				values = append(values, value)
+			}
 		}
 	}
-	if !hasActiveValidationRule(field.Validations) {
-		return nil
-	}
-	if len(values) == 0 {
+	return validateValueRules(contract, field, values)
+}
+
+func validateValueRules(contract *Contract, field ContractField, values []any) *ContractFieldValidationError {
+	if len(values) == 0 || !hasActiveValidationRule(field.Validations) {
 		return nil
 	}
 
@@ -408,6 +479,7 @@ func contractFieldValidationFailure(
 	return &ContractFieldValidationError{
 		ContractName:   contractName,
 		FieldName:      field.Name,
+		ExpectedType:   field.Type,
 		Rule:           rule,
 		ViolationCount: count,
 	}
@@ -418,6 +490,14 @@ func resolveRuntimeValidationFieldValues(
 	fieldName string,
 ) ([]any, bool, bool, error) {
 	if value, ok := row[fieldName]; ok {
+		// A literal connector column is valid on its own. If a nested
+		// root also exists, check the path consumed by decimal binding.
+		if root, _, nested := strings.Cut(fieldName, "."); nested || strings.HasSuffix(root, "[]") {
+			switch row[strings.TrimSuffix(root, "[]")].(type) {
+			case map[string]any, []any:
+				return ResolveFieldPathValues(row, fieldName)
+			}
+		}
 		return []any{value}, true, false, nil
 	}
 

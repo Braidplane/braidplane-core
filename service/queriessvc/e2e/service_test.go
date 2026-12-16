@@ -4387,7 +4387,7 @@ steps:
       input_contract:
         fields:
           - name: orderNumber
-            type: integer
+            type: string
             required: true
           - name: status
             type: string
@@ -4424,7 +4424,7 @@ steps:
 	require.True(t, ok)
 	require.Equal(t, model.TransformOutputKindJSON, transformOutput.OutputKind)
 	require.Equal(t, 1, transformOutput.RowCount)
-	require.NotEmpty(t, transformOutput.Document)
+	require.JSONEq(t, `[{"ordernumber":"ORD-2026-002","status":"pending"}]`, string(transformOutput.Document))
 }
 
 func ptrString(v string) *string {
@@ -5939,7 +5939,7 @@ steps:
       input_contract:
         fields:
           - name: csv_row
-            type: array
+            type: string
             required: true
       output_kind: csv
 `, pipelineSlug, dsSlug, querySlug)

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
 	"github.com/Braidplane/braidplane-core/pkg/model"
 	"github.com/Braidplane/braidplane-core/pkg/pipeline/payload"
@@ -347,7 +348,7 @@ func TestValidateContractFieldValues_NumberValidationRejectsUncoercedDecimalStri
 	})
 
 	require.NotNil(t, failure)
-	require.Equal(t, payload.ContractValidationRuleMin, failure.Rule)
+	require.Equal(t, payload.ContractValidationRuleType, failure.Rule)
 }
 
 func TestCoerceContractFieldValidationRows_NumberValidationCoercesSerializedDecimalStrings(t *testing.T) {
@@ -453,4 +454,10 @@ func TestNumberValidationRejectsLossyIntegerConversion(t *testing.T) {
 	require.ErrorContains(t, payload.ValidateContractFieldDeclarations(contract), "lossless integer conversion")
 	contract.Fields[0].Validations = &payload.ContractFieldValidations{Max: int64(0)}
 	require.NotNil(t, payload.ValidateContractFieldValues(contract, []map[string]any{{"id": int64(-9007199254740993)}}))
+}
+
+func TestTypeDiagnosticIsNotAnAuthoredValidation(t *testing.T) {
+	var rules payload.ContractFieldValidations
+	require.Error(t, yaml.Unmarshal([]byte("type: integer"), &rules))
+	require.Error(t, json.Unmarshal([]byte(`{"type":"integer"}`), &rules))
 }
