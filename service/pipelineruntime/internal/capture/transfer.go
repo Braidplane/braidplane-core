@@ -27,13 +27,21 @@ type transferHeader struct {
 	Previous, End uint64
 }
 
-func rowDigest(rows result.SQLResult) ([32]byte, error) {
-	if rows.RowCount != len(rows.Rows) || rows.RowCount > 10000 || rows.LastInsertID != nil || rows.File != nil || rows.Reference != nil {
+// Apply the same SQL projection limits on both sides of the handoff.
+// The private checkpoint has a separate budget.
+func (p Assignment) rowDigest(rows result.SQLResult) ([32]byte, error) {
+	if rows.RowCount != len(rows.Rows) || rows.LastInsertID != nil || rows.File != nil || rows.Reference != nil {
 		return [32]byte{}, errCapture
 	}
+	if rows.RowCount > 10_000 || p.Limits.MaxResultRows > 0 && rows.RowCount > p.Limits.MaxResultRows {
+		return [32]byte{}, xerror.ExecutionRowLimitExceeded()
+	}
 	data, err := json.Marshal(rows)
-	if err != nil || len(data) > 8<<20 {
+	if err != nil {
 		return [32]byte{}, errCapture
+	}
+	if len(data) > 8<<20 || p.Limits.MaxResponseBytes > 0 && int64(len(data)) > p.Limits.MaxResponseBytes {
+		return [32]byte{}, xerror.ExecutionResponseSizeExceeded()
 	}
 	return sha256.Sum256(data), nil
 }
@@ -50,7 +58,7 @@ func (d Delivery) Seal(ctx context.Context, p Assignment, rows result.SQLResult)
 	if err := providercall.Check(ctx); err != nil {
 		return nil, err
 	}
-	digest, err := rowDigest(rows)
+	digest, err := p.rowDigest(rows)
 	if err != nil {
 		return nil, err
 	}
@@ -115,8 +123,11 @@ func (s *Store) Accept(ctx context.Context, p Assignment, expected [16]byte, row
 	if initial != (h.Previous == 0) || !initial && (expected != h.Key.Generation || rows.RowCount == 0) || !fitsCheckpoint(h.Key, h.Previous, batch) {
 		return nil, errCapture
 	}
-	digest, err := rowDigest(rows)
-	if err != nil || h.Rows != digest {
+	digest, err := p.rowDigest(rows)
+	if err != nil {
+		return nil, err
+	}
+	if h.Rows != digest {
 		return nil, errCapture
 	}
 	key, err := postgres.InTx(ctx, s.txm, func(ctx context.Context, db postgres.DBTX) (postgrescapture.ClaimKey, error) {
