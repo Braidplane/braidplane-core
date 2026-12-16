@@ -150,3 +150,39 @@ func boundRun(t *testing.T, pool *pgxpool.Pool, owner postgrescapture.Owner) pos
 	require.NoError(t, pool.QueryRow(t.Context(), "SELECT slug FROM organizations WHERE id=$1", owner.OrganizationID).Scan(&bound.Org))
 	return bound
 }
+
+func TestReadRejectsReplacedClaim(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires disposable PostgreSQL")
+	}
+	pool := e2edb.OpenIsolatedPostgresPool(t, "capture claim replacement")
+	store, owner, generation, _ := seedReader(t, pool, postgres.NewTransactionManager(pool))
+	run := boundRun(t, pool, owner)
+	ctx := providercall.WithCheck(t.Context(), func(context.Context) error { return nil })
+	var replacement postgrescapture.ClaimKey
+	rows, pending, err := store.Read(ctx, owner, generation, run, func(ctx context.Context, progress func(context.Context) (uint64, error)) (result.SQLResult, capture.Batch, error) {
+		end, err := progress(ctx)
+		require.NoError(t, err)
+		require.Equal(t, uint64(10), end)
+		// The session has disconnected. Recovery fenced this worker while
+		// its result was still in transit.
+		prior, err := store.InspectRecovery(ctx, owner, generation)
+		require.NoError(t, err)
+		replacement, err = store.Recover(ctx, owner, prior)
+		require.NoError(t, err)
+		return result.SQLResult{Rows: []map[string]any{{"id": 1}}, RowCount: 1}, capture.Batch{End: 20, Data: []byte("late")}, nil
+	})
+	require.ErrorIs(t, err, postgrescapture.ErrOwnership)
+	require.Zero(t, rows)
+	require.Nil(t, pending)
+	// Neither the old worker's cleanup nor another read may take over.
+	_, _, err = store.Read(ctx, owner, generation, run, func(context.Context, func(context.Context) (uint64, error)) (result.SQLResult, capture.Batch, error) {
+		t.Fatal("busy source was contacted")
+		return result.SQLResult{}, capture.Batch{}, nil
+	})
+	require.ErrorIs(t, err, postgrescapture.ErrOwnership)
+	saved, err := store.Committed(ctx, replacement)
+	require.NoError(t, err)
+	require.Equal(t, uint64(10), saved.End)
+	require.NoError(t, postgrescapture.Release(ctx, pool, owner.OrganizationID, generation, replacement.Token))
+}

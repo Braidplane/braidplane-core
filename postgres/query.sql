@@ -17292,7 +17292,7 @@ SELECT EXISTS (
 
 -- name: VerifyPostgresCaptureScope :one
 -- Check the logical source against the enrolled binding before dispatch.
--- The reader claim and terminal transaction still fence later changes.
+-- Require an idle owner before claiming, then the exact reader token.
 SELECT EXISTS (
     SELECT 1
     FROM postgres_capture_owners o
@@ -17314,6 +17314,7 @@ SELECT EXISTS (
       AND o.data_source_id = sqlc.arg('data_source_id')::bigint
       AND o.data_source_ref_id = sqlc.arg('data_source_ref_id')
       AND o.generation = sqlc.arg('generation')
+      AND o.claim_token IS NOT DISTINCT FROM sqlc.narg('claim_token')::uuid
       AND o.system_id = sqlc.arg('system_id') AND o.slot_name = sqlc.arg('slot_name')
       AND o.source_digest = sqlc.arg('source_digest')
       AND o.source_step_slug = sqlc.arg('source_step_slug')
