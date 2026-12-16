@@ -1,5 +1,5 @@
 // Package pgoutput groups PostgreSQL v1 logical replication messages.
-// It does not own the replication connection, checkpoint or feedback.
+// Poll owns the replication connection. Core owns the durable checkpoint.
 package pgoutput
 
 import (

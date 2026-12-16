@@ -3,14 +3,14 @@ package postgres_test
 import (
 	"context"
 	"crypto/rand"
-	"encoding/binary"
 	"fmt"
 	"testing"
 	"time"
 
 	"github.com/Braidplane/braidplane-core/connector/sql/postgres/internal/pgoutput"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgproto3"
 	"github.com/stretchr/testify/require"
 )
 
@@ -141,11 +141,18 @@ func TestPGOutputHandoff(t *testing.T) {
 		waitForSlot(t, ctx, writer, "SELECT NOT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid=$1)", owner.PgConn().PID())
 	}()
 
-	read := func(saved uint64, count int, feedback bool) pgoutput.Commit {
-		c := connect(ctx, streamConfig)
-		defer func() { require.NoError(t, c.Close(ctx)) }()
+	poll := pgoutput.Poll{Enrolled: enrolled, Relation: relation, Rows: 4, Bytes: 260}
+	unexpected := func(context.Context, pgoutput.SlotState) (uint64, error) {
+		t.Fatal("unexpected checkpoint access")
+		return 0, nil
+	}
+	denied := connect(ctx, streamConfig)
+	_, err = poll.Read(ctx, denied, unexpected)
+	require.Error(t, err)
+	require.True(t, denied.IsClosed())
+
+	read := func(saved uint64, budget int, denyFeedback bool) []pgoutput.Commit {
 		waitForSlot(t, ctx, writer, inactive, slot)
-		require.NoError(t, pgoutput.LockReader(ctx, c, slot))
 		guard := connect(ctx, readerConfig)
 		defer func() { require.NoError(t, guard.Close(ctx)) }()
 		tx, err := guard.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
@@ -154,68 +161,43 @@ func TestPGOutputHandoff(t *testing.T) {
 		current, err := pgoutput.InspectRelation(ctx, tx, "handoff_feed", "handoff", "items")
 		require.NoError(t, err)
 		require.NoError(t, current.Check(relation))
-		require.NoError(t, pgoutput.CheckCaptureAccess(ctx, c, "handoff", "items"))
-		state, err := pgoutput.InspectSlot(ctx, c, slot)
-		require.NoError(t, err)
-		identity, err := current.Identity(state.Primary)
-		require.NoError(t, err)
-		require.Equal(t, enrolled, identity)
-		require.NoError(t, state.Resume(baseline.Primary, saved))
-		require.Equal(t, start, state.Confirmed)
-		pc := c.PgConn()
-		f := pc.Frontend()
-		f.SendQuery(&pgproto3.Query{String: fmt.Sprintf("START_REPLICATION SLOT %s LOGICAL %X/%X (proto_version '1', publication_names 'handoff_feed')", slot, saved>>32, saved&0xffffffff)})
-		require.NoError(t, f.Flush())
-		// The two commits fit in 260 wire bytes. Their five decoded row
-		// images need 262 bytes. Read ahead and reconnect at the first end.
-		window := pgoutput.Window{After: saved, Through: state.Flushed, Rows: 4, Bytes: 260, Relation: relation.Message}
-		if feedback {
-			window.Bytes = 8 << 20
-		}
-		commitsRead := 0
-		batch, err := window.ReadStream(ctx, current, func(ctx context.Context) ([]byte, error) {
-			for {
-				m, err := pc.ReceiveMessage(ctx)
-				if err != nil {
-					return nil, err
-				}
-				switch msg := m.(type) {
-				case *pgproto3.CopyBothResponse:
-					checkContender()
-					if feedback {
-						status := make([]byte, 34)
-						status[0] = 'r'
-						for _, off := range []int{1, 9, 17} {
-							binary.BigEndian.PutUint64(status[off:], saved)
-						}
-						// PostgreSQL counts microseconds since 2000-01-01 UTC.
-						micros := time.Now().UnixMicro() - 946684800000000
-						_, err := binary.Encode(status[25:33], binary.BigEndian, micros)
-						require.NoError(t, err)
-						f.Send(&pgproto3.CopyData{Data: status})
-						require.NoError(t, f.Flush())
-					}
-				case *pgproto3.CopyData:
-					if len(msg.Data) > 25 && msg.Data[0] == 'w' && msg.Data[25] == 'C' {
-						commitsRead++
-					}
-					return msg.Data, nil
+		c := connect(ctx, streamConfig)
+		defer func() { _ = c.Close(ctx) }()
+		checked := false
+		authorized := providercall.WithCheck(ctx, func(ctx context.Context) error {
+			var active bool
+			require.NoError(t, writer.QueryRow(ctx, "SELECT active FROM pg_replication_slots WHERE slot_name=$1", slot).Scan(&active))
+			if active {
+				checked = true
+				checkContender()
+				if denyFeedback {
+					return context.Canceled
 				}
 			}
+			return nil
 		})
+		poll := pgoutput.Poll{Enrolled: enrolled, Relation: current, Rows: 4, Bytes: budget}
+		batch, err := poll.Read(authorized, c, func(ctx context.Context, state pgoutput.SlotState) (uint64, error) {
+			require.NoError(t, state.Resume(baseline.Primary, saved))
+			require.Equal(t, start, state.Confirmed)
+			return saved, nil
+		})
+		require.True(t, c.IsClosed())
+		require.True(t, checked)
+		if denyFeedback {
+			require.ErrorIs(t, err, context.Canceled)
+			require.Empty(t, batch)
+			return nil
+		}
 		require.NoError(t, err)
-		if !feedback {
-			require.Equal(t, 2, commitsRead)
-		}
 		require.Len(t, batch, 1)
-		require.Len(t, batch[0].Changes, count)
-		if feedback {
-			waitForSlot(t, ctx, writer, "SELECT confirmed_flush_lsn = $2::pg_lsn FROM pg_replication_slots WHERE slot_name=$1", slot, fmt.Sprintf("%X/%X", saved>>32, saved&0xffffffff))
-		}
-		return batch[0]
+		return batch
 	}
-	original := read(start, 3, false)
-	require.Equal(t, original, read(start, 3, false))
+	// The two commits fit in 260 wire bytes. Their five decoded row
+	// images need 262 bytes. Read ahead and reconnect at the first end.
+	original := read(start, 260, false)[0]
+	require.Len(t, original.Changes, 3)
+	require.Equal(t, original, read(start, 260, false)[0])
 	insert, update, deleted := original.Changes[0], original.Changes[1], original.Changes[2]
 	require.Nil(t, insert.Before)
 	require.Equal(t, "1101", *insert.After[0])
@@ -227,9 +209,25 @@ func TestPGOutputHandoff(t *testing.T) {
 	require.Nil(t, deleted.After)
 	// Leave unrelated WAL after the last commit and room in both budgets.
 	exec("SELECT pg_logical_emit_message(false, 'probe', 'synthetic', true)")
-	later := read(original.End, 1, true)
+	// Revoke authority after START_REPLICATION. The next read must
+	// still see the initial confirmed position.
+	read(original.End, 8<<20, true)
+	later := read(original.End, 8<<20, false)[0]
+	require.Len(t, later.Changes, 1)
+	waitForSlot(t, ctx, writer, "SELECT confirmed_flush_lsn = $2::pg_lsn FROM pg_replication_slots WHERE slot_name=$1", slot, fmt.Sprintf("%X/%X", original.End>>32, original.End&0xffffffff))
 	require.Equal(t, "1102", *later.Changes[0].After[0])
 	require.Greater(t, later.End, original.End)
+
+	// The catalog connection saw a complete publication. Check it again
+	// on the replication connection before touching the Core claim.
+	waitForSlot(t, ctx, writer, inactive, slot)
+	exec("ALTER PUBLICATION handoff_feed SET (publish='insert, update, truncate')")
+	changed := connect(ctx, streamConfig)
+	_, err = poll.Read(providercall.WithCheck(ctx, func(context.Context) error { return nil }), changed, unexpected)
+	var invalid *xerror.Error
+	require.ErrorAs(t, err, &invalid)
+	require.Equal(t, "PGOUTPUT_PUBLICATION", invalid.Code())
+	require.True(t, changed.IsClosed())
 }
 
 // Keep polling synchronous so cleanup never races a query on the same connection.
