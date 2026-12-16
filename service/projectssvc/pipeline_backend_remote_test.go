@@ -110,18 +110,6 @@ func TestOpenProjectBackendRepoUsesIsolatedSnapshotExecutor(t *testing.T) {
 	require.Equal(t, "name: sync", string(data))
 }
 
-func TestGitExecutionConfigForRepositoryPreservesConnectionPolicy(t *testing.T) {
-	t.Parallel()
-
-	got, err := gitExecutionConfigForRepository(
-		[]byte(`{"repo_url":"https://github.com/acme/auth-source.git","allow_private_hosts":false}`),
-		"https://github.com/acme/new-pipelines.git",
-	)
-
-	require.NoError(t, err)
-	require.JSONEq(t, `{"repo_url":"https://github.com/acme/new-pipelines.git","allow_private_hosts":false}`, string(got))
-}
-
 func TestRemotePipelineBackendRepositorySelection(t *testing.T) {
 	for _, createdURL := range []string{"", "https://github.com/acme/new-pipelines.git"} {
 		t.Run(createdURL, func(t *testing.T) {
@@ -528,4 +516,20 @@ func (tx *backendAttachmentTransaction) RunInTx(ctx context.Context, run func(co
 		return err
 	}
 	return tx.commitErr
+}
+
+func TestProjectBackendRequiresActiveSelectedRepository(t *testing.T) {
+	for _, active := range []bool{false, true} {
+		ds := &datasourcessvc.DataSource{Type: model.DataSourceTypeGithub, IsActive: active, Config: []byte(`{"repo_url":"https://github.com/acme/legacy.git"}`)}
+		if !active {
+			ds.Config = []byte(`{"repository":{"id":"42","web_url":"https://github.com/acme/pipelines"}}`)
+		}
+		svc := &service{dataSourcesService: &fakes.DataSourceService{
+			FindBySlugFn: func(context.Context, slug.Slug, slug.Slug) (*datasourcessvc.DataSource, error) {
+				return ds, nil
+			},
+		}}
+		_, err := svc.resolvePipelineBackend(t.Context(), "acme", "pipelines", "main", "pipelines")
+		require.ErrorIs(t, err, ErrPipelineBackendDataSourceUnavailable)
+	}
 }

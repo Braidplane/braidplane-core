@@ -3,14 +3,13 @@ package projectssvc
 import (
 	"context"
 	"encoding/hex"
-	"encoding/json"
 	"io/fs"
 	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
 
-	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
+	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/queue"
@@ -140,11 +139,11 @@ func projectGitCleanupRepository(configJSON []byte, binding model.GitProviderBin
 		}
 		configJSON = raw
 	}
-	var config gitconnector.Config
-	if err := json.Unmarshal(configJSON, &config); err != nil {
+	remote, err := connector.GitExecutionRemote(configJSON)
+	if err != nil {
 		return "", err
 	}
-	return repostore.NormalizeRemoteURL(config.RepoURL), nil
+	return repostore.NormalizeRemoteURL(remote), nil
 }
 
 func ownedProjectGitCleanupFiles(rows []dbgen.ListOwnedProjectGitCleanupFilesRow, dir, branch string) ([]model.ProjectGitCleanupFile, error) {

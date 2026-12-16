@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -108,7 +109,7 @@ func ExecuteGitSourceSnapshot(ctx context.Context, request RemoteSourceRequest) 
 	repository := repostore.NormalizeRemoteURL(auth.RepoURL)
 	check := remote.CheckRemote
 	if delegated {
-		if !matchesDelegatedSnapshotRepository(auth.RepoURL, request.Delegated.Repository, request.Auth.GitLabFileRead != nil) {
+		if !connector.MatchesSnapshotRepository(auth.RepoURL, request.Delegated.Repository, request.Auth.GitLabFileRead != nil) {
 			return nil, authorization.ErrQueuedAuthorityLost
 		}
 		repository = request.Delegated.Repository
@@ -174,12 +175,4 @@ func ExecuteGitSourceSnapshot(ctx context.Context, request RemoteSourceRequest) 
 		Files: files, SourceRepo: &repository, SourceRef: sourceRef,
 		LastAppliedCommit: metadata.LastCommit,
 	}, nil
-}
-
-func matchesDelegatedSnapshotRepository(cloneURL, expectedRepository string, managedGitLab bool) bool {
-	if repostore.NormalizeRemoteURL(cloneURL) == expectedRepository {
-		return true
-	}
-	// Managed GitLab's verified clone URL appends .git to the saved web URL.
-	return managedGitLab && repostore.NormalizeRemoteURL(strings.TrimSuffix(cloneURL, ".git")) == expectedRepository
 }
