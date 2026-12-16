@@ -105,23 +105,31 @@ in a different folder and keep the previous one for rollback. Disconnect
 the old OAuth grant if you change servers. Remove only this plugin and its
 dedicated catalog with the commands for your client.
 
-For Codex CLI, run these commands.
+For **Codex CLI**, remove the old plugin and catalog from your profile.
 
 ```sh
 codex plugin remove braidplane@bp-local
 codex plugin marketplace remove bp-local
 ```
 
-For Claude Code, run these commands in the original test project.
+Repeat the [Codex install](#codex-cli) from the repository root with the
+new build path.
+
+For **Claude Code**, stay in the original test project. Set `market` to the
+absolute path of the new build's `claude` folder. Check the path before
+removing the old plugin. Skip the initial `mktemp` step.
 
 ```sh
+market="/path/to/new-build/claude"
 claude plugin uninstall --scope local braidplane@bp-local
 claude plugin marketplace remove --scope local bp-local
+claude plugin marketplace add --scope local "$market"
+claude plugin install --scope local braidplane@bp-local
 ```
 
-Repeat installation from the repository root with the new path. Verify
-the version, host and skills again. Both clients passed this procedure
-from 0.1.1 to 0.1.2. An in-place upgrade remains untested.
+For either client, sign in again if needed. Verify the version, host and
+skills. Both clients passed the package replacement from 0.1.1 to 0.1.2.
+An in-place upgrade remains untested.
 
 ## Local HTTPS
 
