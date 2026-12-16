@@ -36,8 +36,28 @@ func (c *Connector) executeRecordUpdate(ctx context.Context, statement json.RawM
 	return out
 }
 
+const unconfirmedUpdateDetail = "The destination record update could not be confirmed."
+
+// RecordUpdateConfirmed interprets the normalized result of executeRecordUpdate.
+// Only a readback mismatch can return false without an error.
+func RecordUpdateConfirmed(output *result.ExecutionResult, reconcile bool) (bool, error) {
+	if output == nil || output.Error() != nil {
+		return false, xerror.HTTPAcknowledgementUncertain().WithPublicDetail(unconfirmedUpdateDetail)
+	}
+	response, ok := output.HTTP()
+	if ok && response != nil {
+		if response.StatusCode == http.StatusOK {
+			return true, nil
+		}
+		if reconcile && response.StatusCode == http.StatusConflict {
+			return false, nil
+		}
+	}
+	return false, xerror.HTTPAcknowledgementUncertain().Detail("unexpected HTTP record update response")
+}
+
 func uncertainRecordUpdate(cause error) *result.ExecutionResult {
-	return result.NewHTTPResult(nil, 0, xerror.HTTPAcknowledgementUncertain().With(cause).WithPublicDetail("The destination record update could not be confirmed."))
+	return result.NewHTTPResult(nil, 0, xerror.HTTPAcknowledgementUncertain().With(cause).WithPublicDetail(unconfirmedUpdateDetail))
 }
 
 func (c *Connector) recordUpdateRequest(ctx context.Context, statement json.RawMessage, update *sinkbinding.HTTPRecordUpdate, limits types.ExecutionLimits) *result.ExecutionResult {

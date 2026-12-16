@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Braidplane/braidplane-core/connector/types"
+	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -139,5 +140,24 @@ func TestRecordWriteWithoutContentReadsBackOnce(t *testing.T) {
 			}
 			require.EqualValues(t, 2, calls.Load())
 		})
+	}
+}
+
+func TestRecordUpdateConfirmed(t *testing.T) {
+	reply := func(status int) *result.ExecutionResult {
+		return result.NewHTTPResult(&result.HTTPResult{StatusCode: status}, 0, nil)
+	}
+	confirmed, err := RecordUpdateConfirmed(reply(http.StatusOK), false)
+	require.NoError(t, err)
+	require.True(t, confirmed)
+
+	confirmed, err = RecordUpdateConfirmed(reply(http.StatusConflict), true)
+	require.NoError(t, err)
+	require.False(t, confirmed)
+
+	for _, out := range []*result.ExecutionResult{nil, uncertainRecordUpdate(nil), reply(http.StatusConflict), reply(http.StatusNoContent)} {
+		confirmed, err = RecordUpdateConfirmed(out, false)
+		require.ErrorIs(t, err, xerror.HTTPAcknowledgementUncertain())
+		require.False(t, confirmed)
 	}
 }

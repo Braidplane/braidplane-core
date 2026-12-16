@@ -3,11 +3,11 @@ package pipelineruntime
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	httpconnector "github.com/Braidplane/braidplane-core/connector/http"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
@@ -133,16 +133,7 @@ func (s *sinkRuntime) dispatchRecordUpdate(ctx context.Context, input *SinkRunti
 		if ctx.Err() != nil {
 			return false, xerror.Unexpected().With(ctx.Err())
 		}
-		return false, xerror.HTTPAcknowledgementUncertain().WithPublicDetail("The destination record update could not be confirmed.")
+		output = nil
 	}
-	response, ok := output.HTTP()
-	if ok && response != nil {
-		if response.StatusCode == http.StatusOK {
-			return true, nil
-		}
-		if reconcile && response.StatusCode == http.StatusConflict {
-			return false, nil
-		}
-	}
-	return false, xerror.HTTPAcknowledgementUncertain().Detail("unexpected HTTP record update response")
+	return httpconnector.RecordUpdateConfirmed(output, reconcile)
 }
