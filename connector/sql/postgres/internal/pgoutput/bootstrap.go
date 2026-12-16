@@ -42,12 +42,7 @@ func (s Setup) Create(ctx context.Context, exporter, reader *pgx.Conn, approve f
 	}
 	var primary Primary
 	for _, conn := range []*pgx.Conn{exporter, reader} {
-		if conn == nil || conn.IsClosed() || conn.PgConn().TxStatus() != 'I' {
-			return Baseline{}, errSnapshot
-		}
-		cfg := conn.Config()
-		if cfg.RuntimeParams["replication"] != "database" || cfg.User != exporter.Config().User ||
-			cfg.MaxProtocolMessageBodyLen <= 0 || cfg.MaxProtocolMessageBodyLen > snapshotLimit {
+		if !setupSession(conn) || conn.Config().User != exporter.Config().User {
 			return Baseline{}, errSnapshot
 		}
 		if err := providercall.CheckDispatch(ctx); err != nil {
@@ -67,23 +62,9 @@ func (s Setup) Create(ctx context.Context, exporter, reader *pgx.Conn, approve f
 		}
 		primary = observed
 	}
-	if err := providercall.CheckDispatch(ctx); err != nil {
-		return Baseline{}, err
-	}
-	tx, err := exporter.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
-	if err != nil {
-		return Baseline{}, errSnapshot.With(err)
-	}
-	if err := providercall.CheckDispatch(ctx); err != nil {
-		return Baseline{}, err
-	}
-	relation, err := InspectRelation(ctx, tx, s.Publication, s.Schema, s.Table)
-	closeErr := tx.Rollback(ctx)
+	relation, err := s.relation(ctx, exporter)
 	if err != nil {
 		return Baseline{}, err
-	}
-	if closeErr != nil {
-		return Baseline{}, errSnapshot.With(closeErr)
 	}
 	source, err := relation.Identity(primary)
 	if err != nil {
@@ -119,7 +100,7 @@ func (s Setup) Create(ctx context.Context, exporter, reader *pgx.Conn, approve f
 	if err := providercall.CheckDispatch(ctx); err != nil {
 		return Baseline{}, err
 	}
-	tx, err = reader.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	tx, err := reader.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return Baseline{}, errSnapshot.With(err)
 	}
@@ -202,4 +183,68 @@ func (s Setup) primary(ctx context.Context, c *pgx.Conn) (Primary, error) {
 		return Primary{}, errSnapshot.With(err)
 	}
 	return p, nil
+}
+
+func setupSession(conn *pgx.Conn) bool {
+	if conn == nil || conn.IsClosed() || conn.PgConn().TxStatus() != 'I' {
+		return false
+	}
+	cfg := conn.Config()
+	return cfg.RuntimeParams["replication"] == "database" && cfg.MaxProtocolMessageBodyLen > 0 && cfg.MaxProtocolMessageBodyLen <= snapshotLimit
+}
+
+func (s Setup) relation(ctx context.Context, conn *pgx.Conn) (Relation, error) {
+	if err := providercall.CheckDispatch(ctx); err != nil {
+		return Relation{}, err
+	}
+	tx, err := conn.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return Relation{}, errSnapshot.With(err)
+	}
+	if err := providercall.CheckDispatch(ctx); err != nil {
+		_ = tx.Rollback(ctx)
+		return Relation{}, err
+	}
+	relation, err := InspectRelation(ctx, tx, s.Publication, s.Schema, s.Table)
+	closeErr := tx.Rollback(ctx)
+	if err != nil {
+		return Relation{}, err
+	}
+	if closeErr != nil {
+		return Relation{}, errSnapshot.With(closeErr)
+	}
+	return relation, nil
+}
+
+// Preview checks a proposed source without reserving the name or creating a
+// slot. Create must inspect the source again under the reader lock.
+func (s Setup) Preview(ctx context.Context, conn *pgx.Conn) (SourceIdentity, error) {
+	if !setupSession(conn) || !slotName.MatchString(s.Slot) || !publicationName.MatchString(s.Publication) || !providercall.HasCheck(ctx) {
+		return SourceIdentity{}, errSnapshot
+	}
+	primary, err := s.primary(ctx, conn)
+	if err != nil {
+		return SourceIdentity{}, err
+	}
+	if err := providercall.CheckDispatch(ctx); err != nil {
+		return SourceIdentity{}, err
+	}
+	var exists bool
+	if err := conn.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_replication_slots WHERE slot_name=$1)`, pgx.QueryExecModeSimpleProtocol, s.Slot).Scan(&exists); err != nil {
+		return SourceIdentity{}, errSnapshot.With(err)
+	}
+	if exists {
+		return SourceIdentity{}, errSnapshot
+	}
+	relation, err := s.relation(ctx, conn)
+	if err != nil {
+		return SourceIdentity{}, err
+	}
+	if err := providercall.Check(ctx); err != nil {
+		return SourceIdentity{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return SourceIdentity{}, err
+	}
+	return relation.Identity(primary)
 }

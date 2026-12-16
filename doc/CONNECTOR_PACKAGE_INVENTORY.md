@@ -32,7 +32,9 @@ returned error and `ExecutionResult.Error()` according to the existing contract.
 
 The private [PostgreSQL change reader](../connector/postgres_capture.go)
 uses the connector factory to resolve credentials for each call. It opens
-dedicated sessions outside the SQL pool. A private endpoint grant for SQL
+dedicated sessions outside the SQL pool. The setup preview checks the
+table, publication and proposed slot name without creating a slot or
+copying rows. Setup checks the source again. A private endpoint grant for SQL
 does not authorize replication. Pipeline authors cannot select this reader.
 
 HubSpot's [inline company search](../docs-public/connectors/hubspot.md#read-company-changes)

@@ -130,6 +130,38 @@ type CaptureSetup struct {
 	Schema, Table, Publication, Slot string
 }
 
+func (setup CaptureSetup) request() pgoutput.Setup {
+	return pgoutput.Setup{Slot: setup.Slot, Publication: setup.Publication, Schema: setup.Schema, Table: setup.Table}
+}
+
+func (setup CaptureSetup) source(id pgoutput.SourceIdentity) CaptureSource {
+	return CaptureSource{Slot: id.Slot, SystemID: id.SystemID, Digest: id.Digest, Schema: setup.Schema, Table: setup.Table, Publication: setup.Publication}
+}
+
+// PreviewCapture resolves the identity an operator can approve for setup.
+// The caller must already have permission to inspect this database.
+func PreviewCapture(ctx context.Context, c Config, setup CaptureSetup, limits types.ExecutionLimits) (CaptureSource, error) {
+	if !providercall.HasCheck(ctx) || setup.Slot == "" || setup.Publication == "" || setup.Schema == "" || setup.Table == "" {
+		return CaptureSource{}, errCaptureSource
+	}
+	ctx, cancel := captureContext(ctx, c, limits)
+	defer cancel()
+	cfg, err := captureConfig(ctx, c)
+	if err != nil {
+		return CaptureSource{}, err
+	}
+	conn, err := openCapture(ctx, cfg)
+	if err != nil {
+		return CaptureSource{}, err
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	id, err := setup.request().Preview(ctx, conn)
+	if err != nil {
+		return CaptureSource{}, err
+	}
+	return setup.source(id), nil
+}
+
 // StartCapture is for explicit setup only. The caller must validate the
 // observed source and reserve its ownership in reserve before slot creation.
 // If setup fails after reservation, release the claim and inspect the slot.
@@ -154,9 +186,9 @@ func StartCapture(ctx context.Context, c Config, setup CaptureSetup, limits type
 		return CaptureResult{}, err
 	}
 	// Create owns both connections on every return path.
-	request := pgoutput.Setup{Slot: setup.Slot, Publication: setup.Publication, Schema: setup.Schema, Table: setup.Table}
+	request := setup.request()
 	initial, err := request.Create(ctx, exporter, reader, func(ctx context.Context, id pgoutput.SourceIdentity) error {
-		return reserve(ctx, CaptureSource{Slot: id.Slot, SystemID: id.SystemID, Digest: id.Digest, Schema: setup.Schema, Table: setup.Table, Publication: setup.Publication})
+		return reserve(ctx, setup.source(id))
 	})
 	if err != nil {
 		return CaptureResult{}, err

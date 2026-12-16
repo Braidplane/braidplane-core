@@ -58,6 +58,21 @@ func (c tracingConnector) capturePostgres(ctx context.Context, call captureCall)
 	}, nil)
 }
 
+// PreviewPostgresCapture inspects one proposed source without copying rows
+// or creating a persistent slot.
+func (m *Manager) PreviewPostgresCapture(ctx context.Context, id RuntimeIdentity, config, credentials []byte, setup postgres.CaptureSetup, limits types.ExecutionLimits) (postgres.CaptureSource, error) {
+	var source postgres.CaptureSource
+	_, err := m.postgresCapture(ctx, id, config, credentials, func(ctx context.Context, cfg postgres.Config) (postgres.CaptureResult, error) {
+		observed, err := postgres.PreviewCapture(ctx, cfg, setup, limits)
+		source = observed
+		return postgres.CaptureResult{}, err
+	})
+	if err != nil {
+		return postgres.CaptureSource{}, err
+	}
+	return source, nil
+}
+
 // StartPostgresCapture requires explicit setup. The owner reservation must
 // succeed before the adapter creates the slot.
 func (m *Manager) StartPostgresCapture(ctx context.Context, id RuntimeIdentity, config, credentials []byte, setup postgres.CaptureSetup, limits types.ExecutionLimits, reserve func(context.Context, postgres.CaptureSource) error) (postgres.CaptureResult, error) {
