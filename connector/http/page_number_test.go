@@ -19,13 +19,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const pageNumberOperation = `{"method":"GET","path":"/items","query_params":{"page":99,"pageSize":99},"pagination":{"page_param":"page","page_size_param":"pageSize","page_size":1,"records_path":"data.items","total_pages_path":"paging.totalPages","page_number_path":"paging.page","max_pages":3,"timeout_seconds":2}}`
+const pageNumberOperation = `{"method":"GET","path":"/items","query_params":{"page":99,"pageSize":99,"account":9007199254740993},"pagination":{"page_param":"page","page_size_param":"pageSize","page_size":1,"records_path":"data.items","total_pages_path":"paging.totalPages","page_number_path":"paging.page","max_pages":3,"timeout_seconds":2}}`
 
 func TestPageNumberPaginationDrainsWithRetry(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "synthetic-key", r.Header.Get("X-Api-Key"))
 		assert.Equal(t, "1", r.URL.Query().Get("pageSize"))
+		assert.Equal(t, "9007199254740993", r.URL.Query().Get("account"))
 		if requests.Add(1) == 2 {
 			w.WriteHeader(http.StatusTooManyRequests)
 			return

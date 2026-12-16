@@ -282,7 +282,7 @@ func (c *Connector) Execute(
 	_ = json.Unmarshal(queryData, &raw)
 	if pagination, present := raw["pagination"]; present {
 		var definition httpQueryData
-		if err := json.Unmarshal(queryData, &definition); err != nil {
+		if err := jsonvalue.Unmarshal(queryData, &definition); err != nil {
 			return result.NewHTTPResult(nil, 0, invalidPagination("HTTP pagination must be a valid object").With(err)), nil
 		}
 		if definition.Pagination == nil {
@@ -333,11 +333,7 @@ func (c *Connector) executeSingle(
 
 	var qd httpQueryData
 	search := cursor != nil && cursor.bodyField != ""
-	decode := json.Unmarshal
-	if search {
-		decode = jsonvalue.Unmarshal
-	}
-	if err := decode(queryData, &qd); err != nil {
+	if err := jsonvalue.Unmarshal(queryData, &qd); err != nil {
 		durationMs := time.Since(start).Milliseconds()
 		return result.NewHTTPResult(
 			nil,
@@ -1462,6 +1458,7 @@ func encodeScalarBodyField(kind, key string, value any) (string, error) {
 	case string:
 		return typed, nil
 	case bool,
+		json.Number,
 		float32,
 		float64,
 		int,
