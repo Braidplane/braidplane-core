@@ -3,6 +3,7 @@ package queriessvc
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -19,16 +20,16 @@ func TestChangedS3InventoryRefusesReplay(t *testing.T) {
 	}
 	file := &result.FileResult{Operation: s3.VersionChanges, VersionCursor: "current"}
 	out := result.NewS3Result(file, 0, nil)
-	upper, err := observeS3Inventory(out, cp)
-	require.Nil(t, upper)
+	observation, err := incrementalObservationFromResult(out, cp, time.Time{})
+	require.Nil(t, observation)
 	require.ErrorIs(t, err, xerror.SourceQueryInvalid())
 	require.ErrorIs(t, err, ErrFileWindowChanged)
 	cp.UpperBound = json.RawMessage(`{}`)
-	_, err = observeS3Inventory(out, cp)
+	_, err = incrementalObservationFromResult(out, cp, time.Time{})
 	require.ErrorIs(t, err, xerror.SourceQueryInvalid())
 	require.NotErrorIs(t, err, ErrFileWindowChanged)
 	cp.UpperBound = nil
-	upper, err = observeS3Inventory(out, cp)
+	observation, err = incrementalObservationFromResult(out, cp, time.Time{})
 	require.NoError(t, err)
-	require.JSONEq(t, `{"cursor":"current"}`, string(upper))
+	require.JSONEq(t, `{"cursor":"current"}`, string(observation.ObservedUpperBound))
 }

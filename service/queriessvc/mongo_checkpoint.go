@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/connector/mongo"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
@@ -25,7 +26,7 @@ func bindMongoCapture(ctx context.Context, cp *pipelinerun.IncrementalCheckpoint
 
 func observeMongoCapture(out *result.ExecutionResult, cp *pipelinerun.IncrementalCheckpointInput) (json.RawMessage, error) {
 	data, ok := out.MongoDB()
-	if !ok || data == nil || data.OperationType != mongo.CollectionChangesOperation || data.ChangeCursor == "" || data.DocumentCount == nil || *data.DocumentCount != len(data.Documents) || cp.Lookup.IncrementalCursor != "resume_token" || len(cp.UpperBound) > 0 && stringCursorBound(cp.UpperBound) != data.ChangeCursor {
+	if !ok || data == nil || data.OperationType != mongo.CollectionChangesOperation || data.ChangeCursor == "" || data.DocumentCount == nil || *data.DocumentCount != len(data.Documents) || cp.Lookup.IncrementalCursor != "resume_token" || len(cp.UpperBound) > 0 && connector.StringCursorBound(cp.UpperBound) != data.ChangeCursor {
 		return nil, ErrInvalidInput.Detail("Expected a complete MongoDB change window")
 	}
 	return marshalIncrementalBound(map[string]any{"cursor": data.ChangeCursor})
