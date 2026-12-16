@@ -309,6 +309,27 @@ func TestFeedbackAfterCommit(t *testing.T) {
 			require.Equal(t, fmt.Sprintf("%X/%X", initial.End>>32, initial.End&0xffffffff), flush)
 		})
 	}
+	t.Run("replacement login with the same name", func(t *testing.T) {
+		_, err := admin.Exec(ctx, `ALTER ROLE feedback_reader RENAME TO original_reader;
+ CREATE ROLE feedback_reader LOGIN REPLICATION PASSWORD '`+cfg.Password+`';
+ GRANT USAGE ON SCHEMA feedback TO feedback_reader;
+ GRANT SELECT ON feedback.orders TO feedback_reader`)
+		require.NoError(t, err)
+		defer func() {
+			_, err := admin.Exec(ctx, `REVOKE SELECT ON feedback.orders FROM feedback_reader;
+ REVOKE USAGE ON SCHEMA feedback FROM feedback_reader;
+ DROP ROLE feedback_reader;
+ ALTER ROLE original_reader RENAME TO feedback_reader`)
+			require.NoError(t, err)
+		}()
+		rejected, d, err := store.ReadPostgres(ctx, manager, request, credentials)
+		var failure *xerror.Error
+		require.ErrorAs(t, err, &failure)
+		require.Equal(t, "PGOUTPUT_CONTINUITY", failure.Code())
+		require.Nil(t, d)
+		require.Zero(t, rejected)
+		confirmed(initial.End)
+	})
 	require.Nil(t, poll())
 	confirmed(retry.Batch.End)
 }

@@ -17,7 +17,7 @@ func TestEncodeCapture(t *testing.T) {
 		Layout:          Layout{TableOID: 16385, Columns: 2, Key: []int{0}},
 		Message:         w.Relation,
 	}
-	p := Primary{SystemID: "123", Timeline: 1, Database: "sales", DatabaseOID: 2, Slot: "orders"}
+	p := Primary{SystemID: "123", Timeline: 1, Database: "sales", DatabaseOID: 2, LoginOID: 4, Slot: "orders"}
 	id, err := r.Identity(p)
 	require.NoError(t, err)
 	for _, rows := range [][][][]byte{
