@@ -1782,6 +1782,14 @@ type PostgresCaptureOwner struct {
 	ClaimToken           pgtype.UUID
 }
 
+type PostgresCapturePoll struct {
+	RequestID      pgtype.UUID
+	OrganizationID int32
+	Generation     pgtype.UUID
+	BindingID      int64
+	CheckpointEnd  []byte
+}
+
 type Project struct {
 	ID                            int
 	OrganizationID                int32

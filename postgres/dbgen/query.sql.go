@@ -2187,6 +2187,44 @@ func (q *Queries) BindPipelineWebhookReplay(ctx context.Context, arg BindPipelin
 	return result.RowsAffected(), nil
 }
 
+const bindPostgresCapturePoll = `-- name: BindPostgresCapturePoll :execrows
+INSERT INTO postgres_capture_polls (request_id, organization_id, generation, binding_id, checkpoint_end)
+SELECT r.id, r.organization_id, o.generation, o.binding_id, k.end_lsn
+FROM execution_requests r
+JOIN postgres_capture_owners o ON o.organization_id = r.organization_id AND o.data_source_id = r.data_source_id
+JOIN postgres_capture_checkpoints k ON k.generation = o.generation AND k.organization_id = o.organization_id
+    AND k.binding_id = o.binding_id
+WHERE r.id = $1::uuid AND r.organization_id = $2
+  AND r.kind = 'postgres_capture_poll' AND r.state = 'pending' AND r.cancel_requested_at IS NULL
+  AND r.deadline_at > clock_timestamp() AND r.expires_at > clock_timestamp()
+  AND o.generation = $3 AND o.source_digest = $4
+  AND o.claim_token IS NULL AND o.pipeline_version_id IS NOT NULL
+FOR SHARE OF r, o, k
+ON CONFLICT (request_id) DO NOTHING
+`
+
+type BindPostgresCapturePollParams struct {
+	RequestID      pgtype.UUID
+	OrganizationID int32
+	Generation     pgtype.UUID
+	SourceDigest   []byte
+}
+
+// Run in the transaction that creates the request. A poll cannot bootstrap
+// an empty generation or replace a reader already delivering a batch.
+func (q *Queries) BindPostgresCapturePoll(ctx context.Context, arg BindPostgresCapturePollParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bindPostgresCapturePoll,
+		arg.RequestID,
+		arg.OrganizationID,
+		arg.Generation,
+		arg.SourceDigest,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const bindProjectGitBranchProposalAuthority = `-- name: BindProjectGitBranchProposalAuthority :execrows
 INSERT INTO pipeline_proposal_authorities (
     organization_id, project_id, data_source_id, credential_id, publication_mode,
@@ -2994,6 +3032,47 @@ func (q *Queries) CheckMCPOAuthMachineAdminSession(ctx context.Context, arg Chec
 	var id int
 	err := row.Scan(&id)
 	return id, err
+}
+
+const checkPostgresCapturePoll = `-- name: CheckPostgresCapturePoll :one
+SELECT check_postgres_capture_poll(
+    $1::uuid, $2::uuid,
+    $3::uuid, $4::uuid,
+    $5::text, $6::text,
+    $7::jsonb, $8::text,
+    $9::timestamptz, $10::bytea
+)::boolean AS allowed
+`
+
+type CheckPostgresCapturePollParams struct {
+	RequestID           pgtype.UUID
+	ExpectedClaimToken  pgtype.UUID
+	Generation          pgtype.UUID
+	ReaderToken         pgtype.UUID
+	OrganizationSlug    string
+	DataSourceSlug      string
+	ExpectedConfig      []byte
+	CredentialSlug      string
+	CredentialUpdatedAt pgtype.Timestamptz
+	SourceDigest        []byte
+}
+
+func (q *Queries) CheckPostgresCapturePoll(ctx context.Context, arg CheckPostgresCapturePollParams) (bool, error) {
+	row := q.db.QueryRow(ctx, checkPostgresCapturePoll,
+		arg.RequestID,
+		arg.ExpectedClaimToken,
+		arg.Generation,
+		arg.ReaderToken,
+		arg.OrganizationSlug,
+		arg.DataSourceSlug,
+		arg.ExpectedConfig,
+		arg.CredentialSlug,
+		arg.CredentialUpdatedAt,
+		arg.SourceDigest,
+	)
+	var allowed bool
+	err := row.Scan(&allowed)
+	return allowed, err
 }
 
 const checkPostgresCapturePreview = `-- name: CheckPostgresCapturePreview :one
