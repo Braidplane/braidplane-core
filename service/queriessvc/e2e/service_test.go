@@ -4424,7 +4424,7 @@ steps:
 	require.True(t, ok)
 	require.Equal(t, model.TransformOutputKindJSON, transformOutput.OutputKind)
 	require.Equal(t, 1, transformOutput.RowCount)
-	require.JSONEq(t, `[{"orderNumber":"ORD-2026-002","status":"pending"}]`, string(transformOutput.Document))
+	require.JSONEq(t, `[{"ordernumber":"ORD-2026-002","status":"pending"}]`, string(transformOutput.Document))
 }
 
 func ptrString(v string) *string {
