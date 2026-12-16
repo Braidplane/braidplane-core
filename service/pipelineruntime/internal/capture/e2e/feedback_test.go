@@ -3,6 +3,8 @@ package e2e
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -10,14 +12,17 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/connector"
 	adapter "github.com/Braidplane/braidplane-core/connector/sql/postgres"
 	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
-	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/depsports"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/postgrescapture"
+	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime/internal/capture"
 )
 
@@ -78,12 +83,46 @@ func TestFeedbackAfterCommit(t *testing.T) {
 	}()
 	_, err = admin.Exec(ctx, "BEGIN; INSERT INTO feedback.orders VALUES(2); DELETE FROM feedback.orders WHERE id=1; COMMIT")
 	require.NoError(t, err)
+	manager, err := connector.NewManager(connector.NewConnectorWithTracing(connector.NewConnectorWithTransportPolicy(connector.NewConnector, true)), connector.RuntimePoolSettings{})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, manager.Close()) }()
+	id := connector.RuntimeIdentity{OrganizationSlug: run.Org, DataSourceType: model.DataSourceTypePostgres}
+	credentials, err := json.Marshal(map[string]string{"username": cfg.User, "password": cfg.Password})
+	require.NoError(t, err)
+	config, err := json.Marshal(map[string]any{
+		"host": cfg.Host, "port": cfg.Port, "database": cfg.Database,
+		"allow_private_hosts": true, "ssl_mode": "disable",
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, pool.QueryRow(ctx, "UPDATE data_sources SET slug='physical-source',config=$1 WHERE id=$2 RETURNING slug, config", config, owner.DataSourceID).Scan(&id.DataSourceSlug, &config))
+	id.ConfigVersion = fmt.Sprintf("%x", sha256.Sum256(config))
+	var updated time.Time
+	require.NoError(t, pool.QueryRow(ctx, "SELECT updated_at FROM credentials WHERE organization_id=$1 AND slug='secret'", owner.OrganizationID).Scan(&updated))
+	id.CredentialVersion = credentialssvc.RuntimeCredentialVersion("secret", updated)
+	_, err = pool.Exec(ctx, `INSERT INTO data_sources(organization_id,credential_id,slug,name,type,config,is_active)
+ SELECT organization_id,credential_id,'source','Other',type,config,true FROM data_sources WHERE id=$1`, owner.DataSourceID)
+	require.NoError(t, err)
+	request := capture.Poll{Owner: owner, Generation: generation, Run: run, Source: source, Identity: id}
+	for _, change := range []func(*capture.Poll){
+		func(p *capture.Poll) { p.Identity.OrganizationSlug = "other" },
+		func(p *capture.Poll) { p.Identity.DataSourceSlug = run.Ref },
+		func(p *capture.Poll) { p.Identity.CredentialVersion = "old" },
+		func(p *capture.Poll) { p.Identity.ConfigVersion = "outdated" },
+		func(p *capture.Poll) { p.Source.Digest[0] ^= 1 },
+		func(p *capture.Poll) { p.Source.Slot = "other" },
+		func(p *capture.Poll) { p.Source.SystemID++ },
+	} {
+		wrong := request
+		change(&wrong)
+		rows, d, err := store.ReadPostgres(ctx, manager, wrong, credentials)
+		require.ErrorIs(t, err, postgrescapture.ErrOwnership)
+		require.Nil(t, d)
+		require.Zero(t, rows.RowCount)
+	}
 	poll := func() *capture.Delivery {
 		t.Helper()
-		rows, d, err := store.Read(ctx, owner, generation, run, func(ctx context.Context, progress func(context.Context) (uint64, error)) (result.SQLResult, capture.Batch, error) {
-			observed, err := adapter.ReadCapture(ctx, cfg, source, types.ExecutionLimits{}, progress)
-			return observed.Result, capture.Batch{End: observed.End, Data: observed.Data}, err
-		})
+		rows, d, err := store.ReadPostgres(ctx, manager, request, credentials)
 		require.NoError(t, err)
 		if d != nil {
 			require.Equal(t, 2, rows.RowCount)
