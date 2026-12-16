@@ -1,7 +1,7 @@
 # Try the Braidplane client plugin
 
 Use these three skills to review a pipeline change, diagnose a failed run or
-verify delivery. Version 0.1.1 is a preview. No released Core and client
+verify delivery. Version 0.1.2 is a preview. No released Core and client
 combination has passed end-to-end qualification. Use synthetic data in a
 disposable workspace. The automated examples need no client account or server.
 
@@ -20,7 +20,7 @@ python3 plugins/build.py --skills-only out/bp-web
 ```
 
 1. In **Plugins → Add → Upload plugin archive**, choose
-   `out/bp-web/braidplane-0.1.1-skills.zip`.
+   `out/bp-web/braidplane-0.1.2-skills.zip`.
 2. Select **Add plugin**, then **Connect** on the `braidplane-skills` page.
    Check for the installed state. If you see **Desktop only**, check the
    filename. ChatGPT applied that label to our bundle with a loopback server.
@@ -97,8 +97,14 @@ outside the conversation. Use the same installation's HTTPS API base ending
 in `/api`. Grant only the permissions needed for the selected workflow.
 
 For MCP, an administrator must enable `MCP_OAUTH_ENABLED` on both frontend
-and API. Use a trusted certificate. Follow [local HTTPS work](https://github.com/Braidplane/braidplane-core/issues/721)
-for local setup. Choose the bundled server or add a direct Streamable HTTP
+and API. Use a trusted certificate. For a local test, follow the
+[loopback HTTPS guide](../COMMUNITY_BUILD.md#test-mcp-over-loopback-https)
+through synthetic sign-in. Use the printed origin for the build and trust
+the temporary CA only in the test client and disposable browser profile.
+With the bundled server, skip the guide's separate `local721` registration
+and account-only login. These workflows need organization access.
+
+Choose the bundled server or add a direct Streamable HTTP
 connection to `https://core.example.test/api/mcp` in your client. Direct setup
 doesn't install skills. Complete OAuth in the browser, checking the origin,
 organization and requested access. Never put tokens in files or prompts.
@@ -150,7 +156,8 @@ equivalent resources prepared in your own test installation.
 3. [Verify a prepared run](braidplane/skills/verify-run/SKILL.md).
    “Check the prepared sync deployment in acme/data/dev and ask before
    starting.” In this separate fixture, approve one start and the saved
-   read-only warehouse query check-sync. Expect one ALPHA record with
+   read-only warehouse query check-sync. After success, check the binding
+   and query again. Stop if either changed. Expect one ALPHA record with
    quantity 2 and the new run marker. A stale record cannot verify delivery.
 
 ## Reproduce the checks
@@ -182,6 +189,12 @@ out/validator/bin/python plugins/validate.py --skills-only out/schema out/bp-pre
 ```
 
 ## Client checks on 15–16 December 2026
+
+The model sessions below used 0.1.1. Version 0.1.2 adds a query permission
+check before starting and repeats the binding and query checks before reading
+the destination. We tested the updated examples with the CLI from
+`0acc526c` against the loopback fixture. A fresh model test of these
+extra checks remains open.
 
 Core CLI source `3303ae4b` passed the three fixture workflows. Codex and
 Claude Code used clean installs from local marketplaces. Version 0.1.0
@@ -297,8 +310,9 @@ synthetic organization for the prepared run.
   run slug. The final names were `ALPHA-claude-261-verify` and
   `BETA-claude-261-verify`.
 
-These checks cover this synthetic installation only. We did not test
-interactive consent or unprompted skill selection in the CLI clients.
+These checks cover this synthetic installation only. We scripted consent
+for both clients. Codex received the skill name. Claude chose the skill
+from the task description.
 
 [Client qualification](https://github.com/Braidplane/braidplane-core/issues/17)
 recorded direct discovery, project calls and disconnect with these two CLI

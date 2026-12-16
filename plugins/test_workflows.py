@@ -117,22 +117,44 @@ class Workflow(unittest.TestCase):
         self.assertEqual(self.calls, [(*key, None)])
 
     def test_verify(self):
-        self.routes["GET", PIPE + "/deployment"] = 200, dict(
+        deployment = ("GET", PIPE + "/deployment")
+        bindings = ("GET", ENV + "/data-source-bindings")
+        saved = ("GET", ORG + "/data-sources/warehouse/queries/check-sync")
+        self.routes[deployment] = 200, dict(
             **SCOPE, revision=3, current_version_spec_hash="deployed-hash")
+        self.routes[bindings] = 200, dict(has_more=False, data_source_bindings=[dict(
+            pipeline_slug="sync", data_source_ref_slug="sink", environment_slug="dev",
+            data_source_slug="warehouse", data_source_active=True)])
+        self.routes[saved] = 200, dict(
+            slug="check-sync", data_source_slug="warehouse", parameters=[],
+            query_statement=dict(type="postgres", sql="SELECT run_slug, sku, quantity FROM inventory"),
+            row_limit=10, timeout_seconds=5)
         run = dict(run_slug="attempt-2", pipeline_slug="sync",
                    pipeline_version_spec_hash="deployed-hash")
         start = ("POST", PIPE + ":execute")
         self.routes[start] = 202, dict(metadata=dict(**run, status="queued"))
-        self.routes["GET", ENV + "/runs/attempt-2"] = 200, dict(
+        attempt = ("GET", ENV + "/runs/attempt-2")
+        self.routes[attempt] = 200, dict(
             metadata=dict(**run, status="succeeded"))
-        read = ("POST", ORG + "/data-sources/warehouse/queries/check-sync/execute")
+        read = ("POST", saved[1] + "/execute")
         rows = [dict(run_slug="attempt-2", sku="ALPHA", quantity=2)]
         self.routes[read] = 200, dict(result_type="sql", type="postgres", success=True,
             duration_ms=1, payload=dict(rows=rows, row_count=1, column_names=list(rows[0])))
-        self.assertEqual(json.loads(self.example("verify-run"))["revision"], 3)
-        self.assertIn("attempt-2", self.example("verify-run", 1))
+
+        def inspect(index):
+            return json.loads(self.example("verify-run", index))
+
+        approved, bound, query = inspect(0), inspect(1), inspect(2)
+        self.assertEqual(approved["revision"], 3)
+        self.assertEqual(bound["data_source_bindings"][0]["data_source_slug"], query["data_source_slug"])
+        self.assertEqual(query["row_limit"], 10)
+        self.assertEqual((inspect(0), inspect(1)), (approved, bound))
+        self.assertIn("attempt-2", self.example("verify-run", 3))
         self.assertEqual(self.calls[-1][2]["run_slug"], "attempt-2")
-        result = json.loads(self.example("verify-run", 2))["metadata"]
+        result = inspect(4)["metadata"]
         self.assertEqual(result["pipeline_version_spec_hash"], "deployed-hash")
-        self.assertEqual(json.loads(self.example("verify-run", 3))["payload"]["rows"], rows)
-        self.assertEqual([c[:2] for c in self.calls if c[0] == "POST"], [start, read])
+        self.assertEqual(result["status"], "succeeded")
+        self.assertEqual((inspect(1), inspect(2)), (bound, query))
+        self.assertEqual(inspect(5)["payload"]["rows"], rows)
+        self.assertEqual([c[:2] for c in self.calls], [
+            deployment, bindings, saved, deployment, bindings, start, attempt, bindings, saved, read])

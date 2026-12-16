@@ -58,13 +58,18 @@ class Package(unittest.TestCase):
         for skill, actions in {
             "review-change": ["comparePipelineDeployment"],
             "diagnose-run": ["getPipelineRun"],
-            "verify-run": ["getPipelineDeployment", "executePipeline"],
+            "verify-run": ["getPipelineDeployment", "executePipeline", "getQuery", "executeQuery"],
         }.items():
             text = (SOURCE / "skills" / skill / "SKILL.md").read_text()
             expected = {selector.split("=")[1] for action in actions
                         for selector in selectors[action].split()
-                        if selector.startswith("pipelines:") and "@related_pipeline" not in selector}
+                        if selector.startswith(("pipelines:", "queries:")) and "@related_pipeline" not in selector}
             self.assertEqual(set(re.findall(r"target_kind=([a-z_]+)", text)), expected, skill)
+            if skill == "verify-run":
+                for action in ("getQuery", "executeQuery"):
+                    self.assertIn(selectors[action].split("=")[0], text)
+                self.assertIn("target_slug=QUERY", text)
+                self.assertIn("datasource_slug=SOURCE", text)
 
     def test_archives(self):
         with tempfile.TemporaryDirectory() as temp:
