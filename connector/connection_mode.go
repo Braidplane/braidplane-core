@@ -28,6 +28,11 @@ func StaticCredentialKind(id model.DataSourceType) string {
 // WriteModeUsesCredentials reports whether the service needs to resolve
 // credentials before deciding if a connection must stay read-only.
 func WriteModeUsesCredentials(id model.DataSourceType) bool {
+	return IsRepositorySource(id)
+}
+
+// IsRepositorySource reports whether the connector uses Git operations.
+func IsRepositorySource(id model.DataSourceType) bool {
 	def, ok := connectorDefinitionFor(id)
 	return ok && def.operationType == catalog.OperationTypeGit
 }
