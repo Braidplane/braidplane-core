@@ -33,6 +33,7 @@ const (
 	ContractValidationRuleMinLength                               // min_length
 	ContractValidationRuleMaxLength                               // max_length
 	ContractValidationRuleUnique                                  // unique
+	ContractValidationRuleType                                    // type
 )
 
 var uuidPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
@@ -42,8 +43,16 @@ var uuidPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]
 type ContractFieldValidationError struct {
 	ContractName   string
 	FieldName      string
+	ExpectedType   model.ContractFieldType
 	Rule           ContractValidationRule
 	ViolationCount int
+}
+
+func (f *ContractFieldValidationError) Unwrap() error {
+	if f != nil && f.Rule == ContractValidationRuleType && f.ExpectedType == model.ContractFieldTypeValueDecimal {
+		return decimal.ErrConversion
+	}
+	return nil
 }
 
 func (f *ContractFieldValidationError) Error() string {
@@ -62,6 +71,9 @@ func (f ContractFieldValidationError) Summary() string {
 	count := f.ViolationCount
 	if count <= 0 {
 		count = 1
+	}
+	if f.Rule == ContractValidationRuleType {
+		return fmt.Sprintf("contract %q field %q expects %s (type validation failed)", contractName, f.FieldName, f.ExpectedType)
 	}
 	if f.Rule == ContractValidationRuleUnknown {
 		return fmt.Sprintf(
@@ -141,7 +153,7 @@ func ValidateContractFieldValues(
 	}
 
 	for _, field := range contract.Fields {
-		if field.Validations == nil && !field.Required && field.Nullable {
+		if field.Type == model.ContractFieldTypeUnknown && field.Validations == nil && !field.Required && field.Nullable {
 			continue
 		}
 		if failure := validateRuntimeField(contract, field, rows); failure != nil {
@@ -317,12 +329,45 @@ func invalidValidationDeclaration(field ContractField, rule ContractValidationRu
 	)
 }
 
+func matchesRuntimeType(field ContractField, value any) bool {
+	switch field.Type {
+	case model.ContractFieldTypeUnknown:
+		return true
+	case model.ContractFieldTypeValueObject:
+		typ := reflect.TypeOf(value)
+		return typ.Kind() == reflect.Map && typ.Key().Kind() == reflect.String
+	case model.ContractFieldTypeValueArray:
+		kind := reflect.TypeOf(value).Kind()
+		return kind == reflect.Array || kind == reflect.Slice
+	case model.ContractFieldTypeValueInteger:
+		// SQL CAST AS UNSIGNED can produce the full uint64 range.
+		switch value.(type) {
+		case uint, uint64:
+			return true
+		}
+		_, ok := integerValue(value)
+		return ok
+	case model.ContractFieldTypeValueDatetime:
+		_, ok := comparableRuntimeValue(value, field.Type)
+		return ok
+	case model.ContractFieldTypeValueDecimal:
+		_, err := DecimalFieldValue(value, field)
+		return err == nil
+	default:
+		return validationLiteralMatchesFieldType(value, field.Type)
+	}
+}
+
 func validateRuntimeField(
 	contract *Contract,
 	field ContractField,
 	rows []map[string]any,
 ) *ContractFieldValidationError {
-	values := make([]any, 0, len(rows))
+	var values []any
+	checkRules := hasActiveValidationRule(field.Validations)
+	if checkRules {
+		values = make([]any, 0, len(rows))
+	}
 	for _, row := range rows {
 		resolved, exists, hasMissing, err := resolveRuntimeValidationFieldValues(row, field.Name)
 		if err != nil {
@@ -364,13 +409,19 @@ func validateRuntimeField(
 					1,
 				)
 			}
-			values = append(values, value)
+			if !matchesRuntimeType(field, value) {
+				return contractFieldValidationFailure(contract, field, ContractValidationRuleType, 1)
+			}
+			if checkRules {
+				values = append(values, value)
+			}
 		}
 	}
-	if !hasActiveValidationRule(field.Validations) {
-		return nil
-	}
-	if len(values) == 0 {
+	return validateValueRules(contract, field, values)
+}
+
+func validateValueRules(contract *Contract, field ContractField, values []any) *ContractFieldValidationError {
+	if len(values) == 0 || !hasActiveValidationRule(field.Validations) {
 		return nil
 	}
 
@@ -408,6 +459,7 @@ func contractFieldValidationFailure(
 	return &ContractFieldValidationError{
 		ContractName:   contractName,
 		FieldName:      field.Name,
+		ExpectedType:   field.Type,
 		Rule:           rule,
 		ViolationCount: count,
 	}

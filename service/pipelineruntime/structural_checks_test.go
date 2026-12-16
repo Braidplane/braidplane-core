@@ -215,8 +215,11 @@ func TestStructuralCheckEmptyTruncatedBackfillAndUnavailable(t *testing.T) {
 			timeline := pipelinerun.RunTimeline{RunSlug: req.RunSlug, Status: "running"}
 			journal, err := newCheckJournal(runner, req, req.Pipeline, nil, &timeline, time.Now(), runtimeSecretRedactor{})
 			require.NoError(t, err)
-			source := pipelinerun.NewStepResult(result.NewObjectRowsResult("test", &result.ObjectRowsResult{Rows: tc.rows, HasMore: tc.hasMore}, 0, nil))
-			require.NoError(t, journal.evaluate(t.Context(), "fetch", "step", "producer_output", "", source, func() error { return nil }))
+			execution := result.NewObjectRowsResult("test", &result.ObjectRowsResult{Rows: tc.rows, HasMore: tc.hasMore}, 0, nil)
+			source := pipelinerun.NewStepResult(execution)
+			require.NoError(t, journal.evaluate(t.Context(), "fetch", "step", "producer_output", "", source, func() error {
+				return pipelinerun.ValidateQueryOutputContractAtRuntime(execution, req.Pipeline.Steps[0].Query.OutputContract)
+			}))
 			check := timeline.StructuralChecks[0]
 			require.Equal(t, tc.want, check.ReasonCode)
 			require.Equal(t, "backfill", check.Window.Kind)
@@ -367,9 +370,9 @@ func TestCompiledStepCheckRetainsPinAndExecutesRichProjection(t *testing.T) {
 	require.NoError(t, err)
 	for _, test := range []struct {
 		name  string
-		value int64
+		value any
 		valid bool
-	}{{"valid", 1, true}, {"width-violation", 1 << 40, false}} {
+	}{{"valid", 1, true}, {"width-violation", int64(1 << 40), false}, {"wrong-type", "private-wrong-type", false}} {
 		t.Run(test.name, func(t *testing.T) {
 			store, _ := durableCheckStore(t, nil)
 			runner := checkTestRunner(t, store, &fakeSinkRuntime{})
@@ -391,6 +394,14 @@ func TestCompiledStepCheckRetainsPinAndExecutesRichProjection(t *testing.T) {
 			check := run.Timeline.StructuralChecks[0]
 			require.Contains(t, check.Declaration, "dataset-contract/revision-one/row")
 			require.Equal(t, expectedProjection, check.ProjectionDigest)
+			if test.name == "wrong-type" {
+				require.Equal(t, "producer_output", check.Phase)
+				require.NotNil(t, check.ContractFailure)
+				require.Equal(t, "id", check.ContractFailure.FieldName)
+				require.Equal(t, "type", check.ContractFailure.Rule)
+				require.Equal(t, "contract_type_mismatch", check.ContractFailure.ReasonCode.String())
+				require.NotContains(t, err.Error(), "private-wrong-type")
+			}
 			if test.valid {
 				require.Equal(t, pipelinerun.CheckStatusPassed, check.Status)
 			} else {
@@ -440,4 +451,32 @@ func TestAdmissionPersistenceFailureDoesNotBecomeInputRejection(t *testing.T) {
 	require.Equal(t, "persistence_failed", durable.StructuralChecks[0].ReasonCode)
 	require.NotEqual(t, pipelinerun.FailureReasonCodeEventInputRejected, durable.Failure.ReasonCode)
 	require.NotContains(t, string((*saved)[len(*saved)-1]), "private-failed-value")
+}
+
+func TestFlatTypeFailureStopsSinkDispatch(t *testing.T) {
+	req := checkTestRequest(t)
+	req.Pipeline.Steps = []pipelinespec.Step{req.Pipeline.Steps[0], req.Pipeline.Steps[2]}
+	req.Pipeline.Steps[0].Query.OutputContract = nil
+	req.Pipeline.Steps[1].Sink.Input.FromStep = "fetch"
+	store, saved := durableCheckStore(t, nil)
+	calls := 0
+	runner := checkTestRunner(t, store, &fakeSinkRuntime{executeFn: func(context.Context, *SinkRuntimeInput) error { calls++; return nil }})
+	runner.executor = adaptTestQueryExecutor(&testutil.FakeQueryExecutor{ExecuteInlineFn: func(context.Context, slug.Slug, slug.Slug, map[string]any, map[string]any) (*result.ExecutionResult, error) {
+		return result.NewSQLResult("postgres", &result.SQLResult{Rows: []map[string]any{{"id": "private-bad-id"}}, ColumnNames: []string{"id"}, RowCount: 1}, 0, nil), nil
+	}})
+	run, err := runner.Run(t.Context(), req)
+	require.ErrorIs(t, err, pipelinerun.ErrSinkInputContractViolation)
+	require.Zero(t, calls)
+	require.NotNil(t, run)
+	require.NotEmpty(t, *saved)
+	raw := (*saved)[len(*saved)-1]
+	require.NotContains(t, string(raw), "private-bad-id")
+	var timeline pipelinerun.RunTimeline
+	require.NoError(t, json.Unmarshal(raw, &timeline))
+	require.NotNil(t, timeline.Failure)
+	require.Equal(t, slug.Slug("deliver"), timeline.Failure.Step)
+	require.NotNil(t, timeline.Failure.Contract)
+	require.Equal(t, "id", timeline.Failure.Contract.FieldName)
+	require.Equal(t, "type", timeline.Failure.Contract.Rule)
+	require.Equal(t, "contract_type_mismatch", timeline.Failure.Contract.ReasonCode.String())
 }

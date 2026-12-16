@@ -857,7 +857,12 @@ Transforms support `rows`, `json`, and `csv`; multipart form is limited to HTTP
 boundaries. Field types are `string`, `integer`, `number`, `boolean`, `object`,
 `array`, `datetime`, and `decimal`.
 
-Fields can set `required`, `nullable`, and `description`. A `decimal` field
+Fields can set `required`, `nullable`, and `description`. An optional field can
+be absent. A present null requires `nullable: true`. Query outputs, transform
+inputs and outputs, and sink inputs check the declared types of non-null
+values in rows, JSON and parsed CSV even when you omit `validations`.
+
+A `decimal` field
 requires `precision` from 1 to 38 and `scale` from 0 through
 the precision; Braidplane rejects inexact values. Applicable validation rules
 include `enum`, `min`, `max`, `min_length`, `max_length`, `format` (`email`,

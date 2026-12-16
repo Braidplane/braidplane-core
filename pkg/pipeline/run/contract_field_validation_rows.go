@@ -12,6 +12,9 @@ func shouldCoerceContractFieldValidationRows(source *StepResult, contract *paylo
 		return false
 	}
 
+	if data, ok := source.Payload(); ok && data.Representation == model.ContractRepresentationJSON {
+		return false
+	}
 	switch contract.Representation {
 	case model.ContractRepresentationRows, model.ContractRepresentationCSV:
 		return true

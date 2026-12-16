@@ -361,7 +361,7 @@ func TestValidateQueryOutputContractAtRuntime_JSONIntegerValidationRejectsString
 	require.ErrorIs(t, err, ErrQueryOutputContractSchemaMismatch)
 	require.ErrorContains(t, err, "http_users")
 	require.ErrorContains(t, err, "id")
-	require.ErrorContains(t, err, "min")
+	require.ErrorContains(t, err, "expects integer")
 	require.NotContains(t, err.Error(), `"2"`)
 }
 

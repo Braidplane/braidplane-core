@@ -162,7 +162,8 @@ func rejectNullYAMLValidationRules(value *yaml.Node) error {
 
 func isKnownValidationRule(rule string) bool {
 	parsed, err := ContractValidationRuleString(rule)
-	return err == nil && parsed != ContractValidationRuleUnknown
+	// The type diagnostic comes from the field declaration itself.
+	return err == nil && parsed != ContractValidationRuleUnknown && parsed != ContractValidationRuleType
 }
 
 type Payload struct {

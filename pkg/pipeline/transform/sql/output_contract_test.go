@@ -185,7 +185,7 @@ func TestValidateOutputContract_RowsNestedNonNullable(t *testing.T) {
 	require.Error(t, err)
 	require.ErrorIs(t, err, ErrOutputContractViolation)
 	require.ErrorContains(t, err, "profile.email")
-	require.ErrorContains(t, err, "non-nullable")
+	require.ErrorContains(t, err, "required/non-null")
 }
 
 func TestValidateOutputContract_RowsArrayElementPath(t *testing.T) {

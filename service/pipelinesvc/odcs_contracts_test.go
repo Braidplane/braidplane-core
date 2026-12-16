@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/must"
@@ -109,6 +110,9 @@ func TestResolvePipelineContractsPinsEveryPortAndEnforcesReloadedShape(t *testin
 	require.NoError(t, err)
 	require.Equal(t, resolved, reloaded)
 	require.Equal(t, 4, calls)
+	execution := result.NewSQLResult("postgres", &result.SQLResult{ColumnNames: []string{"id"}, Rows: []map[string]any{{"id": 1.25}}, RowCount: 1}, 0, nil)
+	require.ErrorIs(t, pipelinerun.ValidateQueryOutputContractAtRuntime(execution, reloaded.Steps[0].Query.OutputContract), pipelinerun.ErrQueryOutputContractSchemaMismatch)
+	require.ErrorIs(t, pipelinerun.ValidateSinkInputContract(pipelinerun.NewStepResult(execution), reloaded.Steps[2].Sink.InputContract), pipelinerun.ErrSinkInputContractViolation)
 	contract := reloaded.Steps[1].Transform.OutputContract
 	require.NoError(t, transformsql.ValidateOutputContract(&payload.Output{OutputKind: model.TransformOutputKindRows, Rows: []map[string]any{{"id": int64(1)}}}, contract))
 	require.Error(t, transformsql.ValidateOutputContract(&payload.Output{OutputKind: model.TransformOutputKindRows, Rows: []map[string]any{{"id": "wrong"}}}, contract))

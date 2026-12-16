@@ -2421,7 +2421,7 @@ func TestPayloadToTransformInput(t *testing.T) {
 			wantErr: func(t *testing.T, err error) {
 				require.ErrorContains(t, err, "contract")
 				require.ErrorContains(t, err, "id")
-				require.ErrorContains(t, err, "min")
+				require.ErrorContains(t, err, "expects integer")
 				require.NotContains(t, err.Error(), `"2"`)
 			},
 		},

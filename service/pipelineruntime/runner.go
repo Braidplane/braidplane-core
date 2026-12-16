@@ -2709,10 +2709,23 @@ func (r *Runner) Run(
 			queryStepResult = pipelinerun.NewStepResult(execResult)
 		}
 
+		originalStep, _ := originalGraph.Step(step.Slug)
+		outputContract := step.Query.OutputContract
+		if outputContract != nil && originalStep.Query != nil && !contractHasFields(originalStep.Query.OutputContract) &&
+			len(req.CompiledPlan) == 0 && !originalPipeline.UsesContractComposition() {
+			// Native schema hints guide SQL inference. Keep their existing null
+			// and exact decimal checks without imposing undeclared scalar types.
+			outputContract = cloneRunnerSchemaContract(outputContract)
+			for i, field := range outputContract.Fields {
+				if field.Type != model.ContractFieldTypeValueDecimal {
+					outputContract.Fields[i].Type = model.ContractFieldTypeUnknown
+				}
+			}
+		}
 		outputChecks := []struct {
 			origin   string
 			contract *payload.Contract
-		}{{"step", step.Query.OutputContract}}
+		}{{"step", outputContract}}
 		if op, ok := operations[step.Slug]; ok && execErr == nil {
 			_, outputContract, err := contractplan.OperationContracts(op)
 			if err != nil {
@@ -2750,7 +2763,6 @@ func (r *Runner) Run(
 
 		if queryStepResult != nil &&
 			(execErr == nil || xerror.Is(execErr, ErrQueryOutputContractSchemaMismatch)) {
-			originalStep, _ := originalGraph.Step(step.Slug)
 			annotateStepResultPayload(originalStep, step, queryStepResult, nil)
 			if xerror.Is(execErr, ErrQueryOutputContractSchemaMismatch) {
 				markStepResultPayloadVerificationStatus(
@@ -3160,12 +3172,16 @@ func contractFailureDiagnostic(err error) *pipelinerun.ContractFailureDiagnostic
 		return nil
 	}
 
+	reason := pipelinevalidate.ContractReasonFieldValidationFailed
+	if failure.Rule == payload.ContractValidationRuleType {
+		reason = pipelinevalidate.ContractReasonTypeMismatch
+	}
 	return &pipelinerun.ContractFailureDiagnostic{
 		ContractName:   failure.ContractName,
 		FieldName:      failure.FieldName,
 		Rule:           failure.Rule.String(),
 		ViolationCount: failure.ViolationCount,
-		ReasonCode:     pipelinevalidate.ContractReasonFieldValidationFailed,
+		ReasonCode:     reason,
 	}
 }
 
