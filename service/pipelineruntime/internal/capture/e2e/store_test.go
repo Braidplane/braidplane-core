@@ -49,7 +49,7 @@ func captureFixture(t *testing.T) (*pgxpool.Pool, *capture.Store, postgrescaptur
 	require.NoError(t, tx.Commit(ctx))
 	owner := postgrescapture.Owner{
 		OrganizationID: org, ProjectEnvironmentID: int64(f.Enabled), PipelineVersionID: f.Versions[0],
-		DataSourceID: int64(f.Source[0]), DataSourceRefID: int64(f.Refs[0]), SourceStepSlug: "orders",
+		BindingID: f.Binding, DataSourceID: int64(f.Source[0]), DataSourceRefID: int64(f.Refs[0]), SourceStepSlug: "orders",
 		SystemID: 8, SlotName: "orders", Digest: [32]byte{1},
 	}
 	generation, err := postgrescapture.Enroll(ctx, pool, owner)

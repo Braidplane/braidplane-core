@@ -3384,10 +3384,10 @@ WHERE o.organization_id = $1
   AND o.data_source_ref_id = $5
   AND o.source_step_slug = $6
   AND o.system_id = $7 AND o.slot_name = $8
-  AND o.source_digest = $9
-  AND o.generation = $10
-  AND ((o.claim_token IS NULL AND $11::bytea IS NULL)
-       OR pg_catalog.sha256(pg_catalog.uuid_send(o.claim_token)) = $11::bytea)
+  AND o.binding_id = $9 AND o.source_digest = $10
+  AND o.generation = $11
+  AND ((o.claim_token IS NULL AND $12::bytea IS NULL)
+       OR pg_catalog.sha256(pg_catalog.uuid_send(o.claim_token)) = $12::bytea)
   AND eligible.id = o.binding_id AND eligible.slug = o.pipeline_slug
 RETURNING o.claim_token
 `
@@ -3401,6 +3401,7 @@ type ClaimPostgresCaptureParams struct {
 	SourceStepSlug       string
 	SystemID             string
 	SlotName             string
+	BindingID            int64
 	SourceDigest         []byte
 	Generation           pgtype.UUID
 	PreviousDigest       []byte
@@ -3416,6 +3417,7 @@ func (q *Queries) ClaimPostgresCapture(ctx context.Context, arg ClaimPostgresCap
 		arg.SourceStepSlug,
 		arg.SystemID,
 		arg.SlotName,
+		arg.BindingID,
 		arg.SourceDigest,
 		arg.Generation,
 		arg.PreviousDigest,
@@ -12353,11 +12355,12 @@ JOIN pipeline_versions v ON v.project_id = b.project_id AND v.pipeline_slug = p.
 JOIN data_sources d ON d.id = b.data_source_id
 JOIN project_environments pe ON pe.id = b.project_environment_id
 JOIN environments e ON e.id = pe.environment_id
-WHERE b.organization_id = $5
-  AND b.project_environment_id = $6
-  AND b.data_source_id = $7
-  AND b.data_source_ref_id = $8
-  AND v.id = $9
+WHERE b.id = $5
+  AND b.organization_id = $6
+  AND b.project_environment_id = $7
+  AND b.data_source_id = $8
+  AND b.data_source_ref_id = $9
+  AND v.id = $10
   AND d.type = 'postgres' AND d.is_active AND d.deleted_at IS NULL
   AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
 FOR SHARE OF b, p, v, d, pe, e
@@ -12370,6 +12373,7 @@ type EnrollPostgresCaptureParams struct {
 	SlotName             string
 	SourceStepSlug       string
 	SourceDigest         []byte
+	BindingID            int
 	OrganizationID       int32
 	ProjectEnvironmentID int64
 	DataSourceID         int64
@@ -12383,6 +12387,7 @@ func (q *Queries) EnrollPostgresCapture(ctx context.Context, arg EnrollPostgresC
 		arg.SlotName,
 		arg.SourceStepSlug,
 		arg.SourceDigest,
+		arg.BindingID,
 		arg.OrganizationID,
 		arg.ProjectEnvironmentID,
 		arg.DataSourceID,
@@ -21541,8 +21546,8 @@ WHERE o.organization_id = $1
   AND o.data_source_ref_id = $5
   AND o.source_step_slug = $6
   AND o.system_id = $7 AND o.slot_name = $8
-  AND o.source_digest = $9
-  AND o.generation = $10 AND o.claim_token IS NOT NULL
+  AND o.binding_id = $9 AND o.source_digest = $10
+  AND o.generation = $11 AND o.claim_token IS NOT NULL
 `
 
 type InspectPostgresCaptureRecoveryParams struct {
@@ -21554,6 +21559,7 @@ type InspectPostgresCaptureRecoveryParams struct {
 	SourceStepSlug       string
 	SystemID             string
 	SlotName             string
+	BindingID            int64
 	SourceDigest         []byte
 	Generation           pgtype.UUID
 }
@@ -21573,6 +21579,7 @@ func (q *Queries) InspectPostgresCaptureRecovery(ctx context.Context, arg Inspec
 		arg.SourceStepSlug,
 		arg.SystemID,
 		arg.SlotName,
+		arg.BindingID,
 		arg.SourceDigest,
 		arg.Generation,
 	)
@@ -37452,7 +37459,7 @@ func (q *Queries) ResolvePipelineWebhookReceiver(ctx context.Context, receiverID
 }
 
 const resolvePostgresCaptureBinding = `-- name: ResolvePostgresCaptureBinding :one
-SELECT b.organization_id, b.project_environment_id, b.data_source_id, b.data_source_ref_id
+SELECT b.id AS binding_id, b.organization_id, b.project_environment_id, b.data_source_id, b.data_source_ref_id
 FROM organizations org
 JOIN projects p ON p.organization_id = org.id
 JOIN project_environments pe ON pe.organization_id = org.id AND pe.project_id = p.id
@@ -37481,6 +37488,7 @@ type ResolvePostgresCaptureBindingParams struct {
 }
 
 type ResolvePostgresCaptureBindingRow struct {
+	BindingID            int
 	OrganizationID       int32
 	ProjectEnvironmentID int64
 	DataSourceID         int64
@@ -37500,6 +37508,7 @@ func (q *Queries) ResolvePostgresCaptureBinding(ctx context.Context, arg Resolve
 	)
 	var i ResolvePostgresCaptureBindingRow
 	err := row.Scan(
+		&i.BindingID,
 		&i.OrganizationID,
 		&i.ProjectEnvironmentID,
 		&i.DataSourceID,
@@ -42756,12 +42765,12 @@ SELECT EXISTS (
       AND o.generation = $5
       AND o.claim_token IS NOT DISTINCT FROM $6::uuid
       AND o.system_id = $7 AND o.slot_name = $8
-      AND o.source_digest = $9
-      AND o.source_step_slug = $10
-      AND org.slug = $11 AND p.slug = $12
-      AND e.slug = $13 AND ref.slug = $14
-      AND o.pipeline_slug = $15
-      AND o.pipeline_version_id = $16::bigint
+      AND o.binding_id = $9 AND o.source_digest = $10
+      AND o.source_step_slug = $11
+      AND org.slug = $12 AND p.slug = $13
+      AND e.slug = $14 AND ref.slug = $15
+      AND o.pipeline_slug = $16
+      AND o.pipeline_version_id = $17::bigint
 ) AS matches
 `
 
@@ -42774,6 +42783,7 @@ type VerifyPostgresCaptureScopeParams struct {
 	ClaimToken           pgtype.UUID
 	SystemID             string
 	SlotName             string
+	BindingID            int64
 	SourceDigest         []byte
 	SourceStepSlug       string
 	OrgSlug              slug.Slug
@@ -42796,6 +42806,7 @@ func (q *Queries) VerifyPostgresCaptureScope(ctx context.Context, arg VerifyPost
 		arg.ClaimToken,
 		arg.SystemID,
 		arg.SlotName,
+		arg.BindingID,
 		arg.SourceDigest,
 		arg.SourceStepSlug,
 		arg.OrgSlug,

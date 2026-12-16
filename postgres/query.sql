@@ -17134,7 +17134,7 @@ SELECT claimed_project_git_source_authorization(sqlc.arg('request_id')::uuid, sq
 -- name: ResolvePostgresCaptureBinding :one
 -- Resolve the run's logical reference before opening a setup connection.
 -- Enrollment still locks the binding and checks it again under the slot lock.
-SELECT b.organization_id, b.project_environment_id, b.data_source_id, b.data_source_ref_id
+SELECT b.id AS binding_id, b.organization_id, b.project_environment_id, b.data_source_id, b.data_source_ref_id
 FROM organizations org
 JOIN projects p ON p.organization_id = org.id
 JOIN project_environments pe ON pe.organization_id = org.id AND pe.project_id = p.id
@@ -17167,7 +17167,8 @@ JOIN pipeline_versions v ON v.project_id = b.project_id AND v.pipeline_slug = p.
 JOIN data_sources d ON d.id = b.data_source_id
 JOIN project_environments pe ON pe.id = b.project_environment_id
 JOIN environments e ON e.id = pe.environment_id
-WHERE b.organization_id = sqlc.arg('organization_id')
+WHERE b.id = sqlc.arg('binding_id')
+  AND b.organization_id = sqlc.arg('organization_id')
   AND b.project_environment_id = sqlc.arg('project_environment_id')
   AND b.data_source_id = sqlc.arg('data_source_id')
   AND b.data_source_ref_id = sqlc.arg('data_source_ref_id')
@@ -17205,7 +17206,7 @@ WHERE o.organization_id = sqlc.arg('organization_id')
   AND o.data_source_ref_id = sqlc.arg('data_source_ref_id')
   AND o.source_step_slug = sqlc.arg('source_step_slug')
   AND o.system_id = sqlc.arg('system_id') AND o.slot_name = sqlc.arg('slot_name')
-  AND o.source_digest = sqlc.arg('source_digest')
+  AND o.binding_id = sqlc.arg('binding_id') AND o.source_digest = sqlc.arg('source_digest')
   AND o.generation = sqlc.arg('generation') AND o.claim_token IS NOT NULL;
 
 -- name: ClaimPostgresCapture :one
@@ -17235,7 +17236,7 @@ WHERE o.organization_id = sqlc.arg('organization_id')
   AND o.data_source_ref_id = sqlc.arg('data_source_ref_id')
   AND o.source_step_slug = sqlc.arg('source_step_slug')
   AND o.system_id = sqlc.arg('system_id') AND o.slot_name = sqlc.arg('slot_name')
-  AND o.source_digest = sqlc.arg('source_digest')
+  AND o.binding_id = sqlc.arg('binding_id') AND o.source_digest = sqlc.arg('source_digest')
   AND o.generation = sqlc.arg('generation')
   AND ((o.claim_token IS NULL AND sqlc.narg('previous_digest')::bytea IS NULL)
        OR pg_catalog.sha256(pg_catalog.uuid_send(o.claim_token)) = sqlc.narg('previous_digest')::bytea)
@@ -17372,7 +17373,7 @@ SELECT EXISTS (
       AND o.generation = sqlc.arg('generation')
       AND o.claim_token IS NOT DISTINCT FROM sqlc.narg('claim_token')::uuid
       AND o.system_id = sqlc.arg('system_id') AND o.slot_name = sqlc.arg('slot_name')
-      AND o.source_digest = sqlc.arg('source_digest')
+      AND o.binding_id = sqlc.arg('binding_id') AND o.source_digest = sqlc.arg('source_digest')
       AND o.source_step_slug = sqlc.arg('source_step_slug')
       AND org.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
       AND e.slug = sqlc.arg('environment_slug') AND ref.slug = sqlc.arg('ref_slug')
