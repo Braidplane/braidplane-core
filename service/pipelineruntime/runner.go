@@ -2400,7 +2400,8 @@ func (r *Runner) Run(
 					ReasonCode: sinkReasonCode,
 					Contract:   contractFailureDiagnostic(execErr),
 				}
-				if sinkReasonCode == pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain {
+				// A rejected acknowledgement can follow a queued or partially applied write.
+				if sinkReasonCode == pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain || xerror.Is(execErr, xerror.HTTPAcknowledgementRejected()) {
 					sinkFailure.OutcomeUncertain = true
 					sinkFailure.AutomaticRetryProhibited = true
 				}
@@ -2417,7 +2418,7 @@ func (r *Runner) Run(
 					sinkFailure.Error = dataSourceFailureSummary(execErr, sinkReasonCode)
 					sinkFailure.DataSourceSlug = string(sinkDSSlug)
 					sinkFailure.ActionHint = dataSourceActionHint(execErr)
-					if sinkFailure.ReasonCode == pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain {
+					if sinkFailure.ReasonCode == pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain && !xerror.Is(execErr, xerror.HTTPAcknowledgementUncertain()) {
 						sinkFailure.ActionHint = uncertainWriteHint(sinkRuntimeInput)
 					} else if sinkReasonCode == pipelinerun.FailureReasonCodeDataSourceConnectionFailed && xerror.As(execErr, &progress) && progress.Unresolved > 0 {
 						sinkFailure.ActionHint = "Check the affected records at the destination before retrying."
@@ -3365,7 +3366,7 @@ func sinkFailureReasonCode(
 	failureKind string,
 ) pipelinerun.FailureReasonCode {
 	switch {
-	case xerror.Is(err, writegate.ErrAcknowledgementUncertain):
+	case xerror.Is(err, writegate.ErrAcknowledgementUncertain), xerror.Is(err, xerror.HTTPAcknowledgementUncertain()):
 		return pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain
 	case xerror.Is(err, xerror.DestinationConstraintViolation()):
 		return pipelinerun.FailureReasonCodeDestinationConstraintViolation
