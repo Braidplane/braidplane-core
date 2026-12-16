@@ -274,6 +274,41 @@ func TestFeedbackAfterCommit(t *testing.T) {
 		return retry.Reader.Complete(ctx, retry.Batch)
 	}))
 	confirmed(initial.End)
+	for _, phase := range []string{"after poll claim", "before feedback"} {
+		t.Run("endpoint changed "+phase, func(t *testing.T) {
+			changed := false
+			attempt := providercall.WithCheck(ctx, func(child context.Context) error {
+				if changed {
+					return nil
+				}
+				if phase == "before feedback" {
+					// START_REPLICATION has succeeded once the slot is active.
+					var active bool
+					if err := admin.QueryRow(child, "SELECT active FROM pg_replication_slots WHERE slot_name=$1", setup.Slot).Scan(&active); err != nil || !active {
+						return err
+					}
+				}
+				tag, err := pool.Exec(child, `UPDATE data_sources SET config='{}' WHERE id=$1
+ AND EXISTS (SELECT 1 FROM postgres_capture_owners WHERE data_source_id=$1 AND slot_name=$2 AND claim_token IS NOT NULL)`, owner.DataSourceID, setup.Slot)
+				changed = tag.RowsAffected() == 1
+				return err
+			})
+			rejected, d, err := store.ReadPostgres(attempt, manager, request, credentials)
+			_, restoreErr := pool.Exec(ctx, "UPDATE data_sources SET config=$1 WHERE id=$2", config, owner.DataSourceID)
+			require.NoError(t, restoreErr)
+			require.True(t, changed)
+			require.ErrorIs(t, err, postgrescapture.ErrOwnership)
+			require.Nil(t, d)
+			require.Zero(t, rejected)
+			require.Eventually(t, func() bool {
+				var idle bool
+				return admin.QueryRow(ctx, "SELECT NOT active FROM pg_replication_slots WHERE slot_name=$1", setup.Slot).Scan(&idle) == nil && idle
+			}, 5*time.Second, 20*time.Millisecond)
+			var flush string
+			require.NoError(t, admin.QueryRow(ctx, "SELECT confirmed_flush_lsn::text FROM pg_replication_slots WHERE slot_name=$1", setup.Slot).Scan(&flush))
+			require.Equal(t, fmt.Sprintf("%X/%X", initial.End>>32, initial.End&0xffffffff), flush)
+		})
+	}
 	require.Nil(t, poll())
 	confirmed(retry.Batch.End)
 }

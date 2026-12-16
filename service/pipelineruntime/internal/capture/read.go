@@ -75,7 +75,14 @@ func (s *Store) Read(ctx context.Context, owner postgrescapture.Owner, generatio
 			}
 		}
 	}()
-	rows, batch, err := read(ctx, progress)
+	// A replacement reader can fence this token after progress returns.
+	guarded := providercall.WithAdditionalCheck(ctx, func(child context.Context) error {
+		if reader.store == nil {
+			return nil
+		}
+		return verify(child, reader.key)
+	})
+	rows, batch, err := read(guarded, progress)
 	called = true // Do not allow a retained callback to acquire a new claim.
 	if err != nil {
 		return result.SQLResult{}, nil, err
