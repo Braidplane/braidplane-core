@@ -5,7 +5,7 @@
 the [current published version](https://baseline.openssf.org/) on the assessment date.
 We chose Level 1 because Community Core has one named maintainer, accepts
 public contributions and has yet to declare a support window for this candidate.
-We count public prereleases as releases. Of 24 requirements, 19 are met, one is unmet, three remain unverified and
+We count public prereleases as releases. Of 24 requirements, 19 are met, two are unmet, two remain unverified and
 one does not apply. We make no conformance claim.
 
 ## Evidence boundaries
@@ -61,9 +61,9 @@ Keep sensitive evidence private under [the security policy](../SECURITY.md).
 | OSPS-DO-01.01 | Met | The tagged guides cover the basic workflows advertised in the candidate README. See the [guide map](#guide-map). |
 | OSPS-DO-02.01 | Met | SUPPORT.md explains where to file a defect, what environment details to include and how to provide a synthetic reproduction. |
 | OSPS-LE-02.01 | Met | Core source uses [Apache-2.0](https://opensource.org/license/apache-2-0). doc/RELEASE_RIGHTS.md distinguishes third-party terms and trademarks. |
-| OSPS-LE-02.02 | Unverified | The release inventories leave license determinations unresolved and lack separate binary inventories. Reconcile shipped components against notices and confirm eligible terms for each artifact on both platforms. |
+| OSPS-LE-02.02 | Unverified | Core, Caddy and PostgreSQL have eligible upstream terms. The [release license checks](#release-license-checks) leave bundled components unresolved. Match remaining terms to the shipped versions and record an OSI or FSF basis for each image on both platforms. |
 | OSPS-LE-03.01 | Met | The candidate root LICENSE contains Apache License 2.0. |
-| OSPS-LE-03.02 | Unverified | Both source tags include Core’s LICENSE. Check each shipped license against the released source or accompanying license files and record its location for both platforms, including Edge and PostgreSQL images. |
+| OSPS-LE-03.02 | Unmet | Neither platform supplies the PostgreSQL server license in the [required locations](#release-license-checks). Include the matching upstream COPYRIGHT in the released source or a LICENSE directory alongside the assets. Verify the text and location in both replacement bundles and review the remaining notices. |
 | OSPS-VM-02.01 | Met | SECURITY.md gives an email address, private GitHub reporting route, triage owner and disclosure process. Contact publication does not establish mailbox delivery or response times. |
 
 ### Source and dependencies
@@ -123,8 +123,64 @@ operator examples and third-party references.
   HTTPS redirect check.
 - For each pinned GHCR digest we ran `docker buildx imagetools inspect --raw`
   with the image reference. All 12 raw manifest hashes matched across AMD64 and
-  ARM64. This checks registry distribution at the manifest level. We did not
-  download every layer or repeat the license review.
+  ARM64. The separate license check below covers the layers.
+
+### Release license checks
+
+We used the [OpenSSF release asset criteria](https://baseline.openssf.org/versions/2026-08-28#osps-le-0202)
+for the installation bundles and the six images per platform. We included
+software that ships inside the images because Core's [NOTICE](https://github.com/Braidplane/braidplane-core/blob/48c4ccced01c285b7985e8e3f89bf4bab073e1b7/NOTICE)
+preserves third-party terms. These findings concern rc.53 only. They do not
+establish legal compliance or a license violation.
+
+We matched all 16 uploads and 12 image manifests to the #156 pins. For each
+manifest we checked the configuration and compressed layer sizes and SHA-256
+digests, then read the layers in order, applying replacements and deletions.
+Each platform had 70 layer references. We did not run any image.
+
+We used `scripts.verify_core_attestation` with the pinned signer and run
+identities to verify all 12 SPDX attestations again. Each subject matched
+the expected image name and digest. The counts agree with the
+[#156 SPDX table](https://github.com/Braidplane/braidplane-core/blob/cfd3aa3835bfb715c258d0936170ce5756a42bd2/doc/CORE_RELEASE_AUTOMATION.md#spdx-findings).
+Of 1,818 package entries, 1,432 reported `NOASSERTION` for the declared license
+and 1,780 for the concluded license. Repeated entries count separately.
+
+#### What recipients get
+
+Both installers have root LICENSE and NOTICE files identical to the tagged
+source. In the table, image paths are relative to `/usr/share/licenses/braidplane/`
+unless absolute. The findings apply to both AMD64 and ARM64.
+
+| Images | Evidence in the final filesystems |
+| --- | --- |
+| Backend, frontend, migrate and CLI | LICENSE, NOTICE, THIRD_PARTY_NOTICES.txt, SOURCE_AVAILABILITY.txt and MPL_SOURCES.sha256 matched the tagged files byte for byte. All ten source ZIPs under sources/ matched the published hashes in each image. |
+| Edge | caddy.LICENSE matched Core's Apache-2.0 text. The image also supplied klauspost-compress.LICENSE, golang-x-net.LICENSE and caddy.buildinfo. All 147 dependency names and versions in the build record matched SPDX after applying its two replacements. |
+| PostgreSQL | Both inventories identify PostgreSQL 18.7. Neither image contained a standalone server license file. The license text embedded in `/usr/local/bin/psql` matched the [18.7 COPYRIGHT](https://github.com/postgres/postgres/blob/REL_18_7/COPYRIGHT) after substituting 2025 for the upstream ending year of 2026. |
+
+#### Eligibility and delivery decisions
+
+[Apache-2.0](https://opensource.org/license/apache-2-0) and the
+[PostgreSQL License](https://opensource.org/license/postgresql) are OSI-approved.
+For the four Core images we compared distinct SPDX Go package names and versions
+with headings in THIRD_PARTY_NOTICES.txt. Excluding Core and the Go standard
+library, all matched. The backend had 188 matches on AMD64 and 187 on ARM64.
+Frontend had 78, migrate 61 and CLI 64 on each platform.
+
+A name and version match locates a notice. It does not resolve every license.
+For example, the Edge inventories split the mailcap declaration into
+`LicenseRef-Domain` and `LicenseRef-Public`. Both extracted texts say
+`NOASSERTION`. Review the actual package terms, including inherited OS packages
+and Caddy dependencies, against the [release rights checklist](RELEASE_RIGHTS.md).
+An unresolved scanner entry alone is no evidence of an ineligible license.
+
+For [license delivery](https://baseline.openssf.org/versions/2026-08-28#osps-le-0302),
+we checked the tagged source, downloads and image contents for license files,
+PostgreSQL attribution and grant text. The PostgreSQL passage in the source
+notices covers data used by `github.com/jackc/pgerrcode` through 2019.
+It does not identify the distributed server. The text inside the client
+binary falls outside the specified source or accompanying license files.
+That missing location is enough to fail this check independently of the
+remaining eligibility review.
 
 ### Guide map
 
