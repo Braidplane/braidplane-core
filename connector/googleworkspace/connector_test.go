@@ -210,11 +210,11 @@ func TestUpdateLiteralAndBoundRows(t *testing.T) {
 				require.Len(t, request.Data, 1)
 				data := request.Data[0]
 				require.Equal(t, "ROWS", data.MajorDimension)
-				require.Equal(t, &sheets.GridRange{StartRowIndex: 1, EndRowIndex: 3, StartColumnIndex: 1, EndColumnIndex: 3}, data.DataFilter.GridRange)
-				require.Equal(t, [][]any{{"=SUM(A1:A3)", ""}, {true, float64(3)}}, data.Values)
-				return worksheetUpdateResponse(t, data.DataFilter, 2, 2), nil
+				require.Equal(t, &sheets.GridRange{StartRowIndex: 1, EndRowIndex: 3, StartColumnIndex: 1, EndColumnIndex: 4}, data.DataFilter.GridRange)
+				require.Equal(t, [][]any{{"=SUM(A1:A3)", "", "9007199254740993"}, {true, float64(3), "00123"}}, data.Values)
+				return worksheetUpdateResponse(t, data.DataFilter, 2, 3), nil
 			})
-			rows := `[{"a":"=SUM(A1:A3)","b":null,"ignored":{"nested":1}},{"a":true,"b":3}]`
+			rows := `[{"a":"=SUM(A1:A3)","b":null,"id":"9007199254740993","ignored":{"nested":1}},{"a":true,"b":3,"id":"00123"}]`
 			params := map[string]types.TypedParam{}
 			if bound {
 				var input []map[string]any
@@ -222,7 +222,7 @@ func TestUpdateLiteralAndBoundRows(t *testing.T) {
 				params["input"] = types.TypedParam{Value: input}
 				rows = `"{{input}}"`
 			}
-			res, err := conn.Execute(t.Context(), json.RawMessage(`{"type":"google_workspace","resource":"spreadsheet","spreadsheet_id":"book","operation":"update","worksheet_id":0,"range":"B2:C3","columns":["a","b"],"rows":`+rows+`}`), params)
+			res, err := conn.Execute(t.Context(), json.RawMessage(`{"type":"google_workspace","resource":"spreadsheet","spreadsheet_id":"book","operation":"update","worksheet_id":0,"range":"B2:D3","columns":["a","b","id"],"rows":`+rows+`}`), params)
 			require.NoError(t, err)
 			require.NoError(t, res.Error())
 			require.Equal(t, 1, writes)

@@ -80,6 +80,12 @@ Reads require unique nonblank string column headers in the first selected row.
 An update writes the exact rectangle. Pass `columns` and `rows`. Use
 `rows: "{{input}}"` to write rows from the pipeline.
 
+Pass IDs as strings, for example `{"id":"9007199254740993"}` or `{"id":"00123"}`.
+[Sheets accepts numbers as doubles](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values#ValueRange),
+so long numeric IDs can lose digits. RAW writes keep strings as text, even
+when they start with `=`. A mapped `null` clears the cell. If a row omits
+a mapped key, Core rejects the entire update before contacting Sheets.
+
 Renaming a tab keeps saved reads and updates on that tab. Writes follow cell
 coordinates when someone sorts or moves rows. Reserve the destination range
 for the pipeline and check its contents before retrying an unconfirmed update.
