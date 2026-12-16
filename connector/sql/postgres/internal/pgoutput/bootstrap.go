@@ -13,6 +13,7 @@ import (
 // or reuse a slot automatically.
 type Setup struct {
 	Slot, Publication, Schema, Table string
+	MaxResultRows                    int
 }
 
 // Baseline is a complete but still volatile snapshot. Save Data and End
@@ -119,7 +120,7 @@ func (s Setup) Create(ctx context.Context, exporter, reader *pgx.Conn, approve f
 	if err != nil {
 		return Baseline{}, err
 	}
-	rows, err := current.Snapshot.Copy(ctx, tx)
+	rows, err := current.Snapshot.Copy(ctx, tx, s.MaxResultRows)
 	if err != nil {
 		return Baseline{}, err
 	}
