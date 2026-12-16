@@ -121,6 +121,8 @@ class InstallationDatabaseTest(unittest.TestCase):
             old_execution = old_execution.replace(capability, "")
         self.psql(old_execution)
         self.psql("SET ROLE braidplane_migrator;\n" + migrations[-1].read_text())
+        before = self.psql("SELECT has_function_privilege('braidplane_executor', 'public.check_postgres_capture_poll(uuid,uuid,uuid,uuid,text,text,jsonb,text,timestamptz,bytea)', 'EXECUTE');")
+        self.assertEqual(before.stdout.strip(), "f")
         before = self.psql("SELECT has_function_privilege('braidplane_executor', 'public.check_postgres_capture_preview(uuid,uuid,text,text,jsonb,text,timestamptz)', 'EXECUTE');")
         self.assertEqual(before.stdout.strip(), "f")
         before = self.psql("SELECT has_function_privilege('braidplane_executor', 'public.begin_retained_file(uuid,uuid,text,bigint,timestamptz)', 'EXECUTE');")
@@ -148,6 +150,7 @@ class InstallationDatabaseTest(unittest.TestCase):
             "complete_execution_request(uuid,uuid,bytea,boolean)", "execution_request_metrics()",
             "connector_execution_admission_metrics()",
             "check_connector_dispatch(uuid,uuid,text,text,text,jsonb,text,timestamptz,boolean)",
+            "check_postgres_capture_poll(uuid,uuid,uuid,uuid,text,text,jsonb,text,timestamptz,bytea)",
             "check_postgres_capture_preview(uuid,uuid,text,text,jsonb,text,timestamptz)",
             "check_reviewed_backend_dispatch(uuid,uuid)",
             "claimed_reviewed_backend_authorization(uuid,uuid)",
@@ -277,6 +280,7 @@ class InstallationDatabaseTest(unittest.TestCase):
                     "SELECT * FROM github_app_installations", "SELECT * FROM github_app_repositories",
                     "SELECT * FROM organization_gitlab_connections", "SELECT * FROM credential_oauth_grants",
                     "SELECT * FROM delegated_pipeline_connector_attempts", "SELECT webhook_replay_provider_digest(NULL, '')",
+                    "SELECT * FROM postgres_capture_polls", "SELECT * FROM postgres_capture_checkpoints",
                     "SELECT * FROM credentials", "SELECT * FROM user_sessions", "SELECT * FROM execution_requests",
                     "CREATE TABLE public.forbidden(id int)", "DELETE FROM core_schema_migrations",
                     "SELECT * FROM claim_execution_request(gen_random_uuid())",

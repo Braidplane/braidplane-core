@@ -73,6 +73,7 @@ GRANT EXECUTE ON FUNCTION
     public.check_ftp_artifact_read(uuid, uuid, uuid, bigint, bigint, timestamptz, jsonb, text, text, bigint, text),
     public.check_ftp_artifact_read(uuid, uuid, uuid, bigint, bigint, timestamptz, jsonb, text, text, bigint, text, bigint),
     public.ftp_artifact_completion_authority(uuid, uuid, bigint, text, uuid, bigint),
+    public.check_postgres_capture_poll(uuid, uuid, uuid, uuid, text, text, jsonb, text, timestamptz, bytea),
     public.check_postgres_capture_preview(uuid, uuid, text, text, jsonb, text, timestamptz),
     public.ftp_artifact_producer_authority(uuid, uuid, bigint, text, text)
 TO :"executor_role";

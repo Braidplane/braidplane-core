@@ -14022,6 +14022,32 @@ JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id AND
 WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.slug = sqlc.arg('environment_slug')
     AND r.pipeline_slug = sqlc.arg('pipeline_slug') AND r.digest = sqlc.arg('digest');
 
+-- name: BindPostgresCapturePoll :execrows
+-- Run in the transaction that creates the request. A poll cannot bootstrap
+-- an empty generation or replace a reader already delivering a batch.
+INSERT INTO postgres_capture_polls (request_id, organization_id, generation, binding_id, checkpoint_end)
+SELECT r.id, r.organization_id, o.generation, o.binding_id, k.end_lsn
+FROM execution_requests r
+JOIN postgres_capture_owners o ON o.organization_id = r.organization_id AND o.data_source_id = r.data_source_id
+JOIN postgres_capture_checkpoints k ON k.generation = o.generation AND k.organization_id = o.organization_id
+    AND k.binding_id = o.binding_id
+WHERE r.id = sqlc.arg('request_id')::uuid AND r.organization_id = sqlc.arg('organization_id')
+  AND r.kind = 'postgres_capture_poll' AND r.state = 'pending' AND r.cancel_requested_at IS NULL
+  AND r.deadline_at > clock_timestamp() AND r.expires_at > clock_timestamp()
+  AND o.generation = sqlc.arg('generation') AND o.source_digest = sqlc.arg('source_digest')
+  AND o.claim_token IS NULL AND o.pipeline_version_id IS NOT NULL
+FOR SHARE OF r, o, k
+ON CONFLICT (request_id) DO NOTHING;
+
+-- name: CheckPostgresCapturePoll :one
+SELECT check_postgres_capture_poll(
+    sqlc.arg('request_id')::uuid, sqlc.arg('expected_claim_token')::uuid,
+    sqlc.arg('generation')::uuid, sqlc.narg('reader_token')::uuid,
+    sqlc.arg('organization_slug')::text, sqlc.arg('data_source_slug')::text,
+    sqlc.arg('expected_config')::jsonb, sqlc.arg('credential_slug')::text,
+    sqlc.arg('credential_updated_at')::timestamptz, sqlc.arg('source_digest')::bytea
+)::boolean AS allowed;
+
 -- name: CheckPostgresCapturePreview :one
 SELECT check_postgres_capture_preview(
     sqlc.arg('request_id')::uuid, sqlc.arg('expected_claim_token')::uuid,
