@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/xuri/excelize/v2"
 
 	"github.com/Braidplane/braidplane-core/connector/filedata"
 	"github.com/Braidplane/braidplane-core/connector/types"
@@ -63,6 +64,49 @@ func TestAdapterExecuteReadBuildsFilePayloadMetadata(t *testing.T) {
 	assert.Equal(t, "file", result.Format)
 	assert.Equal(t, "archive.bin", result.File.Filename)
 	assert.Equal(t, []byte{0, 1, 2}, result.Content)
+}
+
+func TestLiteralNumbersReachRemoteFilesWithoutRounding(t *testing.T) {
+	t.Parallel()
+	const rows = `[{"amount":1234567890.123456789,"id":9007199254740993}]`
+	stmt, err := DecodeStatement([]byte(`{"operation":"write","content":` + rows + `}`))
+	require.NoError(t, err)
+	adapter := Adapter{ConnectorName: "Test"}
+	provider := &fakeProvider{files: map[string]fakeFile{}}
+	for _, target := range []string{"orders.json", "orders.csv", "orders.xlsx"} {
+		_, err := adapter.ExecuteWrite(t.Context(), provider, target, stmt)
+		require.NoError(t, err)
+	}
+	assert.Equal(t, rows, string(provider.files["orders.json"].content))
+	assert.Equal(t, "amount,id\n1234567890.123456789,9007199254740993\n", string(provider.files["orders.csv"].content))
+
+	book, err := excelize.OpenReader(bytes.NewReader(provider.files["orders.xlsx"].content))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, book.Close()) }()
+	for cell, want := range map[string]string{"A2": "1234567890.123456789", "B2": "9007199254740993"} {
+		raw, err := book.GetCellValue("Sheet1", cell, excelize.Options{RawCellValue: true})
+		require.NoError(t, err)
+		assert.Equal(t, want, raw)
+		kind, err := book.GetCellType("Sheet1", cell)
+		require.NoError(t, err)
+		assert.Contains(t, []excelize.CellType{excelize.CellTypeUnset, excelize.CellTypeNumber}, kind)
+	}
+}
+
+func TestSpreadsheetRejectsOverflowBeforeWriting(t *testing.T) {
+	t.Parallel()
+	stmt, err := DecodeStatement([]byte(`{"operation":"write","content":[{"value":1e309}]}`))
+	require.NoError(t, err)
+	adapter := Adapter{ConnectorName: "Test"}
+	provider := &fakeProvider{files: map[string]fakeFile{}}
+	_, err = adapter.ExecuteWrite(t.Context(), provider, "orders.xlsx", stmt)
+	require.ErrorIs(t, err, xerror.InvalidInput(xerror.Query))
+	require.Empty(t, provider.files)
+	for _, target := range []string{"orders.json", "orders.csv"} {
+		_, err = adapter.ExecuteWrite(t.Context(), provider, target, stmt)
+		require.NoError(t, err)
+		assert.Contains(t, string(provider.files[target].content), "1e309")
+	}
 }
 
 func TestAdapterExecuteWriteSerializesJSONAndPassesMetadata(t *testing.T) {

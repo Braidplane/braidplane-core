@@ -8,6 +8,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/connector/filedata"
 	"github.com/Braidplane/braidplane-core/connector/param"
+	"github.com/Braidplane/braidplane-core/pkg/jsonvalue"
 	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -50,13 +51,14 @@ type WriteOverrideOptions struct {
 // DecodeStatement unmarshals a remote-file statement and records whether
 // content was explicitly supplied, including a JSON null.
 func DecodeStatement(raw json.RawMessage) (Statement, error) {
-	var stmt Statement
-	if err := json.Unmarshal(raw, &stmt); err != nil {
+	var rawQuery map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &rawQuery); err != nil {
 		return Statement{}, err
 	}
-
-	var rawQuery map[string]json.RawMessage
-	_ = json.Unmarshal(raw, &rawQuery)
+	var stmt Statement
+	if err := jsonvalue.Unmarshal(raw, &stmt); err != nil {
+		return Statement{}, err
+	}
 	_, stmt.ContentSet = rawQuery["content"]
 
 	return stmt, nil

@@ -30,6 +30,10 @@ metadata. Adapters use [`xerror`](../pkg/xerror/xerror.go) for typed failures su
 operations, connection failures and limit violations. Callers check both the
 returned error and `ExecutionResult.Error()` according to the existing contract.
 
+S3, FTP and Git share a file writer. It preserves numeric literals in JSON
+and CSV and rejects numbers too large for a numeric workbook cell before
+upload. Use strings for IDs that a spreadsheet application might round.
+
 The private [PostgreSQL change reader](../connector/postgres_capture.go)
 uses the connector factory to resolve credentials for each call. It opens
 dedicated sessions outside the SQL pool. The setup preview checks the
