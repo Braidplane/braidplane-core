@@ -5,10 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Braidplane/braidplane-core/connector/bigquery"
+	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/connector/git"
-	"github.com/Braidplane/braidplane-core/connector/mongo"
-	"github.com/Braidplane/braidplane-core/connector/sql/snowflake"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/uuid"
 	"github.com/Braidplane/braidplane-core/postgres"
@@ -97,25 +95,11 @@ func validDelegatedSavedQuery(payload queriessvc.ConnectorExecutionRequest) bool
 	if payload.DelegatedQuery.GitLab != nil && payload.DelegatedQuery.GitLab.AccountID == "" {
 		return false
 	}
-	if payload.DataSourceType == model.DataSourceTypeBigQuery && !bigquery.SupportsDelegatedSavedRead(payload.ConfigJSON, payload.StatementJSON) {
-		return false
-	}
-	if payload.DataSourceType == model.DataSourceTypeSnowflake && !snowflake.SupportsDelegatedSavedRead(payload.ConfigJSON, payload.StatementJSON) {
-		return false
-	}
-	if payload.DataSourceType == model.DataSourceTypeGit && !git.SupportsGuardedHTTPSRead(payload.ConfigJSON) && !git.SupportsGuardedSSHRead(payload.ConfigJSON) {
-		return false
-	}
-	if payload.DataSourceType == model.DataSourceTypeMongoDB {
-		if _, ok := mongo.DelegatedSavedReadCollection(payload.StatementJSON); !ok || !mongo.SupportsGuardedRead(payload.ConfigJSON) {
-			return false
-		}
-	}
 	return payload.DelegatedQuery.Slug != "" &&
-		!payload.DelegatedQuery.UpdatedAt.IsZero() && queriessvc.SupportsDelegatedSavedQuery(payload.DataSourceType) &&
+		!payload.DelegatedQuery.UpdatedAt.IsZero() &&
 		payload.Limits.ReadOnly && payload.Limits.MaxFileBytes == 0 &&
 		!payload.ReconcileOnly && !payload.SinkExecution && payload.HTTPRecordUpdate == nil &&
-		payload.ResourceScope == nil && queriessvc.DirectOperationIsReadOnly(payload.DataSourceType, payload.StatementJSON)
+		payload.ResourceScope == nil && connector.SupportsDelegatedSavedRead(payload.DataSourceType, payload.ConfigJSON, payload.StatementJSON)
 }
 
 func (b *Broker) bindDelegatedSavedQuery(ctx context.Context, tx postgres.DBTX, id uuid.UUID, payload queriessvc.ConnectorExecutionRequest) error {

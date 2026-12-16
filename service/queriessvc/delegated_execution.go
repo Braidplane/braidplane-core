@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/connector/bigquery"
 	bigqueryclient "github.com/Braidplane/braidplane-core/connector/bigquery/client"
 	"github.com/Braidplane/braidplane-core/connector/git"
@@ -40,15 +41,9 @@ func SavedQueryAuthorization(org, source, query slug.Slug, actor model.EventActo
 	}, actor)
 }
 
+// SupportsDelegatedSavedQuery reports whether the connector supports delegated saved reads.
 func SupportsDelegatedSavedQuery(dsType model.DataSourceType) bool {
-	switch dsType {
-	case model.DataSourceTypeHTTP, model.DataSourceTypeMySQL, model.DataSourceTypePostgres, model.DataSourceTypeHubSpot, model.DataSourceTypeStripe, model.DataSourceTypeS3, model.DataSourceTypeFTP,
-		model.DataSourceTypeGit, model.DataSourceTypeGithub, model.DataSourceTypeGitlab, model.DataSourceTypeGoogleWorkspace, model.DataSourceTypeBigQuery,
-		model.DataSourceTypeMongoDB, model.DataSourceTypeSnowflake:
-		return true
-	default:
-		return false
-	}
+	return connector.SupportsDelegatedSavedQuery(dsType)
 }
 
 func supportsQueuedBigQuery(config, statement []byte, sink bool) bool {
@@ -176,15 +171,8 @@ func (s *service) resolveDelegatedQueryCredential(ctx context.Context, org, sour
 	ds *datasourcessvc.DataSource, prepared *preparedExecution, actor model.EventActor,
 ) (context.Context, credentialssvc.RuntimeCredential, error) {
 	query := prepared.savedQuery
-	if query == nil || !SupportsDelegatedSavedQuery(ds.Type) || !DirectOperationIsReadOnly(ds.Type, prepared.statementJSON) ||
-		!hasDelegatedQueryCredential(ds) || ds.Type == model.DataSourceTypeBigQuery && !bigquery.SupportsDelegatedSavedRead(ds.Config, prepared.statementJSON) ||
-		ds.Type == model.DataSourceTypeSnowflake && !snowflake.SupportsDelegatedSavedRead(ds.Config, prepared.statementJSON) {
+	if query == nil || !connector.SupportsDelegatedSavedRead(ds.Type, ds.Config, prepared.statementJSON) || !hasDelegatedQueryCredential(ds) {
 		return ctx, credentialssvc.RuntimeCredential{}, ErrDelegatedQueryUnavailable
-	}
-	if ds.Type == model.DataSourceTypeMongoDB {
-		if _, ok := mongo.DelegatedSavedReadCollection(prepared.statementJSON); !ok {
-			return ctx, credentialssvc.RuntimeCredential{}, ErrDelegatedQueryUnavailable
-		}
 	}
 	version := credentialssvc.RuntimeCredentialVersion(ds.Credential.Slug, ds.Credential.UpdatedAt)
 	connectionRevision := ds.ConnectionRevision
