@@ -445,7 +445,7 @@ func (c *Client) InsertRows(ctx context.Context, req InsertRowsRequest) (*Insert
 		attempt = &insertAttempt{guarded: guarded}
 		ctx = context.WithValue(ctx, insertAttemptKey{}, attempt)
 	}
-	response, body, err := callSDK(ctx, req.MaxRequestBytes, req.MaxResponseBytes, func(ctx context.Context) (*bigquery.TableDataInsertAllResponse, error) {
+	_, body, err := callSDK(ctx, req.MaxRequestBytes, req.MaxResponseBytes, func(ctx context.Context) (*bigquery.TableDataInsertAllResponse, error) {
 		return c.api.Tabledata.InsertAll(req.ProjectID, req.DatasetID, req.TableID, buildInsertRowsPayload(req)).Context(ctx).Do()
 	})
 	if err != nil {
@@ -454,14 +454,8 @@ func (c *Client) InsertRows(ctx context.Context, req InsertRowsRequest) (*Insert
 		}
 		return nil, err
 	}
-	if attempt != nil && guarded {
-		if err := checkInsertAcknowledgement(body, len(req.Rows)); err != nil {
-			return nil, err
-		}
-		return &InsertRowsResult{InsertedRows: len(req.Rows)}, nil
-	}
-	if len(response.InsertErrors) > 0 {
-		return nil, xerror.InvalidInput(xerror.Query).Detail("BigQuery insert rows failed")
+	if err := checkInsertAcknowledgement(body, len(req.Rows)); err != nil {
+		return nil, err
 	}
 	return &InsertRowsResult{InsertedRows: len(req.Rows)}, nil
 }

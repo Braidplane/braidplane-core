@@ -451,7 +451,7 @@ func handleInsertAll(w http.ResponseWriter, r *http.Request, st *store, datasetI
 		writeJSON(w, http.StatusNotFound, providerError("table not found"))
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{})
+	writeJSON(w, http.StatusOK, map[string]any{"kind": "bigquery#tableDataInsertAllResponse"})
 }
 
 func buildQueryResponse(st *store, req queryRequest) queryResponse {
