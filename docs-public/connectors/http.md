@@ -84,6 +84,51 @@ example endpoint contract, not a Braidplane-hosted demo API.
 }
 ```
 
+### Read one Open Mercato order
+
+For Open Mercato v0.10.1, use a test organization with the Sales module
+and an order with two lines. Create an HTTP connection with the site's
+HTTPS origin as `base_url` and `/api/sales/orders` as `health_path`.
+Use an API key with `sales.orders.view` and set `api_key_header` to
+`X-Api-Key`. Keep the key in the connection.
+
+Replace the example UUID with the order ID. This request reads one line
+per page so you can check that Core combines both pages.
+
+```json
+{
+  "type": "http",
+  "method": "GET",
+  "path": "/api/sales/order-lines",
+  "query_params": {"orderId": "00000000-0000-4000-8000-000000000001"},
+  "pagination": {
+    "page_param": "page",
+    "page_size_param": "pageSize",
+    "page_size": 1,
+    "records_path": "items",
+    "page_number_path": "page",
+    "total_pages_path": "totalPages",
+    "max_pages": 5,
+    "timeout_seconds": 25
+  }
+}
+```
+
+In `items`, look for two distinct line IDs with the same `order_id`.
+If the list is empty, check the UUID and the key's organization.
+
+When copying an order, check how the destination applies discounts. In
+the [local line test](https://github.com/Braidplane/braidplane-core/issues/38#issuecomment-7783799864),
+`discount_amount` was 2 USD for two units. Sending `discountAmount` of 2
+without `discountAmountBasis: "line"` doubled the discount to 4 USD.
+
+Keep automatic retries off for order creation. In the
+[duplicate test](https://github.com/Braidplane/braidplane-core/issues/38#issuecomment-7783860666),
+repeating the request returned HTTP 500. Changing the order number while
+keeping the same external reference created another order. After an
+uncertain write, check the order number, lines and totals in the intended
+organization before sending anything again.
+
 ## Write example
 
 Save this operation for a pipeline sink whose destination accepts a JSON
