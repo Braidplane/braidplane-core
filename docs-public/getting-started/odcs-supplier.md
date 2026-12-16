@@ -119,10 +119,16 @@ targets change. Set `PROJECT` and `ENVIRONMENT` to the same target slugs. Start 
 
 ```sh
 braidplane pipeline run start supplier-price-desk --project "$PROJECT" --environment "$ENVIRONMENT"
+```
+
+Set `RUN` to the returned slug. Wait for the run to finish.
+
+```sh
+braidplane pipeline run watch "$RUN" --project "$PROJECT" --environment "$ENVIRONMENT" --output text
 braidplane pipeline run get "$RUN" --project "$PROJECT" --environment "$ENVIRONMENT" --output json
 ```
 
-Set `RUN` to the returned slug before the second command. Match the executed
+Require terminal status `succeeded` before checking prices. Match the executed
 version to the reviewed deployment. Query the disposable destination with
 a separate read connection, binding the synthetic organization slug to `$1`.
 
