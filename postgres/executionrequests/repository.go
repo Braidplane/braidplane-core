@@ -530,6 +530,27 @@ type DispatchAuthority struct {
 	ReadOnly                       bool
 }
 
+// CheckPostgresCapturePreview requires a versioned credential and the full source configuration.
+func (Repository) CheckPostgresCapturePreview(ctx context.Context, db postgres.DBTX, expected DispatchAuthority) (bool, error) {
+	if expected.Type != "postgres" || !expected.ReadOnly || len(expected.Config) == 0 ||
+		expected.CredentialSlug == nil || expected.CredentialUpdatedAt == nil {
+		return false, nil
+	}
+	allowed, err := dbgen.New(db).CheckPostgresCapturePreview(ctx, dbgen.CheckPostgresCapturePreviewParams{
+		RequestID:           pgtype.UUID{Bytes: expected.RequestID.UUID, Valid: true},
+		ExpectedClaimToken:  pgtype.UUID{Bytes: expected.ClaimToken.UUID, Valid: true},
+		OrganizationSlug:    expected.Organization,
+		DataSourceSlug:      expected.DataSource,
+		ExpectedConfig:      expected.Config,
+		CredentialSlug:      *expected.CredentialSlug,
+		CredentialUpdatedAt: pgtype.Timestamptz{Time: *expected.CredentialUpdatedAt, Valid: true},
+	})
+	if err != nil {
+		return false, xerror.Unexpected().With(err)
+	}
+	return allowed, nil
+}
+
 // CheckDispatch exposes only authority for the claimed UUID, never source data.
 func (Repository) CheckDispatch(ctx context.Context, db postgres.DBTX, expected DispatchAuthority) (bool, error) {
 	at := pgtype.Timestamptz{}

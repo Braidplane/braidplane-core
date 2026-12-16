@@ -121,6 +121,8 @@ class InstallationDatabaseTest(unittest.TestCase):
             old_execution = old_execution.replace(capability, "")
         self.psql(old_execution)
         self.psql("SET ROLE braidplane_migrator;\n" + migrations[-1].read_text())
+        before = self.psql("SELECT has_function_privilege('braidplane_executor', 'public.check_postgres_capture_preview(uuid,uuid,text,text,jsonb,text,timestamptz)', 'EXECUTE');")
+        self.assertEqual(before.stdout.strip(), "f")
         before = self.psql("SELECT has_function_privilege('braidplane_executor', 'public.begin_retained_file(uuid,uuid,text,bigint,timestamptz)', 'EXECUTE');")
         self.assertEqual(before.stdout.strip(), "f")
         before = self.psql("SELECT has_function_privilege('braidplane_executor', 'public.claimed_proposal_authorization(uuid,uuid)', 'EXECUTE');")
@@ -146,6 +148,7 @@ class InstallationDatabaseTest(unittest.TestCase):
             "complete_execution_request(uuid,uuid,bytea,boolean)", "execution_request_metrics()",
             "connector_execution_admission_metrics()",
             "check_connector_dispatch(uuid,uuid,text,text,text,jsonb,text,timestamptz,boolean)",
+            "check_postgres_capture_preview(uuid,uuid,text,text,jsonb,text,timestamptz)",
             "check_reviewed_backend_dispatch(uuid,uuid)",
             "claimed_reviewed_backend_authorization(uuid,uuid)",
             "claimed_proposal_authorization(uuid,uuid)", "snowflake_wif_ready(text,text,text,text)",

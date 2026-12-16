@@ -14022,6 +14022,14 @@ JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id AND
 WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.slug = sqlc.arg('environment_slug')
     AND r.pipeline_slug = sqlc.arg('pipeline_slug') AND r.digest = sqlc.arg('digest');
 
+-- name: CheckPostgresCapturePreview :one
+SELECT check_postgres_capture_preview(
+    sqlc.arg('request_id')::uuid, sqlc.arg('expected_claim_token')::uuid,
+    sqlc.arg('organization_slug')::text, sqlc.arg('data_source_slug')::text,
+    sqlc.arg('expected_config')::jsonb, sqlc.arg('credential_slug')::text,
+    sqlc.arg('credential_updated_at')::timestamptz
+)::boolean AS allowed;
+
 -- name: CheckConnectorDispatch :one
 SELECT check_connector_dispatch(
     sqlc.arg('request_id'), sqlc.arg('expected_claim_token')::uuid, sqlc.arg('organization_slug')::text,
