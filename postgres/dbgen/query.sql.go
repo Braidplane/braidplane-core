@@ -3250,6 +3250,7 @@ WITH eligible AS MATERIALIZED (
     FROM data_source_bindings b
     JOIN pipeline_specs p ON p.id = b.pipeline_spec_id AND p.deleted_at IS NULL
     JOIN data_sources d ON d.id = b.data_source_id
+    JOIN credentials c ON c.organization_id = d.organization_id AND c.id = d.credential_id
     JOIN project_environments pe ON pe.id = b.project_environment_id
     JOIN environments e ON e.id = pe.environment_id
     WHERE b.organization_id = $1
@@ -3258,7 +3259,7 @@ WITH eligible AS MATERIALIZED (
       AND b.data_source_ref_id = $5
       AND d.type = 'postgres' AND d.is_active AND d.deleted_at IS NULL
       AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
-    FOR SHARE OF b, p, d, pe, e
+    FOR SHARE OF b, p, d, c, pe, e
 )
 UPDATE postgres_capture_owners AS o
 SET claim_token = gen_random_uuid()

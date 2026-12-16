@@ -67,23 +67,34 @@ func (s *Store) ReadPostgres(ctx context.Context, manager *connector.Manager, p 
 }
 
 func (s *Store) sourceConfig(ctx context.Context, p Assignment, setup bool) ([]byte, error) {
-	id := p.Identity
 	var config []byte
 	err := s.txm.RunRead(ctx, func(ctx context.Context, db postgres.DBTX) error {
-		ds, err := datasources.New().FindBySlug(ctx, db, id.OrganizationSlug, id.DataSourceSlug)
-		if err != nil {
-			return err
-		}
-		digest := sha256.Sum256(ds.Config)
-		if !ds.IsActive || (setup && ds.ReadOnly) || ds.Type != id.DataSourceType || int64(ds.ID) != p.Owner.DataSourceID || hex.EncodeToString(digest[:]) != id.ConfigVersion {
-			return postgrescapture.ErrOwnership
-		}
-		c := ds.Credential
-		if c == nil || c.Kind != "static_secret" || c.Status != "active" || c.RevokedAt != nil || credentialssvc.RuntimeCredentialVersion(c.Slug, c.UpdatedAt) != id.CredentialVersion {
-			return postgrescapture.ErrOwnership
-		}
-		config = ds.Config
-		return nil
+		var err error
+		config, err = p.checkSource(ctx, db, setup)
+		return err
 	})
 	return config, err
+}
+
+// Check the physical binding in the caller's transaction so a refused
+// handoff also rolls back the claim transfer.
+func (p Assignment) checkSource(ctx context.Context, db postgres.DBTX, setup bool) ([]byte, error) {
+	if !p.matches() || (setup && p.Limits.ReadOnly) {
+		return nil, postgrescapture.ErrOwnership
+	}
+	id := p.Identity
+	ds, err := datasources.New().FindBySlug(ctx, db, id.OrganizationSlug, id.DataSourceSlug)
+	if err != nil {
+		return nil, err
+	}
+	digest := sha256.Sum256(ds.Config)
+	if !ds.IsActive || (setup && ds.ReadOnly) || ds.Type != id.DataSourceType || int64(ds.ID) != p.Owner.DataSourceID || hex.EncodeToString(digest[:]) != id.ConfigVersion {
+		return nil, postgrescapture.ErrOwnership
+	}
+	c := ds.Credential
+	if c == nil || c.Kind != "static_secret" || c.Status != "active" || c.RevokedAt != nil || credentialssvc.RuntimeCredentialVersion(c.Slug, c.UpdatedAt) != id.CredentialVersion {
+		return nil, postgrescapture.ErrOwnership
+	}
+
+	return ds.Config, nil
 }
