@@ -492,7 +492,7 @@ func resolveRuntimeValidationFieldValues(
 	if value, ok := row[fieldName]; ok {
 		// A literal connector column is valid on its own. If a nested
 		// root also exists, check the path consumed by decimal binding.
-		if root, _, nested := strings.Cut(fieldName, "."); nested {
+		if root, _, nested := strings.Cut(fieldName, "."); nested || strings.HasSuffix(root, "[]") {
 			switch row[strings.TrimSuffix(root, "[]")].(type) {
 			case map[string]any, []any:
 				return ResolveFieldPathValues(row, fieldName)
