@@ -326,7 +326,7 @@ func TestQueryKeepsDuplicateNamesAndTrailingEmptyPages(t *testing.T) {
 	require.Equal(t, 2, calls)
 }
 
-func TestQueryKeepsSchemaUpdatesWithinSharedBudget(t *testing.T) {
+func TestQueryRejectsSchemaChangesBetweenPages(t *testing.T) {
 	calls := 0
 	server := newTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
 		calls++
@@ -338,9 +338,19 @@ func TestQueryKeepsSchemaUpdatesWithinSharedBudget(t *testing.T) {
 	})
 	client := newBudgetTestClient(t, server.URL)
 	got, err := client.Query(transportsecurity.WithPlaintext(t.Context()), QueryRequest{ProjectID: "fixture", SQL: "SELECT id", MaxResponseBytes: 1024})
-	require.NoError(t, err)
-	require.Equal(t, []Field{{Name: "new", Type: "STRING"}}, got.Schema)
-	require.Equal(t, []map[string]any{{"old": "first"}, {"new": "second"}}, got.Rows)
+	require.ErrorIs(t, err, xerror.Unavailable(xerror.Query))
+	require.Nil(t, got)
+	require.Equal(t, 2, calls)
+}
+
+func TestQueryRejectsRowsWithoutSchema(t *testing.T) {
+	server := newTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"jobComplete":true,"rows":[{"f":[{"v":"first"}]}]}`)
+	})
+	client := newBudgetTestClient(t, server.URL)
+	got, err := client.Query(transportsecurity.WithPlaintext(t.Context()), QueryRequest{ProjectID: "fixture", SQL: "SELECT id"})
+	require.ErrorIs(t, err, xerror.Unavailable(xerror.Query))
+	require.Nil(t, got)
 }
 
 func newBudgetTestClient(t *testing.T, baseURL string) *Client {

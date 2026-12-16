@@ -334,11 +334,14 @@ func (c *Client) Query(ctx context.Context, req QueryRequest) (*QueryResult, err
 			if err != nil {
 				return nil, err
 			}
-			if guarded && len(queryResult.Schema) > 0 && len(fields) > 0 && !reflect.DeepEqual(queryResult.Schema, fields) {
+			if len(queryResult.Schema) > 0 && len(fields) > 0 && !reflect.DeepEqual(queryResult.Schema, fields) {
 				return nil, xerror.Unavailable(xerror.Query).Detail("BigQuery result schema changed between pages")
 			}
 			if queryResult.Schema == nil || len(fields) > 0 {
 				queryResult.Schema = fields
+			}
+			if len(rows) > 0 && len(queryResult.Schema) == 0 {
+				return nil, xerror.Unavailable(xerror.Query).WithPublicDetail("BigQuery query results are missing their schema.")
 			}
 			if err := appendProviderRows(queryResult, rows, req.MaxResultRows, &remainingRowBytes); err != nil {
 				return nil, err
