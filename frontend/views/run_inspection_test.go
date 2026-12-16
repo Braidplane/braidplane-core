@@ -184,6 +184,9 @@ func TestRunRecoveryWriteRequiresDeliveryEvidence(t *testing.T) {
 	failed := api.PipelineRunStepInputSnapshotSinkDeliveryOutcomeFailed
 	input.SinkDeliveryOutcome = &failed
 	require.Contains(t, runSinkRecoveryHint(input), "can attempt the write with retained inputs if the ledger has no prior claim")
+
+	input.SinkRecoveryHint = new("Check the original object version before recovery.")
+	require.Equal(t, *input.SinkRecoveryHint, runSinkRecoveryHint(input))
 }
 
 func TestRunInspectionRendersResourceScopeRejection(t *testing.T) {

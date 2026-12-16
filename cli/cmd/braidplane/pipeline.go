@@ -1510,15 +1510,18 @@ func (o pipelineRunOutput) WriteCLIText(writer io.Writer) error {
 		}
 		if input.SinkDeliveryOutcome != nil {
 			lines = append(lines, fmt.Sprintf("Sink %s delivery: %s", snapshot.Step, *input.SinkDeliveryOutcome))
-			evidence := pipelineruntimevars.SinkRecoveryEvidence{
-				Outcome:        string(ptr.Value(input.SinkDeliveryOutcome)),
-				Strategy:       string(ptr.Value(input.SinkReplayStrategy)),
-				EffectState:    string(ptr.Value(input.SinkEffectState)),
-				OperationType:  ptr.Value(input.OperationType),
-				SavedOperation: input.OperationRef != nil,
-				ParameterKeys:  input.ParameterKeys,
+			hint := strings.TrimSpace(ptr.Value(input.SinkRecoveryHint))
+			if hint == "" {
+				hint = (pipelineruntimevars.SinkRecoveryEvidence{
+					Outcome:        string(ptr.Value(input.SinkDeliveryOutcome)),
+					Strategy:       string(ptr.Value(input.SinkReplayStrategy)),
+					EffectState:    string(ptr.Value(input.SinkEffectState)),
+					OperationType:  ptr.Value(input.OperationType),
+					SavedOperation: input.OperationRef != nil,
+					ParameterKeys:  input.ParameterKeys,
+				}).Hint()
 			}
-			lines = append(lines, fmt.Sprintf("Sink %s recovery: %s", snapshot.Step, evidence.Hint()))
+			lines = append(lines, fmt.Sprintf("Sink %s recovery: %s", snapshot.Step, hint))
 		} else if ptr.Value(snapshot.Kind) == api.PipelineStepKindSink {
 			lines = append(lines, fmt.Sprintf("Sink %s delivery: unavailable", snapshot.Step))
 		}

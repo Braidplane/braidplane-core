@@ -1037,6 +1037,9 @@ func runSinkDeliveryLabel(input api.PipelineRunStepInputSnapshot) string {
 }
 
 func runSinkRecoveryHint(input api.PipelineRunStepInputSnapshot) string {
+	if hint := strings.TrimSpace(ptr.Value(input.SinkRecoveryHint)); input.SinkDeliveryOutcome != nil && hint != "" {
+		return hint
+	}
 	return pipelineruntime.SinkRecoveryEvidence{
 		Outcome:        string(ptr.Value(input.SinkDeliveryOutcome)),
 		Strategy:       string(ptr.Value(input.SinkReplayStrategy)),

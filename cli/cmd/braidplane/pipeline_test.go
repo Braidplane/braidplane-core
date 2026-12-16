@@ -4754,6 +4754,7 @@ func TestPipelineRunTextExplainsEachSinkAttempt(t *testing.T) {
  {"kind":"sink","step":"prices","input":{"sink_delivery_outcome":"confirmed","sink_replay_strategy":"idempotent_with_key","sink_replay_decision":"skip_ledger_succeeded"}},
  {"kind":"sink","step":"export","input":{"operation_type":"s3","parameter_keys":["overwrite"],"sink_delivery_outcome":"unknown","sink_replay_strategy":"naturally_idempotent"}},
  {"kind":"sink","step":"archive","input":{"sink_delivery_outcome":"unknown","sink_replay_strategy":"unsafe"}},
+ {"kind":"sink","step":"report","input":{"sink_delivery_outcome":"unknown","sink_recovery_hint":"Check the original object version before recovery."}},
  {"kind":"sink","step":"old"}
  ]}}`), &run))
 	var text bytes.Buffer
@@ -4764,6 +4765,7 @@ func TestPipelineRunTextExplainsEachSinkAttempt(t *testing.T) {
 	require.Contains(t, text.String(), "Sink export recovery: For a claimed S3 write, recovery can only read back")
 	require.Contains(t, text.String(), "The bytes, content type and user metadata must all match.")
 	require.Contains(t, text.String(), "Sink archive recovery: Recovery is blocked")
+	require.Contains(t, text.String(), "Sink report recovery: Check the original object version before recovery.")
 	require.Contains(t, text.String(), "Sink old delivery: unavailable")
 	require.NotContains(t, text.String(), "Sink read")
 	var encoded bytes.Buffer
