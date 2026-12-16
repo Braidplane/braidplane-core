@@ -27,12 +27,12 @@ func (s *Store) Read(ctx context.Context, owner postgrescapture.Owner, generatio
 		return result.SQLResult{}, nil, err
 	}
 
-	verify := func(ctx context.Context) error {
+	verify := func(ctx context.Context, key postgrescapture.ClaimKey) error {
 		return s.txm.RunRead(ctx, func(ctx context.Context, db postgres.DBTX) error {
-			return postgrescapture.VerifyScope(ctx, db, owner, generation, run)
+			return postgrescapture.VerifyScope(ctx, db, owner, key, run)
 		})
 	}
-	if err = verify(ctx); err != nil {
+	if err = verify(ctx, postgrescapture.ClaimKey{OrganizationID: owner.OrganizationID, Generation: generation}); err != nil {
 		return result.SQLResult{}, nil, err
 	}
 	if err = providercall.CheckDispatch(ctx); err != nil {
@@ -57,7 +57,7 @@ func (s *Store) Read(ctx context.Context, owner postgrescapture.Owner, generatio
 			reader, claimErr = s.Resume(child, owner, generation)
 		}
 		if claimErr == nil {
-			claimErr = verify(child)
+			claimErr = verify(child, reader.key)
 		}
 		if claimErr == nil {
 			claimErr = providercall.Check(child)
@@ -86,7 +86,7 @@ func (s *Store) Read(ctx context.Context, owner postgrescapture.Owner, generatio
 	if reader.End() == 0 || rows.RowCount != len(rows.Rows) {
 		return result.SQLResult{}, nil, errCapture
 	}
-	if err = verify(ctx); err != nil {
+	if err = verify(ctx, reader.key); err != nil {
 		return result.SQLResult{}, nil, err
 	}
 	if err = providercall.Check(ctx); err != nil {

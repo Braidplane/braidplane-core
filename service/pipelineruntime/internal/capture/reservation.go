@@ -25,14 +25,15 @@ func (s *Store) ReserveSnapshot(ctx context.Context, owner postgrescapture.Owner
 		if err != nil {
 			return postgrescapture.ClaimKey{}, err
 		}
-		if err := postgrescapture.VerifyScope(txCtx, db, owner, generation, run); err != nil {
+		key := postgrescapture.ClaimKey{OrganizationID: owner.OrganizationID, Generation: generation}
+		if err := postgrescapture.VerifyScope(txCtx, db, owner, key, run); err != nil {
 			return postgrescapture.ClaimKey{}, err
 		}
-		token, err := postgrescapture.Claim(txCtx, db, owner, generation)
+		key.Token, err = postgrescapture.Claim(txCtx, db, owner, generation)
 		if err != nil {
 			return postgrescapture.ClaimKey{}, err
 		}
-		return postgrescapture.ClaimKey{OrganizationID: owner.OrganizationID, Generation: generation, Token: token}, nil
+		return key, nil
 	})
 	if err != nil {
 		return Reader{}, [16]byte{}, err

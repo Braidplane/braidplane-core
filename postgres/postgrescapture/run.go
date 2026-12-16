@@ -38,17 +38,19 @@ func VerifyRun(ctx context.Context, db postgres.DBTX, key ClaimKey, run Run) err
 	return nil
 }
 
-// VerifyScope checks the caller's slugs against the enrolled IDs before
-// provider I/O. VerifyRun separately checks the successful run at commit.
-func VerifyScope(ctx context.Context, db postgres.DBTX, owner Owner, generation [16]byte, run Run) error {
-	if run.Slug == "" || owner.SourceStepSlug != run.Step.String() || int64(owner.PipelineVersionID) != run.Version {
+// VerifyScope checks the run against the enrolled source. An empty token
+// requires an idle owner. After claiming, pass the reader's full key.
+func VerifyScope(ctx context.Context, db postgres.DBTX, owner Owner, key ClaimKey, run Run) error {
+	if owner.OrganizationID != key.OrganizationID || run.Slug == "" || owner.SourceStepSlug != run.Step.String() || int64(owner.PipelineVersionID) != run.Version {
 		return ErrOwnership
 	}
 	ok, err := dbgen.New(db).VerifyPostgresCaptureScope(ctx, dbgen.VerifyPostgresCaptureScopeParams{
 		OrganizationID: owner.OrganizationID, ProjectEnvironmentID: owner.ProjectEnvironmentID,
 		DataSourceID: owner.DataSourceID, DataSourceRefID: owner.DataSourceRefID,
-		Generation: pgtype.UUID{Bytes: generation, Valid: true}, SystemID: strconv.FormatUint(owner.SystemID, 10),
-		SlotName: owner.SlotName, SourceDigest: owner.Digest[:], SourceStepSlug: owner.SourceStepSlug,
+		Generation: pgtype.UUID{Bytes: key.Generation, Valid: true},
+		ClaimToken: pgtype.UUID{Bytes: key.Token, Valid: key.Token != [16]byte{}},
+		SystemID:   strconv.FormatUint(owner.SystemID, 10),
+		SlotName:   owner.SlotName, SourceDigest: owner.Digest[:], SourceStepSlug: owner.SourceStepSlug,
 		OrgSlug: run.Org, ProjectSlug: run.Project, EnvironmentSlug: run.Environment, RefSlug: run.Ref,
 		PipelineSlug: run.Pipeline.String(), PipelineVersionID: run.Version,
 	})

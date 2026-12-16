@@ -42583,13 +42583,14 @@ SELECT EXISTS (
       AND o.data_source_id = $3::bigint
       AND o.data_source_ref_id = $4
       AND o.generation = $5
-      AND o.system_id = $6 AND o.slot_name = $7
-      AND o.source_digest = $8
-      AND o.source_step_slug = $9
-      AND org.slug = $10 AND p.slug = $11
-      AND e.slug = $12 AND ref.slug = $13
-      AND o.pipeline_slug = $14
-      AND o.pipeline_version_id = $15::bigint
+      AND o.claim_token IS NOT DISTINCT FROM $6::uuid
+      AND o.system_id = $7 AND o.slot_name = $8
+      AND o.source_digest = $9
+      AND o.source_step_slug = $10
+      AND org.slug = $11 AND p.slug = $12
+      AND e.slug = $13 AND ref.slug = $14
+      AND o.pipeline_slug = $15
+      AND o.pipeline_version_id = $16::bigint
 ) AS matches
 `
 
@@ -42599,6 +42600,7 @@ type VerifyPostgresCaptureScopeParams struct {
 	DataSourceID         int64
 	DataSourceRefID      int64
 	Generation           pgtype.UUID
+	ClaimToken           pgtype.UUID
 	SystemID             string
 	SlotName             string
 	SourceDigest         []byte
@@ -42612,7 +42614,7 @@ type VerifyPostgresCaptureScopeParams struct {
 }
 
 // Check the logical source against the enrolled binding before dispatch.
-// The reader claim and terminal transaction still fence later changes.
+// Require an idle owner before claiming, then the exact reader token.
 func (q *Queries) VerifyPostgresCaptureScope(ctx context.Context, arg VerifyPostgresCaptureScopeParams) (bool, error) {
 	row := q.db.QueryRow(ctx, verifyPostgresCaptureScope,
 		arg.OrganizationID,
@@ -42620,6 +42622,7 @@ func (q *Queries) VerifyPostgresCaptureScope(ctx context.Context, arg VerifyPost
 		arg.DataSourceID,
 		arg.DataSourceRefID,
 		arg.Generation,
+		arg.ClaimToken,
 		arg.SystemID,
 		arg.SlotName,
 		arg.SourceDigest,
