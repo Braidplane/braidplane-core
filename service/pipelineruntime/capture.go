@@ -41,15 +41,19 @@ func (s *runStore) PersistCapturedRun(ctx context.Context, org, project, environ
 		return errCaptureDelivery
 	}
 	sinks := dependentSinkSteps(graph, d.Step)
-	if len(sinks) == 0 || !captureStepSucceeded(result.Timeline, d.Step, false) {
+	if len(sinks) == 0 || !captureStepSucceeded(result.Timeline, d.Step, "") {
 		return errCaptureDelivery
 	}
+	outcome := captureOutcome(result, d)
 	for _, name := range sinks {
 		step, _ := graph.Step(name)
+		if outcome == "no_op" && (step.Sink.OperationType != pipelinespec.OperationTypeSQL || step.Sink.Input == nil || step.Sink.Input.FromStep != d.Step) {
+			return errCaptureDelivery
+		}
 		// A new run can repeat a write after a failed terminal commit.
 		// Per-run ledger keys alone cannot deduplicate that second run.
 		if sinkIdempotencyClassForStep(step) != pipelinespec.SinkIdempotencyClassNaturallyIdempotent ||
-			workerLossSinkRefusal(step) != "" || !captureStepSucceeded(result.Timeline, name, true) {
+			workerLossSinkRefusal(step) != "" || !captureStepSucceeded(result.Timeline, name, outcome) {
 			return errCaptureDelivery
 		}
 	}
@@ -60,7 +64,19 @@ func (s *runStore) PersistCapturedRun(ctx context.Context, org, project, environ
 	return s.runWriter.persist(ctx, org, project, environment, pipeline, result, func(ctx context.Context) error { return d.Commit(ctx, run) })
 }
 
-func captureStepSucceeded(t pipelinerun.RunTimeline, step slug.Slug, sink bool) bool {
+// A no-op can establish the initial position only when the source
+// actually returned an empty SQL snapshot. Delivery.Commit verifies
+// the claim and rejects a missing reader.
+func captureOutcome(r *pipelinerun.RunResult, d capture.Delivery) string {
+	if d.Reader.End() == 0 {
+		if rows, ok := r.StepResults[d.Step].SQL(); ok && rows != nil && rows.RowCount == 0 && len(rows.Rows) == 0 {
+			return "no_op"
+		}
+	}
+	return "confirmed"
+}
+
+func captureStepSucceeded(t pipelinerun.RunTimeline, step slug.Slug, outcome string) bool {
 	success := false
 	for _, event := range t.Events {
 		if event.Step != step {
@@ -76,7 +92,7 @@ func captureStepSucceeded(t pipelinerun.RunTimeline, step slug.Slug, sink bool) 
 			success = true
 		}
 	}
-	if !success || !sink {
+	if !success || outcome == "" {
 		return success
 	}
 	found := false
@@ -84,7 +100,8 @@ func captureStepSucceeded(t pipelinerun.RunTimeline, step slug.Slug, sink bool) 
 		if snapshot.Step != step {
 			continue
 		}
-		if found || snapshot.Kind != "sink" || snapshot.Input.SinkDeliveryOutcome != "confirmed" {
+		if found || snapshot.Kind != "sink" || snapshot.Input.SinkDeliveryOutcome != outcome ||
+			outcome == "no_op" && snapshot.Input.SinkReplayDecision != "skip_empty_input" {
 			return false
 		}
 		found = true

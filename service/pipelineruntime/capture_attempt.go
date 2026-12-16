@@ -92,7 +92,10 @@ func (a *captureAttempt) execute(ctx context.Context, c *captureSource) (*result
 	if err != nil {
 		return nil, err
 	}
-	if rows.RowCount != len(rows.Rows) || (pending == nil) != (rows.RowCount == 0) ||
+	// Even an empty initial snapshot carries the slot's consistent
+	// point. Later empty polls must leave committed progress alone.
+	if rows.RowCount != len(rows.Rows) || pending == nil && rows.RowCount != 0 ||
+		pending != nil && rows.RowCount == 0 && pending.Reader.End() != 0 ||
 		pending != nil && (pending.RunSlug != c.run.Slug || pending.Step != c.run.Step || pending.Batch.End <= pending.Reader.End() || len(pending.Batch.Data) == 0) {
 		return nil, errCaptureDelivery
 	}

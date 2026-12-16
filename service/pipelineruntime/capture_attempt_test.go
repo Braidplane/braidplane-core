@@ -22,7 +22,7 @@ type captureTestWriter struct {
 }
 
 func (s *captureTestWriter) PersistCapturedRun(_ context.Context, _, _, _ slug.Slug, _ *pipelinespec.Pipeline, r *pipelinerun.RunResult, d capture.Delivery) error {
-	if !captureStepSucceeded(r.Timeline, d.Step, false) || !captureStepSucceeded(r.Timeline, "persist-users", true) {
+	if !captureStepSucceeded(r.Timeline, d.Step, "") || !captureStepSucceeded(r.Timeline, "persist-users", captureOutcome(r, d)) {
 		return errCaptureDelivery
 	}
 	s.batch = string(d.Batch.Data)
@@ -47,12 +47,12 @@ func (s *captureTestSink) Execute(_ context.Context, in *SinkRuntimeInput) error
 }
 
 func TestRunnerCapture(t *testing.T) {
-	for _, mode := range []string{"success", "idle", "deployment", "saved", "runtime.run.slug", "runtime.sink.replay_identity", "runtime.sink.idempotency_key", "wrong version", "wrong tenant", "ledger", "incremental", "retry", "retry slug", "pinned", "no authority", "sink failure", "terminal failure"} {
+	for _, mode := range []string{"success", "empty snapshot", "idle", "deployment", "saved", "runtime.run.slug", "runtime.sink.replay_identity", "runtime.sink.idempotency_key", "wrong version", "wrong tenant", "ledger", "incremental", "retry", "retry slug", "pinned", "no authority", "sink failure", "terminal failure"} {
 		t.Run(mode, func(t *testing.T) {
 			store := &captureTestWriter{incrementalCheckpointTestRunStore: newIncrementalCheckpointTestRunStore(nil), fail: mode == "terminal failure"}
 			sink := &captureTestSink{fail: mode == "sink failure"}
 			var runtime SinkRuntime = sink
-			if mode == "idle" {
+			if mode == "idle" || mode == "empty snapshot" {
 				runtime = &sinkRuntime{}
 			}
 			runner, err := NewRunner(&incrementalCheckpointQueryExecutor{}, nil, store, incrementalCheckpointDataSourceService{}, runtime)
@@ -66,7 +66,11 @@ func TestRunnerCapture(t *testing.T) {
 					rows, _ := successfulSQLResult(0).SQL()
 					return *rows, nil, nil
 				}
-				rows, _ := successfulSQLResult(1).SQL()
+				n := 1
+				if mode == "empty snapshot" {
+					n = 0
+				}
+				rows, _ := successfulSQLResult(n).SQL()
 				return *rows, &capture.Delivery{Step: scope.Step, RunSlug: scope.Slug, Batch: capture.Batch{End: 20, Data: private}}, nil
 			}}}
 			target := req.Pipeline.Steps[1].Sink
@@ -121,6 +125,16 @@ func TestRunnerCapture(t *testing.T) {
 				require.Equal(t, "private checkpoint", store.batch)
 				require.Empty(t, store.persistedRuns)
 				require.Equal(t, make([]byte, len(private)), private)
+			case "empty snapshot":
+				require.NoError(t, err)
+				require.Equal(t, 1, reads)
+				require.Equal(t, "private checkpoint", store.batch)
+				require.Empty(t, store.persistedRuns)
+				last := len(out.Timeline.Snapshots) - 1
+				require.Equal(t, "skip_empty_input", out.Timeline.Snapshots[last].Input.SinkReplayDecision)
+				require.False(t, captureStepSucceeded(out.Timeline, "persist-users", "confirmed"))
+				out.Timeline.Snapshots[last].Input.SinkReplayDecision = ""
+				require.False(t, captureStepSucceeded(out.Timeline, "persist-users", "no_op"))
 			case "idle":
 				require.NoError(t, err)
 				require.Equal(t, 1, reads)
