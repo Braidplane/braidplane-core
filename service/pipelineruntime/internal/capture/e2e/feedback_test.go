@@ -89,6 +89,10 @@ func TestFeedbackAfterCommit(t *testing.T) {
 			require.Equal(t, 2, rows.RowCount)
 			require.Equal(t, "insert", rows.Rows[0]["operation"])
 			require.Equal(t, "delete", rows.Rows[1]["operation"])
+			sealed, err := d.Seal(ctx, owner, run, rows)
+			require.NoError(t, err)
+			d, err = store.Accept(ctx, owner, generation, run, rows, sealed)
+			require.NoError(t, err)
 		} else {
 			require.Zero(t, rows.RowCount)
 		}
