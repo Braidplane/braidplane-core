@@ -243,10 +243,28 @@ Stop on invalidation or history loss. Reconcile the destination before starting
 a new baseline. A replacement collection can reuse a deleted key. Advance
 a token only after the destination accepts all changes through it.
 
-This experiment tests a short snapshot with a shell reader. A Core adapter
-still needs to bound each read, preserve BSON tokens across worker restarts
-and handle a snapshot that expires mid-scan. The probe doesn't establish
-failover or sharded-cluster behavior.
+### What the Core reader checks
+
+The [MongoDB connector guide](../../docs-public/connectors/mongodb.md#read-changes-from-one-collection)
+covers the bounded `collection_changes` read. The adapter also needs
+`listCollections` on the database to check the collection identity.
+
+In a [separate broker test](https://github.com/Braidplane/braidplane-core/issues/544#issuecomment-7767573363),
+the snapshot and an empty window replayed unchanged after later writes.
+The next window returned an update and a delete. The delete kept the
+original document key and had no payload. After oplog loss or collection
+replacement, the broker returned an error and no rows.
+
+To check how Core passes a cursor between workers, run this test with Docker
+available. It uses a disposable PostgreSQL queue and a simulated MongoDB
+reader. The second worker reports an expired position. The caller gets
+`source_query_invalid` without the private cursor.
+
+```sh
+bash scripts/go-toolchain.sh test -count=1 -run '^TestMongoCaptureAcrossWorkers$' ./service/executionbroker/e2e
+```
+
+These checks don't cover replica set failover or sharded clusters.
 
 ## PostgreSQL snapshot and feedback
 
