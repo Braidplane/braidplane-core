@@ -20,6 +20,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/depsports"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/postgrescapture"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
@@ -52,37 +53,6 @@ func TestFeedbackAfterCommit(t *testing.T) {
  GRANT SELECT ON feedback.orders TO feedback_reader`)
 	require.NoError(t, err)
 	setup := adapter.CaptureSetup{Schema: "feedback", Table: "orders", Slot: "feedback_slot", Publication: "feedback_pub"}
-	var source adapter.CaptureSource
-	var first capture.Reader
-	var generation [16]byte
-	initial, err := adapter.StartCapture(ctx, cfg, setup, types.ExecutionLimits{}, func(ctx context.Context, id adapter.CaptureSource) error {
-		source = id
-		owner.SystemID, owner.SlotName, owner.Digest = id.SystemID, id.Slot, id.Digest
-		var reserveErr error
-		first, generation, reserveErr = store.ReserveSnapshot(ctx, owner, run)
-		return reserveErr
-	})
-	require.NoError(t, err)
-	require.Equal(t, 1, initial.Result.RowCount)
-	require.NoError(t, txm.RunInTx(ctx, func(ctx context.Context, _ postgres.DBTX) error {
-		return first.Complete(ctx, capture.Batch{End: initial.End, Data: initial.Data})
-	}))
-	confirmed := func(end uint64) {
-		t.Helper()
-		lsn := fmt.Sprintf("%X/%X", end>>32, end&0xffffffff)
-		require.Eventually(t, func() bool {
-			var ok bool
-			err := admin.QueryRow(ctx, "SELECT NOT active AND confirmed_flush_lsn=$2::pg_lsn FROM pg_replication_slots WHERE slot_name=$1", setup.Slot, lsn).Scan(&ok)
-			return err == nil && ok
-		}, 5*time.Second, 20*time.Millisecond)
-	}
-	confirmed(initial.End)
-	defer func() {
-		_, err := admin.Exec(ctx, `SELECT pg_drop_replication_slot('feedback_slot'); DROP PUBLICATION feedback_pub; DROP SCHEMA feedback CASCADE; DROP ROLE feedback_reader`)
-		require.NoError(t, err)
-	}()
-	_, err = admin.Exec(ctx, "BEGIN; INSERT INTO feedback.orders VALUES(2); DELETE FROM feedback.orders WHERE id=1; COMMIT")
-	require.NoError(t, err)
 	manager, err := connector.NewManager(connector.NewConnectorWithTracing(connector.NewConnectorWithTransportPolicy(connector.NewConnector, true)), connector.RuntimePoolSettings{})
 	require.NoError(t, err)
 	defer func() { require.NoError(t, manager.Close()) }()
@@ -103,7 +73,117 @@ func TestFeedbackAfterCommit(t *testing.T) {
 	_, err = pool.Exec(ctx, `INSERT INTO data_sources(organization_id,credential_id,slug,name,type,config,is_active)
  SELECT organization_id,credential_id,'source','Other',type,config,true FROM data_sources WHERE id=$1`, owner.DataSourceID)
 	require.NoError(t, err)
-	request := capture.Poll{Owner: owner, Generation: generation, Run: run, Source: source, Identity: id}
+
+	source, err := manager.PreviewPostgresCapture(ctx, id, config, credentials, setup, types.ExecutionLimits{})
+	require.NoError(t, err)
+	owner.SystemID, owner.SlotName, owner.Digest = source.SystemID, source.Slot, source.Digest
+	approved := capture.Assignment{Owner: owner, Run: run, Source: source, Identity: id}
+	t.Run("source changed since approval", func(t *testing.T) {
+		stale := approved
+		stale.Source.Digest[0] ^= 1
+		stale.Owner.Digest = stale.Source.Digest
+		rejected, d, err := store.StartPostgres(ctx, manager, stale, credentials)
+		require.ErrorIs(t, err, postgrescapture.ErrOwnership)
+		require.Zero(t, rejected)
+		require.Nil(t, d)
+		var reserved bool
+		require.NoError(t, pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM postgres_capture_owners WHERE slot_name=$1)", setup.Slot).Scan(&reserved))
+		require.False(t, reserved)
+	})
+	t.Run("read only setup", func(t *testing.T) {
+		readOnly := approved
+		readOnly.Limits.ReadOnly = true
+		_, _, err := store.StartPostgres(ctx, manager, readOnly, credentials)
+		require.ErrorIs(t, err, postgrescapture.ErrOwnership)
+		_, err = pool.Exec(ctx, "UPDATE data_sources SET read_only=true WHERE id=$1", owner.DataSourceID)
+		require.NoError(t, err)
+		_, _, err = store.StartPostgres(ctx, manager, approved, credentials)
+		require.ErrorIs(t, err, postgrescapture.ErrOwnership)
+		_, err = pool.Exec(ctx, "UPDATE data_sources SET read_only=false WHERE id=$1", owner.DataSourceID)
+		require.NoError(t, err)
+	})
+	// Once a slot exists, an interrupted copy must release only the claim.
+	for _, slot := range []string{"feedback_limited", "feedback_canceled"} {
+		t.Run(slot, func(t *testing.T) {
+			var err error
+			failedSetup := setup
+			failedSetup.Slot = slot
+			limited := approved
+			limited.Source, err = manager.PreviewPostgresCapture(ctx, id, config, credentials, failedSetup, types.ExecutionLimits{})
+			require.NoError(t, err)
+			limited.Owner.SlotName, limited.Owner.Digest = limited.Source.Slot, limited.Source.Digest
+
+			attempt, cancel := context.WithCancel(ctx)
+			defer cancel()
+			var expected error = xerror.ExecutionResponseSizeExceeded()
+			if slot == "feedback_canceled" {
+				expected = context.Canceled
+				attempt = providercall.WithCheck(attempt, func(context.Context) error {
+					var exists bool
+					if err := admin.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_replication_slots WHERE slot_name=$1)", slot).Scan(&exists); err != nil {
+						return err
+					}
+					if exists {
+						cancel()
+						return context.Canceled
+					}
+					return nil
+				})
+			} else {
+				limited.Limits.MaxResponseBytes = 1
+			}
+			rejected, d, err := store.StartPostgres(attempt, manager, limited, credentials)
+			require.ErrorIs(t, err, expected)
+			if slot == "feedback_canceled" {
+				require.ErrorIs(t, attempt.Err(), context.Canceled)
+			}
+			require.Nil(t, d)
+			require.Zero(t, rejected)
+			var abandoned bool
+			require.NoError(t, pool.QueryRow(ctx, `SELECT o.claim_token IS NULL AND c.generation IS NULL
+ FROM postgres_capture_owners o LEFT JOIN postgres_capture_checkpoints c USING (generation)
+ WHERE o.slot_name=$1 AND o.organization_id=$2`, failedSetup.Slot, owner.OrganizationID).Scan(&abandoned))
+			require.True(t, abandoned)
+			require.Eventually(t, func() bool {
+				var inactive bool
+				return admin.QueryRow(ctx, "SELECT NOT active FROM pg_replication_slots WHERE slot_name=$1", slot).Scan(&inactive) == nil && inactive
+			}, 5*time.Second, 20*time.Millisecond)
+			_, err = admin.Exec(ctx, "SELECT pg_drop_replication_slot($1)", failedSetup.Slot)
+			require.NoError(t, err)
+			limited.Limits.MaxResponseBytes = 0
+			_, _, err = store.StartPostgres(ctx, manager, limited, credentials)
+			require.ErrorIs(t, err, postgrescapture.ErrOwnership)
+		})
+	}
+	rows, first, err := store.StartPostgres(ctx, manager, approved, credentials)
+	require.NoError(t, err)
+	require.Equal(t, 1, rows.RowCount)
+	sealed, err := first.Seal(ctx, owner, run, rows)
+	require.NoError(t, err)
+	received, err := store.Accept(ctx, owner, [16]byte{}, run, rows, sealed)
+	require.NoError(t, err)
+	generation := received.Reader.Generation()
+	initial := received.Batch
+	require.NoError(t, txm.RunInTx(ctx, func(ctx context.Context, _ postgres.DBTX) error {
+		return received.Reader.Complete(ctx, initial)
+	}))
+	confirmed := func(end uint64) {
+		t.Helper()
+		lsn := fmt.Sprintf("%X/%X", end>>32, end&0xffffffff)
+		require.Eventually(t, func() bool {
+			var ok bool
+			err := admin.QueryRow(ctx, "SELECT NOT active AND confirmed_flush_lsn=$2::pg_lsn FROM pg_replication_slots WHERE slot_name=$1", setup.Slot, lsn).Scan(&ok)
+			return err == nil && ok
+		}, 5*time.Second, 20*time.Millisecond)
+	}
+	confirmed(initial.End)
+	defer func() {
+		_, err := admin.Exec(ctx, `SELECT pg_drop_replication_slot('feedback_slot'); DROP PUBLICATION feedback_pub; DROP SCHEMA feedback CASCADE; DROP ROLE feedback_reader`)
+		require.NoError(t, err)
+	}()
+	_, err = admin.Exec(ctx, "BEGIN; INSERT INTO feedback.orders VALUES(2); DELETE FROM feedback.orders WHERE id=1; COMMIT")
+	require.NoError(t, err)
+	request := capture.Poll{Assignment: approved, Generation: generation}
 	for _, change := range []func(*capture.Poll){
 		func(p *capture.Poll) { p.Identity.OrganizationSlug = "other" },
 		func(p *capture.Poll) { p.Identity.DataSourceSlug = run.Ref },
