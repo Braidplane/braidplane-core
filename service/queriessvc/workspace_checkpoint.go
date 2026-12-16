@@ -48,8 +48,20 @@ func observeWorkspaceVersion(output *result.ExecutionResult, cp *pipelinerun.Inc
 	if output.SourceCursor == "" || output.VendorType() != pipelinespec.OperationTypeGoogleWorkspace || cp.Lookup.CheckpointKind != "cursor" || cp.Lookup.IncrementalCursor != "file_version" {
 		return nil, ErrInvalidInput.Detail("Expected a complete Workspace row read")
 	}
-	if len(cp.UpperBound) > 0 && stringCursorBound(cp.UpperBound) != output.SourceCursor {
-		return nil, xerror.SourceQueryInvalid().WithPublicDetail("The selected file changed since this window was recorded. Start a new run from the last committed checkpoint.")
+	return fileVersionBound(cp.UpperBound, output.SourceCursor, "The selected file")
+}
+
+// A retained file read can be replayed only at the recorded version.
+// Keep a malformed checkpoint distinct from a change at the provider.
+func fileVersionBound(upper json.RawMessage, current, subject string) (json.RawMessage, error) {
+	if len(upper) > 0 {
+		expected := stringCursorBound(upper)
+		if expected == "" {
+			return nil, xerror.SourceQueryInvalid().Detail("Missing retained file cursor")
+		}
+		if expected != current {
+			return nil, xerror.SourceQueryInvalid().With(ErrFileWindowChanged).WithPublicDetail(subject + " changed since this window was recorded. Start a new run from the last committed checkpoint.")
+		}
 	}
-	return marshalIncrementalBound(map[string]any{"cursor": output.SourceCursor})
+	return marshalIncrementalBound(map[string]any{"cursor": current})
 }

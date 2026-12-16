@@ -26,12 +26,5 @@ func observeS3Inventory(output *result.ExecutionResult, cp *pipelinerun.Incremen
 	if !ok || file == nil || file.Operation != s3.VersionChanges || file.VersionCursor == "" || file.RowCount != len(file.Rows) || cp.Lookup.CheckpointKind != "cursor" || cp.Lookup.IncrementalCursor != "versions" {
 		return nil, ErrInvalidInput.Detail("Expected a complete S3 inventory")
 	}
-	// A retained window can only be replayed if the prefix still has the same versions.
-	if len(cp.UpperBound) > 0 {
-		var expected map[string]string
-		if json.Unmarshal(cp.UpperBound, &expected) != nil || len(expected) != 1 || expected["cursor"] != file.VersionCursor {
-			return nil, xerror.SourceQueryInvalid().WithPublicDetail("The S3 inventory changed since this window was recorded. Start a new run from the last committed checkpoint.")
-		}
-	}
-	return marshalIncrementalBound(map[string]any{"cursor": file.VersionCursor})
+	return fileVersionBound(cp.UpperBound, file.VersionCursor, "The S3 inventory")
 }
