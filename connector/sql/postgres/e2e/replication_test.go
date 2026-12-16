@@ -74,6 +74,9 @@ func TestPGOutputHandoff(t *testing.T) {
 		defer func() { require.NoError(t, exporter.Close(ctx)) }()
 		require.Error(t, pgoutput.CheckCaptureAccess(ctx, writer, "handoff", "items"))
 		require.NoError(t, pgoutput.CheckCaptureAccess(ctx, exporter, "handoff", "items"))
+		require.Error(t, pgoutput.LockReader(ctx, writer, slot))
+		require.NoError(t, pgoutput.LockReader(ctx, exporter, slot))
+		require.Error(t, pgoutput.LockReader(ctx, exporter, slot))
 		var name, snapshot, plugin string
 		err := exporter.QueryRow(ctx, "CREATE_REPLICATION_SLOT "+slot+" LOGICAL pgoutput (SNAPSHOT 'export')").Scan(&name, &point, &snapshot, &plugin)
 		require.NoError(t, err)
@@ -120,10 +123,29 @@ func TestPGOutputHandoff(t *testing.T) {
 	enrolled, err := relation.Identity(baseline.Primary)
 	require.NoError(t, err)
 
+	checkContender := func() {
+		t.Helper()
+		other := connect(ctx, streamConfig)
+		defer func() { require.NoError(t, other.Close(ctx)) }()
+		require.Error(t, pgoutput.LockReader(ctx, other, slot))
+	}
+	// Even an inactive slot can have a reader between inspection and
+	// START_REPLICATION. Losing its socket must release the reservation.
+	func() {
+		owner := connect(ctx, streamConfig)
+		// The test deliberately breaks the transport before pgx cleanup.
+		defer func() { _ = owner.Close(ctx) }()
+		require.NoError(t, pgoutput.LockReader(ctx, owner, slot))
+		checkContender()
+		require.NoError(t, owner.PgConn().Conn().Close())
+		waitForSlot(t, ctx, writer, "SELECT NOT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid=$1)", owner.PgConn().PID())
+	}()
+
 	read := func(saved uint64, count int, feedback bool) pgoutput.Commit {
 		c := connect(ctx, streamConfig)
 		defer func() { require.NoError(t, c.Close(ctx)) }()
 		waitForSlot(t, ctx, writer, inactive, slot)
+		require.NoError(t, pgoutput.LockReader(ctx, c, slot))
 		guard := connect(ctx, readerConfig)
 		defer func() { require.NoError(t, guard.Close(ctx)) }()
 		tx, err := guard.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
@@ -159,6 +181,7 @@ func TestPGOutputHandoff(t *testing.T) {
 				}
 				switch msg := m.(type) {
 				case *pgproto3.CopyBothResponse:
+					checkContender()
 					if feedback {
 						status := make([]byte, 34)
 						status[0] = 'r'
