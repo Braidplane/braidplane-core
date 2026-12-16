@@ -16,12 +16,14 @@ import (
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
+	"github.com/Braidplane/braidplane-core/pkg/testutil/supplierfixture"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/datasources"
 	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
 	"github.com/Braidplane/braidplane-core/postgres/proofcandidates"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
 	"github.com/stretchr/testify/require"
 )
 
@@ -396,4 +398,64 @@ func TestODCSNamedInlineRelationPreservesSupportedProducerCheck(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, inputs, 1)
 	require.Equal(t, model.ProofVerdictPassed, inputs[0].Compatibility)
+}
+
+type supplierBindings struct{}
+
+func (supplierBindings) ResolvePipelineDataSourceRefs(_ context.Context, _, _, _ slug.Slug, pipeline *pipelinespec.Pipeline) (*datasourcerefssvc.ResolvedPipeline, error) {
+	result := &datasourcerefssvc.ResolvedPipeline{Pipeline: pipeline}
+	for _, step := range pipeline.Steps {
+		var ref slug.Slug
+		var kind model.DataSourceType
+		switch {
+		case step.Query != nil:
+			ref, kind = step.Query.DataSourceSlug, model.DataSourceTypeS3
+		case step.Sink != nil:
+			ref, kind = step.Sink.DataSourceSlug, model.DataSourceTypePostgres
+		default:
+			continue
+		}
+		result.Resolutions = append(result.Resolutions, model.ResolvedPipelineDataSourceRef{PipelineSlug: pipeline.Metadata.Slug, RefSlug: ref, DataSourceSlug: ref, DataSourceType: kind})
+	}
+	return result, nil
+}
+
+func TestSupplierOfferStaticReceipt(t *testing.T) {
+	pipeline, ref, err := supplierfixture.PinnedPipeline()
+	require.NoError(t, err)
+	doc, err := supplierfixture.Files.ReadFile("data/supplier-offer.odcs.json")
+	require.NoError(t, err)
+	target := testCandidateTarget(t)
+	target.PipelinePath = "pipelines/supplier-price-desk.pipeline.json"
+	target.CanonicalSpec, err = json.Marshal(pipeline)
+	require.NoError(t, err)
+	target.SpecHash = fmt.Sprintf("sha256:%x", sha256.Sum256(target.CanonicalSpec))
+	validator := contractValidatorFunc(func(_ context.Context, _, _, contract, revision slug.Slug, object string) (*odcs.ConversionResult, error) {
+		require.Equal(t, ref.ContractSlug, contract)
+		require.Equal(t, ref.RevisionSlug, revision)
+		require.Equal(t, ref.SchemaObjectID, object)
+		return odcs.Convert(doc, object)
+	})
+	now := time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)
+	svc, err := New(testutil.FakeTransactionManager{}, &fakeReceiptRepository{target: target}, validPipelineValidator{}, supplierBindings{}, schemaReader{metadata: &datasources.SchemaMetadata{SchemaData: json.RawMessage(`{}`), UpdatedAt: now}}, deploymentReader{}, emptySecretResolver{}, validator, fixedClock{now})
+	require.NoError(t, err)
+	receipt, err := svc.Compile(t.Context(), "acme", "candidate-1")
+	require.NoError(t, err)
+	t.Logf("static receipt=%s candidate=%s", receipt.Value.ID, target.SpecHash)
+	counts := map[string]int{}
+	for _, claim := range receipt.Value.Claims {
+		if strings.HasSuffix(claim.Identity.SemanticPath, "/port_compatibility") {
+			counts["compatibility "+claim.Verdict.String()]++
+		}
+		for suffix, verdict := range map[string]model.ProofVerdict{"/revision_validity": model.ProofVerdictPassed, "/runtime_payload_conformance": model.ProofVerdictUnverified} {
+			if strings.HasSuffix(claim.Identity.SemanticPath, suffix) {
+				require.Equal(t, verdict, claim.Verdict)
+				counts[suffix]++
+			}
+		}
+	}
+	require.Equal(t, 12, counts["compatibility passed"])
+	require.Equal(t, 10, counts["compatibility unverified"])
+	require.Equal(t, 22, counts["/revision_validity"])
+	require.Equal(t, 22, counts["/runtime_payload_conformance"])
 }

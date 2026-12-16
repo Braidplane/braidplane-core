@@ -1,6 +1,15 @@
 # Pipeline examples
 
-Choose a task, then use its canonical recipe to set up, validate, deploy, run and inspect a pipeline with synthetic data.
+## Guided walkthroughs
+
+Each walkthrough includes sample data, commands and expected results.
+
+- [Check supplier prices with ODCS](odcs-supplier.md). Catch a negative price, repair a renamed column and verify the new price in PostgreSQL.
+- [Send PostgreSQL data to S3](../getting-started/first-pipeline.md). Join orders with customers and check the three rows in the exported JSON file.
+
+## Pipeline recipes
+
+Choose a task to try with synthetic data from the examples repository.
 
 | Task | Flow | Recipe |
 | --- | --- | --- |
@@ -27,5 +36,3 @@ The five recipes above were run locally and their destination output was compare
 The examples repository also includes an advanced [settlement review](https://github.com/Braidplane/examples/blob/main/recipes/settlement-review/README.md) demo with local execution and reporting-table checks. Its specification passed offline validation with public CLI alpha.6. After importing it, open the pipeline’s [Readiness section](../getting-started/pipeline-specifications.md#check-readiness-across-environments) to find and correct setup issues for each environment.
 
 Each recipe records its executed version, run and step results. The [coverage and friction ledger](https://github.com/Braidplane/examples/blob/main/COVERAGE.md) lists test scope and known failures, including a transform-contract mismatch and a missing binding.
-
-For a guided introduction with downloadable inputs, follow the [PostgreSQL-to-S3 walkthrough](../getting-started/first-pipeline.md).
