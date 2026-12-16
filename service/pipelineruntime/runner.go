@@ -814,6 +814,7 @@ func validateQueryOutputContractMatchesSchema(
 
 // RunRequest contains inputs that affect run metadata generation.
 type RunRequest struct {
+	capture                    *captureSource
 	ArtifactReader             ArtifactReader
 	ArtifactProducer           bool
 	executionContext           *pipelineruntimevars.ExecutionContext
@@ -1277,6 +1278,11 @@ func (r *Runner) Run(
 		runErr = secretRedactor.RedactError(runErr)
 	}()
 
+	// Deployment replaces logical source references with physical names.
+	// The capture writer verifies the logical reference at commit.
+	if req.capture != nil && (req.DeploymentID != nil || req.DeploymentRevision != nil || len(req.DeploymentPlan) != 0 || req.DeploymentResolutionDigest != "") {
+		return nil, errCaptureDelivery
+	}
 	operations := map[slug.Slug]contractplan.Operation{}
 	var deployment *deploymentplan.Plan
 	if len(req.DeploymentPlan) > 0 || req.DeploymentResolutionDigest != "" {
@@ -1389,6 +1395,9 @@ func (r *Runner) Run(
 	if err != nil {
 		return nil, xerror.Unexpected().With(err)
 	}
+	if req.capture != nil && req.Source.RetryOfRunSlug != nil {
+		return nil, errCaptureDelivery
+	}
 	req.Source = pipelinerun.NormalizeAttemptSource(req.Source, slug.FromString(runSlugValue))
 	runStartedAt := r.clock.Now()
 
@@ -1431,6 +1440,17 @@ func (r *Runner) Run(
 		return nil, xerror.Wrapf("normalize original pipeline graph: %w", err)
 	}
 	req.Pipeline = workingPipeline
+	var delivery captureAttempt
+	if req.capture != nil {
+		if err := delivery.prepare(ctx, req, runSlugValue, originalGraph, r.store); err != nil {
+			return nil, err
+		}
+		defer func() {
+			if err := delivery.discard(ctx); err != nil {
+				runErr = xerror.Join(runErr, err)
+			}
+		}()
+	}
 	pinnedLookups := make(map[slug.Slug]pipelinerun.IncrementalCheckpointLookup)
 	for _, step := range req.Pipeline.Steps {
 		window, ok := req.Incremental.SourceWindows[step.Slug]
@@ -1720,6 +1740,10 @@ func (r *Runner) Run(
 	var lastCompletedOutputStep slug.Slug
 	retainedInputs := make(map[slug.Slug]bool)
 	saveCheckpoint := func(ctx context.Context, sink *pipelinespec.SinkSpec) error {
+		// A capture source can only resume from the private committed batch.
+		if req.capture != nil {
+			return nil
+		}
 		beforeSink := sink != nil
 		var unavailable error
 		if beforeSink {
@@ -2312,7 +2336,12 @@ func (r *Runner) Run(
 							IdempotencyKey:         idempotencyKey,
 							EmptyInputPolicy:       step.Sink.EmptyInputPolicy,
 						}
-						execErr = r.sinkRuntime.Execute(ctx, sinkRuntimeInput)
+						if req.capture != nil {
+							execErr = checkCaptureDispatch(ctx)
+						}
+						if execErr == nil {
+							execErr = r.sinkRuntime.Execute(ctx, sinkRuntimeInput)
+						}
 						if execErr != nil {
 							if xerror.Is(execErr, errSinkReplayBlocked) || xerror.Is(execErr, errSinkConfigurationInvalid) {
 								sinkExecKind = failureKindPlatform
@@ -2520,6 +2549,8 @@ func (r *Runner) Run(
 		}
 
 		switch {
+		case req.capture != nil && step.Slug == req.capture.run.Step:
+			execResult, execErr = delivery.execute(ctx, req.capture)
 		case isIncrementalSource:
 			sourceWindow, hasSourceWindow := req.Incremental.SourceWindows[step.Slug]
 			var currentCheckpoint *pipelinerun.IncrementalCheckpoint
@@ -2895,10 +2926,13 @@ func (r *Runner) Run(
 		runResult.Timeline.Events = append(runResult.Timeline.Events,
 			pipelinerun.TimelineEvent{At: runCompletedAt, Type: "run_completed", Status: overallStatus})
 		redactRunResultSecrets(runResult, secretRedactor)
+		if delivery.pending != nil && runErr == nil && overallStatus == "succeeded" {
+			return delivery.commit(ctx, req, originalPipeline, runResult)
+		}
 		return r.store.PersistRun(ctx, req.OrgSlug, req.ProjectSlug, req.EnvironmentSlug, originalPipeline, runResult)
 	}
 	persistErr := persistTerminal()
-	if xerror.Is(persistErr, pipelinerun.ErrRecoveryCheckpointChanged) {
+	if req.capture == nil && xerror.Is(persistErr, pipelinerun.ErrRecoveryCheckpointChanged) {
 		// The transaction rolled back. Persist confirmed sink outcomes without promoting stale windows.
 		for i := range transitions {
 			if transitions[i].Status == pipelinerun.IncrementalCheckpointTransitionCommitted && transitions[i].RecoveryPredecessor != nil {

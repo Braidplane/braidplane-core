@@ -201,7 +201,8 @@ func TestCompiledRecoveryRetainsOperationSnapshot(t *testing.T) {
 	require.Equal(t, 2, sinkCalls)
 }
 
-func TestDeploymentRecoveryKeepsPinnedTargetAndPartialEffectIdentity(t *testing.T) {
+func pinnedDeploymentRequest(t *testing.T) (RunRequest, []deploymentplan.Target) {
+	t.Helper()
 	p := &pipelinespec.Pipeline{Metadata: pipelinespec.Metadata{Slug: "orders", Name: "Orders"}, Steps: []pipelinespec.Step{
 		{Kind: "query", Slug: "fetch", Query: &pipelinespec.QueryRef{DataSourceSlug: "db", OperationType: "sql", OperationRef: "orders"}},
 		{Kind: "sink", Slug: "deliver", Sink: &pipelinespec.SinkSpec{Input: &pipelinespec.StepInput{FromStep: "fetch"}, DataSourceSlug: "db", OperationType: "sql", OperationRef: "save", IdempotencyClass: pipelinespec.SinkIdempotencyClassNaturallyIdempotent}},
@@ -220,6 +221,11 @@ func TestDeploymentRecoveryKeepsPinnedTargetAndPartialEffectIdentity(t *testing.
 	}
 	req.DeploymentPlan, req.DeploymentResolutionDigest, err = deploymentplan.Encode(deploymentplan.Plan{Organization: "acme", Project: "etl", Environment: "staging", CompiledPlan: req.CompiledPlan, TemplateDigest: req.CompiledPlanDigest, CompiledDigest: req.CompiledPlanDigest, Pipeline: executable, Targets: targets})
 	require.NoError(t, err)
+	return req, targets
+}
+
+func TestDeploymentRecoveryKeepsPinnedTargetAndPartialEffectIdentity(t *testing.T) {
+	req, targets := pinnedDeploymentRequest(t)
 	store := NewNoopRunStore()
 	sources, sinks := 0, 0
 	var replayIdentity, idempotencyKey string
