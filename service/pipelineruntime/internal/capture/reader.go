@@ -13,9 +13,10 @@ import (
 // The runner must close the replication connection before releasing the
 // claim. Keep a single owner of this handle throughout the attempt.
 type Reader struct {
-	store *Store
-	key   postgrescapture.ClaimKey
-	end   uint64
+	store   *Store
+	key     postgrescapture.ClaimKey
+	end     uint64
+	initial bool
 }
 
 // Resume runs under the source session lock with an inspected owner. Only
@@ -58,7 +59,8 @@ func (s *Store) Resume(ctx context.Context, owner postgrescapture.Owner, generat
 	return r, nil
 }
 
-// End is the prior committed checkpoint. Verify source continuity and
+// End is zero during setup and must never authorize replication then.
+// Otherwise it is the prior committed checkpoint. Verify source continuity and
 // recheck dispatch authority before sending feedback on this attempt.
 func (r Reader) End() uint64 { return r.end }
 
@@ -66,7 +68,7 @@ func (r Reader) End() uint64 { return r.end }
 // disconnect. The caller must propagate any error to roll back that entire
 // transaction. Rollback retains this claim and the previous checkpoint.
 func (r Reader) Complete(ctx context.Context, batch Batch) error {
-	if r.store == nil || r.end == 0 || !postgres.HasTransaction(ctx) {
+	if r.store == nil || (r.end == 0 && !r.initial) || !postgres.HasTransaction(ctx) {
 		return errCapture
 	}
 	return r.store.txm.RunInTx(ctx, func(ctx context.Context, db postgres.DBTX) error {
