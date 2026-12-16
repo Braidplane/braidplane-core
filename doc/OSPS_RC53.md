@@ -18,8 +18,9 @@ one does not apply. We make no conformance claim.
   and [digest inventory](https://github.com/Braidplane/braidplane-core/blob/cfd3aa3835bfb715c258d0936170ce5756a42bd2/doc/rc53-verification.json)
   for [#562](https://github.com/Braidplane/braidplane-core/issues/562).
   The signing workflow ran at `0fea3ce1a54d8f35e1c10635b15e5ba35fff1251`.
-  We reused the December 15 verification of 16 uploads and 12 image manifests.
-  We did not repeat signature checks or infer a SLSA level.
+  We reused the December 15 provenance checks. We rechecked the hashes of
+  16 uploads and 12 image manifests and verified all 12 SPDX attestations
+  again. We draw no conclusion about SLSA levels.
 - **Settings** means a December 16 GitHub REST read of organization defaults,
   repository features, effective rules for main, the active branch ruleset,
   Actions workflow permissions and fork approval policy. These observations
