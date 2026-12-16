@@ -13,6 +13,36 @@ import (
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime/internal/capture"
 )
 
+func TestRecreatedBindingRequiresNewReview(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires disposable PostgreSQL")
+	}
+	pool := e2edb.OpenIsolatedPostgresPool(t, "replace binding before reservation")
+	store, owner, _, f := seedReader(t, pool, postgres.NewTransactionManager(pool))
+	run := boundRun(t, pool, owner)
+	ctx := providercall.WithCheck(t.Context(), func(context.Context) error { return nil })
+	review := func() capture.Assignment {
+		resolved, err := postgrescapture.SetupOwner(ctx, pool, run, owner.SystemID, "new_orders", owner.Digest)
+		require.NoError(t, err)
+		return capture.Assignment{Owner: resolved, Run: run}
+	}
+	first := review()
+	_, err := pool.Exec(ctx, "DELETE FROM data_source_bindings WHERE id=$1", f.Binding)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO data_source_bindings
+ (project_environment_id, data_source_ref_id, data_source_id, project_id, organization_id, pipeline_spec_id)
+ VALUES ($1,$2,$3,$4,$5,$6)`, f.Enabled, f.Refs[0], f.Source[0], f.Projects[0], f.Org[0], f.Specs[0])
+	require.NoError(t, err)
+	second := review()
+	require.NotEqual(t, first.SetupReviewDigest(), second.SetupReviewDigest())
+	require.ErrorIs(t, postgrescapture.VerifySetupBinding(ctx, pool, first.Owner, run), postgrescapture.ErrOwnership)
+	_, _, err = store.ReserveSnapshot(ctx, first.Owner, run)
+	require.ErrorIs(t, err, postgrescapture.ErrOwnership)
+	reader, _, err := store.ReserveSnapshot(ctx, second.Owner, run)
+	require.NoError(t, err)
+	require.NoError(t, reader.Discard(ctx))
+}
+
 func TestReserveSnapshot(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires disposable PostgreSQL")

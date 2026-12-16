@@ -43,7 +43,7 @@ func seedCapture(t *testing.T) (*pgxpool.Pool, tenantfixture.PipelineBoundaryFix
 	require.NoError(t, pool.QueryRow(ctx, "SELECT organization_id FROM data_sources WHERE id=$1", f.Source[1]).Scan(&other))
 	owner := postgrescapture.Owner{
 		OrganizationID: org, ProjectEnvironmentID: int64(f.Enabled), PipelineVersionID: f.Versions[0],
-		DataSourceID: int64(f.Source[0]), DataSourceRefID: int64(f.Refs[0]), SourceStepSlug: "orders",
+		BindingID: f.Binding, DataSourceID: int64(f.Source[0]), DataSourceRefID: int64(f.Refs[0]), SourceStepSlug: "orders",
 		SystemID: 1<<64 - 1, SlotName: "capture_orders", Digest: [32]byte{1},
 	}
 	return pool, f, owner, other
@@ -81,6 +81,7 @@ func TestPostgresCaptureOwnership(t *testing.T) {
 		checkBindingLock(t)
 	})
 	// A valid binding in another organization cannot reserve the same slot.
+	require.NoError(t, pool.QueryRow(ctx, "SELECT id FROM data_source_bindings WHERE project_environment_id=$1 AND data_source_ref_id=$2", f.EnabledScopes[3], f.Refs[3]).Scan(&wrong.BindingID))
 	wrong.ProjectEnvironmentID = int64(f.EnabledScopes[3])
 	wrong.PipelineVersionID = f.Versions[3]
 	wrong.DataSourceID, wrong.DataSourceRefID = int64(f.Source[1]), int64(f.Refs[3])
@@ -96,6 +97,7 @@ func TestPostgresCaptureOwnership(t *testing.T) {
 	require.ErrorIs(t, err, postgrescapture.ErrOwnership)
 	for _, change := range []func(*postgrescapture.Owner){
 		func(o *postgrescapture.Owner) { o.OrganizationID = other },
+		func(o *postgrescapture.Owner) { o.BindingID++ },
 		func(o *postgrescapture.Owner) { o.DataSourceID = int64(f.Source[1]) },
 		func(o *postgrescapture.Owner) { o.ProjectEnvironmentID = int64(f.EnabledScopes[2]) },
 		func(o *postgrescapture.Owner) { o.PipelineVersionID = f.Versions[1] },

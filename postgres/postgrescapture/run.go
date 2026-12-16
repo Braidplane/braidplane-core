@@ -39,7 +39,7 @@ func SetupOwner(ctx context.Context, db postgres.DBTX, run Run, system uint64, s
 	}
 	owner := Owner{
 		OrganizationID: binding.OrganizationID, ProjectEnvironmentID: binding.ProjectEnvironmentID,
-		DataSourceID: binding.DataSourceID, DataSourceRefID: binding.DataSourceRefID,
+		BindingID: binding.BindingID, DataSourceID: binding.DataSourceID, DataSourceRefID: binding.DataSourceRefID,
 		PipelineVersionID: int(run.Version), SourceStepSlug: run.Step.String(),
 		SystemID: system, SlotName: slot, Digest: digest,
 	}
@@ -86,7 +86,7 @@ func VerifyScope(ctx context.Context, db postgres.DBTX, owner Owner, key ClaimKe
 	}
 	ok, err := dbgen.New(db).VerifyPostgresCaptureScope(ctx, dbgen.VerifyPostgresCaptureScopeParams{
 		OrganizationID: owner.OrganizationID, ProjectEnvironmentID: owner.ProjectEnvironmentID,
-		DataSourceID: owner.DataSourceID, DataSourceRefID: owner.DataSourceRefID,
+		BindingID: int64(owner.BindingID), DataSourceID: owner.DataSourceID, DataSourceRefID: owner.DataSourceRefID,
 		Generation: pgtype.UUID{Bytes: key.Generation, Valid: true},
 		ClaimToken: pgtype.UUID{Bytes: key.Token, Valid: key.Token != [16]byte{}},
 		SystemID:   strconv.FormatUint(owner.SystemID, 10),

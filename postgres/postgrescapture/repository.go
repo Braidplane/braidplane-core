@@ -26,6 +26,7 @@ type Owner struct {
 	PipelineVersionID    int
 	DataSourceID         int64
 	DataSourceRefID      int64
+	BindingID            int
 	SourceStepSlug       string
 	SystemID             uint64
 	SlotName             string
@@ -36,7 +37,7 @@ type Owner struct {
 var ErrOwnership = xerror.New(xerror.KindForbidden, "POSTGRES_CAPTURE_OWNERSHIP", "PostgreSQL capture ownership could not be verified")
 
 func (o Owner) valid() bool {
-	return o.SystemID != 0 && o.SlotName != "" && o.SourceStepSlug != "" && o.Digest != [32]byte{}
+	return o.BindingID > 0 && o.SystemID != 0 && o.SlotName != "" && o.SourceStepSlug != "" && o.Digest != [32]byte{}
 }
 
 // Enroll reserves a new generation during explicit setup. Never call it
@@ -49,7 +50,7 @@ func Enroll(ctx context.Context, db postgres.DBTX, o Owner) ([16]byte, error) {
 		SystemID: strconv.FormatUint(o.SystemID, 10), SlotName: o.SlotName,
 		SourceStepSlug: o.SourceStepSlug, SourceDigest: o.Digest[:],
 		OrganizationID: o.OrganizationID, ProjectEnvironmentID: o.ProjectEnvironmentID,
-		DataSourceID: o.DataSourceID, DataSourceRefID: o.DataSourceRefID, PipelineVersionID: o.PipelineVersionID,
+		BindingID: o.BindingID, DataSourceID: o.DataSourceID, DataSourceRefID: o.DataSourceRefID, PipelineVersionID: o.PipelineVersionID,
 	}))
 }
 
@@ -79,7 +80,7 @@ func InspectRecovery(ctx context.Context, db postgres.DBTX, o Owner, generation 
 		SystemID: strconv.FormatUint(o.SystemID, 10), SlotName: o.SlotName,
 		SourceStepSlug: o.SourceStepSlug, SourceDigest: o.Digest[:],
 		OrganizationID: o.OrganizationID, ProjectEnvironmentID: pgtype.Int8{Int64: o.ProjectEnvironmentID, Valid: true},
-		DataSourceID: pgtype.Int8{Int64: o.DataSourceID, Valid: true}, DataSourceRefID: o.DataSourceRefID, PipelineVersionID: int64(o.PipelineVersionID),
+		BindingID: int64(o.BindingID), DataSourceID: pgtype.Int8{Int64: o.DataSourceID, Valid: true}, DataSourceRefID: o.DataSourceRefID, PipelineVersionID: int64(o.PipelineVersionID),
 		Generation: pgtype.UUID{Bytes: generation, Valid: true},
 	})
 	if xerror.Is(err, pgx.ErrNoRows) {
@@ -131,7 +132,7 @@ func claim(ctx context.Context, db postgres.DBTX, o Owner, generation [16]byte, 
 		SystemID: strconv.FormatUint(o.SystemID, 10), SlotName: o.SlotName,
 		SourceStepSlug: o.SourceStepSlug, SourceDigest: o.Digest[:],
 		OrganizationID: o.OrganizationID, ProjectEnvironmentID: pgtype.Int8{Int64: o.ProjectEnvironmentID, Valid: true},
-		DataSourceID: pgtype.Int8{Int64: o.DataSourceID, Valid: true}, DataSourceRefID: o.DataSourceRefID, PipelineVersionID: int64(o.PipelineVersionID),
+		BindingID: int64(o.BindingID), DataSourceID: pgtype.Int8{Int64: o.DataSourceID, Valid: true}, DataSourceRefID: o.DataSourceRefID, PipelineVersionID: int64(o.PipelineVersionID),
 		Generation: pgtype.UUID{Bytes: generation, Valid: true}, PreviousDigest: previous,
 	}))
 }
