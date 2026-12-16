@@ -1,0 +1,5 @@
+INHERIT: mkdocs.public.yml
+site_name: Braidplane Community Core
+hooks:
+  - docker/docs/mkdocs_hooks.py
+  - docker/docs/pages.py

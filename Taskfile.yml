@@ -8,6 +8,10 @@ tasks:
     desc: Validate documentation inventory, links, anchors and strict public build
     cmds:
       - bash scripts/docs-check.sh
+  docs-pages:
+    desc: Validate and build the Community Core GitHub Pages project site
+    cmds:
+      - bash scripts/docs-check.sh --pages
   worktree-create:
     desc: Create a sibling worktree and same-name branch
     requires:

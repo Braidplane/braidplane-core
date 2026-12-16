@@ -85,3 +85,57 @@ Keep version instructions in immutable tagged Git content or retained bundles;
 never substitute the latest guide for the selected release. Release packaging
 must supply those inputs before their independent walkthrough can pass. This
 gate cannot establish retention or qualify a distribution that has not shipped.
+
+## Community Core on GitHub Pages
+
+With Python 3.12 and Task installed, build and serve the project locally.
+
+```sh
+task docs-pages
+python3.12 -m http.server 8000 --bind 127.0.0.1 --directory out/pages
+```
+
+Open `http://127.0.0.1:8000/braidplane-core/`. Serving the parent directory
+exercises the same project path as GitHub Pages. The absolute OpenAPI link
+points to the intended public host. Check the local copy at
+`http://127.0.0.1:8000/braidplane-core/api/openapi.yml`.
+
+The Pages config inherits the public navigation and adds a link to the
+repository's single-host installation guide. It uses the same locked wheels,
+inventory checks and strict build as `task docs-check`. The artifact includes
+`api-schema/schema.yml` from the same commit. Pages uses its own canonical
+URLs and asks crawlers to skip indexing with `noindex,follow`. This leaves
+shared pages on the existing docs domain eligible for search results.
+The staging hook suppresses the sitemap. Project-level robots.txt cannot
+control crawling at the origin root. Local site search still works.
+
+### Publish and verify
+
+Leave `CORE_PAGES_ENABLED` unset until publication is approved. After approval,
+a repository administrator must select **GitHub Actions** in **Settings → Pages**,
+leave the custom domain empty, restrict the `github-pages` environment to
+`main` and set the Actions repository variable `CORE_PAGES_ENABLED` to `true`.
+The next push to `main` builds and publishes the site. No Managed checkout,
+credentials, DNS change or release is needed.
+
+1. Match the **Community Core Pages** run to the merged commit. Check the
+   deployment URL and confirm the changed content appears under
+   `https://braidplane.github.io/braidplane-core/`.
+2. Signed out, follow **Install Community Core** and the upgrade link. Search
+   for **Settlement Review**, play the walkthrough and reload
+   `getting-started/settlement-review/#try-the-local-reconciliation-demo`.
+   Check images, the poster, styles and scripts for failed requests.
+3. Follow **API → Reference** to the OpenAPI file. Compare it with the
+   deployed commit. Inspect a nested page's canonical URL and noindex tag.
+   Record the date, run, commit and results on issue #847 before adding the
+   verified site link to the README. Keep the inline video and relative links.
+
+### Recover from a failed update
+
+A failed build skips deployment. Confirm the previous page still loads and
+inspect the first failing step. Reproduce build failures with `task docs-pages`.
+For a deployment failure, check Pages settings and environment approvals.
+Retry a transient failure only if the commit is still the tip of `main`.
+If a bad update went live, revert it through a reviewed PR and verify the
+new deployment. Clearing the variable stops future publications and leaves
+the current site in place.
