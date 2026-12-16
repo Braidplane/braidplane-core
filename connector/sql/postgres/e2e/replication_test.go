@@ -51,6 +51,7 @@ func TestPGOutputHandoff(t *testing.T) {
 	slot := fmt.Sprintf("handoff_%d", writer.PgConn().PID())
 	var relation pgoutput.Relation
 	var point string
+	var baselineRows [][][]byte
 	const inactive = "SELECT NOT active FROM pg_replication_slots WHERE slot_name=$1"
 	var created bool
 	defer func() {
@@ -99,6 +100,7 @@ func TestPGOutputHandoff(t *testing.T) {
 		rows, err := relation.Snapshot.Copy(ctx, tx)
 		require.NoError(t, err)
 		require.Len(t, rows, 1100)
+		baselineRows = rows
 		require.Equal(t, "1", string(rows[0][0]))
 		require.Equal(t, "1100", string(rows[1099][0]))
 	}()
@@ -197,7 +199,8 @@ func TestPGOutputHandoff(t *testing.T) {
 	// images need 262 bytes. Read ahead and reconnect at the first end.
 	original := read(start, 260, false)[0]
 	require.Len(t, original.Changes, 3)
-	require.Equal(t, original, read(start, 260, false)[0])
+	replay := read(start, 260, false)[0]
+	require.Equal(t, original, replay)
 	insert, update, deleted := original.Changes[0], original.Changes[1], original.Changes[2]
 	require.Nil(t, insert.Before)
 	require.Equal(t, "1101", *insert.After[0])
@@ -207,6 +210,7 @@ func TestPGOutputHandoff(t *testing.T) {
 	require.Equal(t, "2", *update.After[1])
 	require.Equal(t, "1", *deleted.Before[0])
 	require.Nil(t, deleted.After)
+	checkDestination(t, ctx, start, baselineRows, original, replay)
 	// Leave unrelated WAL after the last commit and room in both budgets.
 	exec("SELECT pg_logical_emit_message(false, 'probe', 'synthetic', true)")
 	// Revoke authority after START_REPLICATION. The next read must

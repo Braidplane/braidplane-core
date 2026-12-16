@@ -238,6 +238,24 @@ saved position and leaves the second insert unacknowledged. A local
 variable stands in for durable storage. Core has no public PostgreSQL
 change source yet.
 
+### Replay two changes to the same key
+
+The handoff test inserts key `1101` at price `1` and updates it to `2`
+in the same transaction. Both changes have the same transaction end
+position. To keep the last price, the [SQL sink test](../../connector/sql/postgres/e2e/replication_sink_test.go)
+orders changes by end position and then by their order within the transaction.
+It writes only the last change for each key.
+
+The transaction also deletes key `1`. The destination keeps that key, a
+deletion flag and the last position. Otherwise an older snapshot could
+bring the row back. Repeating the transaction and then the original
+snapshot updates zero rows. Key `1` stays deleted and key `1101` keeps
+price `2`.
+
+This example keeps the latest state of each key. An audit log would need
+to retain each change. Compare positions only within one continuous source
+history.
+
 ### Check the capture setup
 
 Use one approved replication account and a dedicated slot for one reader.
