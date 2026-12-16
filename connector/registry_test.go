@@ -497,3 +497,17 @@ func TestWorkspaceConstruction(t *testing.T) {
 	_, err := NewConnector(t.Context(), model.DataSourceTypeGoogleWorkspace, []byte(`{"access_mode":"selected_files"}`), []byte(`{"access_token":"runtime-token","granted_scopes":["https://www.googleapis.com/auth/drive.file"]}`))
 	require.NoError(t, err)
 }
+
+func TestGitWriteMode(t *testing.T) {
+	for _, id := range []model.DataSourceType{model.DataSourceTypeGit, model.DataSourceTypeGithub, model.DataSourceTypeGitlab} {
+		require.True(t, WriteModeUsesCredentials(id))
+		forced, err := ForceReadOnly(id, []byte(`{"auth_type":"https"}`))
+		require.NoError(t, err)
+		require.True(t, forced)
+		forced, err = ForceReadOnly(id, []byte(`{"auth_type":"https","username":"fixture","token":"synthetic"}`))
+		require.NoError(t, err)
+		require.False(t, forced)
+		_, err = ForceReadOnly(id, []byte("{"))
+		require.Error(t, err)
+	}
+}

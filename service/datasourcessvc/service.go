@@ -15,7 +15,6 @@ import (
 	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
 	httpconnector "github.com/Braidplane/braidplane-core/connector/http"
 	snowflakeclient "github.com/Braidplane/braidplane-core/connector/sql/snowflake/client"
-	"github.com/Braidplane/braidplane-core/pkg/connector/catalog"
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/schemaquota"
@@ -1015,7 +1014,7 @@ func (s *service) create(
 		return nil, ErrInvalidInput.With(err)
 	}
 
-	forceReadOnly, err := shouldForceReadOnlyFromCredentialsJSON(params.Type, validationCredentialsJSON)
+	forceReadOnly, err := connector.ForceReadOnly(params.Type, validationCredentialsJSON)
 	if err != nil {
 		return nil, ErrInvalidInput.With(err)
 	}
@@ -1035,12 +1034,16 @@ func (s *service) create(
 	err = s.txm.RunInTx(postgres.WithoutTransaction(ctx), func(ctx context.Context, tx postgres.DBTX) error {
 		repoParams.CredentialSlug = sharedCredentialSlug
 		if sharedCredentialSlug == "" {
+			kind, err := staticCredentialTypeForDataSource(params.Type)
+			if err != nil {
+				return err
+			}
 			credential, err := s.credentials.CreateStaticSecret(ctx, credentialssvc.CreateStaticSecretParams{
 				Owner: credentialssvc.CredentialOwner{
 					OrgSlug:        orgSlug,
 					DataSourceSlug: params.Slug,
 				},
-				CredentialType: staticCredentialTypeForDataSource(params.Type),
+				CredentialType: kind,
 				PlaintextJSON:  credentialsJSON,
 				Actor:          actor,
 			})
@@ -1408,7 +1411,7 @@ func (s *service) Update(
 			return nil, ErrInvalidInput.With(err)
 		}
 	}
-	forceReadOnly, err := shouldForceReadOnlyFromCredentialsJSON(snapshot.Type, credentialsJSON)
+	forceReadOnly, err := connector.ForceReadOnly(snapshot.Type, credentialsJSON)
 	if err != nil {
 		return nil, xerror.Wrapf("check credentials for read_only enforcement: %w", err)
 	}
@@ -1733,11 +1736,11 @@ func (s *service) UpdateCredentials(
 			return ErrInvalidInput.With(err)
 		}
 
-		forceReadOnly, err := shouldForceReadOnlyFromCredentialsJSON(repoDS.Type, credentialsJSON)
+		forceReadOnly, err := connector.ForceReadOnly(repoDS.Type, credentialsJSON)
 		if err != nil {
 			return ErrInvalidInput.With(err)
 		}
-		if forceReadOnly && !repoDS.ReadOnly && isGitDataSourceType(repoDS.Type) {
+		if forceReadOnly && !repoDS.ReadOnly && connector.WriteModeUsesCredentials(repoDS.Type) {
 			hasProjectBackendReferences, err := s.repo.DataSourceHasProjectBackendReferences(
 				ctx,
 				tx,
@@ -1752,13 +1755,17 @@ func (s *service) UpdateCredentials(
 			}
 		}
 
+		kind, err := staticCredentialTypeForDataSource(repoDS.Type)
+		if err != nil {
+			return err
+		}
 		credential, err := s.credentials.CreateStaticSecret(ctx, credentialssvc.CreateStaticSecretParams{
 			Owner: credentialssvc.CredentialOwner{
 				OrgSlug:        orgSlug,
 				DataSourceSlug: repoDS.Slug,
 			},
 			Replace:        true,
-			CredentialType: staticCredentialTypeForDataSource(repoDS.Type),
+			CredentialType: kind,
 			PlaintextJSON:  credentialsJSON,
 			Actor:          actor,
 		})
@@ -3125,62 +3132,12 @@ func (s *service) runConnectionTest(
 	return nil
 }
 
-func shouldForceReadOnlyFromCredentialsJSON(
-	dsType model.DataSourceType,
-	credentialsJSON []byte,
-) (bool, error) {
-	if dsType.IsCustom() {
-		return true, nil
+func staticCredentialTypeForDataSource(dsType model.DataSourceType) (credentialssvc.StaticCredentialType, error) {
+	kind, err := credentialssvc.StaticCredentialTypeString(connector.StaticCredentialKind(dsType))
+	if err != nil {
+		return 0, ErrInvalidDataSourceType.With(err)
 	}
-	if !isGitDataSourceType(dsType) {
-		descriptor, ok := catalog.DescriptorFor(dsType)
-		return ok && descriptor.ForcedReadOnly, nil
-	}
-
-	var creds gitconnector.Credentials
-	if err := json.Unmarshal(credentialsJSON, &creds); err != nil {
-		return false, xerror.Unexpected().With(err)
-	}
-
-	return creds.AuthType == gitconnector.AuthTypeHTTPS && creds.Username == "" && creds.Token == "", nil
-}
-
-func isGitDataSourceType(dsType model.DataSourceType) bool {
-	return dsType == model.DataSourceTypeGit ||
-		dsType == model.DataSourceTypeGithub ||
-		dsType == model.DataSourceTypeGitlab
-}
-
-func staticCredentialTypeForDataSource(dsType model.DataSourceType) credentialssvc.StaticCredentialType {
-	if dsType.IsCustom() {
-		return credentialssvc.StaticCredentialTypeRegistered
-	}
-	switch dsType {
-	case model.DataSourceTypePostgres:
-		return credentialssvc.StaticCredentialTypePostgres
-	case model.DataSourceTypeMySQL:
-		return credentialssvc.StaticCredentialTypeMySQL
-	case model.DataSourceTypeBigQuery:
-		return credentialssvc.StaticCredentialTypeBigQuery
-	case model.DataSourceTypeSnowflake:
-		return credentialssvc.StaticCredentialTypeSnowflake
-	case model.DataSourceTypeHTTP:
-		return credentialssvc.StaticCredentialTypeHTTP
-	case model.DataSourceTypeHubSpot:
-		return credentialssvc.StaticCredentialTypeHubSpot
-	case model.DataSourceTypeMongoDB:
-		return credentialssvc.StaticCredentialTypeMongoDB
-	case model.DataSourceTypeFTP:
-		return credentialssvc.StaticCredentialTypeFTP
-	case model.DataSourceTypeGit, model.DataSourceTypeGithub, model.DataSourceTypeGitlab:
-		return credentialssvc.StaticCredentialTypeGit
-	case model.DataSourceTypeStripe:
-		return credentialssvc.StaticCredentialTypeStripe
-	case model.DataSourceTypeS3:
-		return credentialssvc.StaticCredentialTypeS3
-	default:
-		return credentialssvc.StaticCredentialTypePostgres
-	}
+	return kind, nil
 }
 
 func (s *service) resolveCredentialPayload(
@@ -3525,15 +3482,15 @@ func (s *service) shouldForceReadOnlyForDataSource(
 	orgSlug slug.Slug,
 	ds *repods.DataSource,
 ) (bool, error) {
-	if !isGitDataSourceType(ds.Type) {
-		return shouldForceReadOnlyFromCredentialsJSON(ds.Type, nil)
+	if !connector.WriteModeUsesCredentials(ds.Type) {
+		return connector.ForceReadOnly(ds.Type, nil)
 	}
 
 	credentialsJSON, _, err := s.resolveCredentialPayload(postgres.WithoutTransaction(ctx), orgSlug, ds)
 	if err != nil {
 		return false, xerror.Wrapf("resolve credentials: %w", err)
 	}
-	return shouldForceReadOnlyFromCredentialsJSON(ds.Type, credentialsJSON)
+	return connector.ForceReadOnly(ds.Type, credentialsJSON)
 }
 
 func (s *service) introspectSchema(

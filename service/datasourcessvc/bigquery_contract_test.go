@@ -20,8 +20,9 @@ import (
 func TestBigQueryUsesStaticSecretCredentialLifecycle(t *testing.T) {
 	t.Parallel()
 
-	credentialType := staticCredentialTypeForDataSource(model.DataSourceTypeBigQuery)
+	credentialType, err := staticCredentialTypeForDataSource(model.DataSourceTypeBigQuery)
 
+	require.NoError(t, err)
 	require.Equal(t, credentialssvc.StaticCredentialTypeBigQuery, credentialType)
 }
 

@@ -14,8 +14,9 @@ import (
 func TestS3UsesStaticSecretCredentialLifecycle(t *testing.T) {
 	t.Parallel()
 
-	credentialType := staticCredentialTypeForDataSource(model.DataSourceTypeS3)
+	credentialType, err := staticCredentialTypeForDataSource(model.DataSourceTypeS3)
 
+	require.NoError(t, err)
 	require.Equal(t, credentialssvc.StaticCredentialTypeS3, credentialType)
 }
 
