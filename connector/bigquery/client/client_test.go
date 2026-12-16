@@ -536,7 +536,7 @@ func TestClientInsertRowsBuildsInsertAllRequest(t *testing.T) {
 		assert.Equal(t, false, payload["ignoreUnknownValues"])
 
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{}`))
+		_, _ = w.Write([]byte(`{"kind":"bigquery#tableDataInsertAllResponse"}`))
 	})
 
 	client := newTestClient(t, providerServer.URL, tokenServer.URL+"/token")

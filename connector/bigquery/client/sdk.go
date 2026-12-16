@@ -134,7 +134,7 @@ func (t *sdkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 func readProviderResponse(ctx context.Context, response *http.Response, limit int64) ([]byte, error) {
 	defer func() { _ = response.Body.Close() }()
-	if response.StatusCode == http.StatusPartialContent && providercall.HasCheck(ctx) {
+	if response.StatusCode == http.StatusPartialContent {
 		return nil, xerror.Unavailable(xerror.DataSource).Detail("BigQuery returned an incomplete response")
 	}
 	body, err := googleclient.ReadResponse(response.Body, limit)
