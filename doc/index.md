@@ -8,6 +8,7 @@ Public user guides live under `docs-public/` with separate MkDocs navigation.
 - [Documentation contract](DOCUMENTATION.md)
 - [CI trust boundary](CI_TRUST_BOUNDARY.md)
 - [Core release versioning and recovery](CORE_RELEASE_AUTOMATION.md)
+- [OpenSSF OSPS Baseline assessment for v0.6.0-rc.53](OSPS_RC53.md)
 - [OWASP ASVS verification matrix](OWASP_ASVS.md)
 - [Connector package inventory](CONNECTOR_PACKAGE_INVENTORY.md)
 - [Connector registration](CONNECTOR_REGISTRATION.md)
