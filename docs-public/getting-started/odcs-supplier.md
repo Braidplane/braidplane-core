@@ -19,8 +19,8 @@ the new price of €2.40 reaches the catalog.
 - Bash, Git, `jq`, `sed`, `diff` and the PostgreSQL client.
 
 If you want a Proof receipt, use a managed GitHub or GitLab connection
-for this repository. Skip the Git connection file, token and data-source
-commands. Use your managed connection slug wherever you see `supplier-git`.
+for this repository. Skip only the lines that use `git.json` or `git-token`.
+Still create `supplier-db`. Use your managed connection slug for `supplier-git`.
 Plain Git works for the rest of the walkthrough.
 
 Keep the same Bash session throughout. Use a new private folder outside Git.
@@ -61,7 +61,8 @@ and the initialized Git repository. Save the database role’s password in
 newlines. Keep both out of Git. Your own Git login is separate.
 
 ```bash
-chmod 600 postgres-password git-token
+chmod 600 postgres-password
+chmod 600 git-token
 export BRAIDPLANE_PROJECT=supplier-lab BRAIDPLANE_ENVIRONMENT=dev
 braidplane organization get
 braidplane project list
