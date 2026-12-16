@@ -77,7 +77,29 @@ func TestFeedbackAfterCommit(t *testing.T) {
 	source, err := manager.PreviewPostgresCapture(ctx, id, config, credentials, setup, types.ExecutionLimits{})
 	require.NoError(t, err)
 	owner.SystemID, owner.SlotName, owner.Digest = source.SystemID, source.Slot, source.Digest
-	approved := capture.Assignment{Owner: owner, Run: run, Source: source, Identity: id}
+	approved, err := store.ReviewSetup(ctx, run, id, source, types.ExecutionLimits{})
+	require.NoError(t, err)
+	require.Equal(t, capture.Assignment{Owner: owner, Run: run, Source: source, Identity: id}, approved)
+	confirmedDigest := approved.SetupReviewDigest()
+	require.NotEmpty(t, confirmedDigest)
+	t.Run("withhold a stale or unauthorized review", func(t *testing.T) {
+		stale := id
+		stale.CredentialVersion = "earlier"
+		got, err := store.ReviewSetup(ctx, run, stale, source, types.ExecutionLimits{})
+		require.ErrorIs(t, err, postgrescapture.ErrOwnership)
+		require.Zero(t, got)
+		checks := 0
+		revoked := providercall.WithCheck(ctx, func(context.Context) error {
+			checks++
+			if checks > 1 {
+				return context.Canceled
+			}
+			return nil
+		})
+		got, err = store.ReviewSetup(revoked, run, id, source, types.ExecutionLimits{})
+		require.ErrorIs(t, err, context.Canceled)
+		require.Zero(t, got)
+	})
 	t.Run("check setup binding before opening the connector", func(t *testing.T) {
 		var otherID int64
 		require.NoError(t, pool.QueryRow(ctx, "SELECT id FROM data_sources WHERE organization_id=$1 AND slug='source'", owner.OrganizationID).Scan(&otherID))
@@ -88,6 +110,25 @@ func TestFeedbackAfterCommit(t *testing.T) {
 		}, connector.RuntimePoolSettings{})
 		require.NoError(t, err)
 		defer func() { require.NoError(t, probe.Close()) }()
+		for _, change := range []func(*capture.Assignment){
+			func(p *capture.Assignment) { p.Run.Slug = "another-run" },
+			func(p *capture.Assignment) { p.Identity.ConfigVersion = "another-endpoint" },
+			func(p *capture.Assignment) { p.Identity.CredentialVersion = "another-login" },
+			func(p *capture.Assignment) { p.Source.Publication = "another_publication" },
+			func(p *capture.Assignment) { p.Source.Slot, p.Owner.SlotName = "another_slot", "another_slot" },
+			func(p *capture.Assignment) { p.Limits.MaxResultRows = 1 },
+			func(p *capture.Assignment) { p.Owner.DataSourceRefID++ },
+		} {
+			changed := approved
+			change(&changed)
+			_, _, err := store.StartPostgres(ctx, probe, changed, confirmedDigest, credentials)
+			require.ErrorIs(t, err, capture.ErrSetupReview)
+		}
+		_, _, err = store.StartPostgres(ctx, probe, approved, "", credentials)
+		require.ErrorIs(t, err, capture.ErrSetupReview)
+		require.Zero(t, calls)
+
+		// Even a matching digest cannot authorize an invalid binding.
 		for _, change := range []func(*capture.Assignment){
 			func(p *capture.Assignment) { p.Owner.OrganizationID++ },
 			func(p *capture.Assignment) { p.Owner.ProjectEnvironmentID++ },
@@ -106,11 +147,11 @@ func TestFeedbackAfterCommit(t *testing.T) {
 		} {
 			wrong := approved
 			change(&wrong)
-			_, _, err := store.StartPostgres(ctx, probe, wrong, credentials)
+			_, _, err := store.StartPostgres(ctx, probe, wrong, wrong.SetupReviewDigest(), credentials)
 			require.Zero(t, calls)
 			require.ErrorIs(t, err, postgrescapture.ErrOwnership)
 		}
-		_, _, err = store.StartPostgres(ctx, probe, approved, credentials)
+		_, _, err = store.StartPostgres(ctx, probe, approved, confirmedDigest, credentials)
 		require.ErrorIs(t, err, context.Canceled)
 		require.Equal(t, 1, calls)
 	})
@@ -118,7 +159,7 @@ func TestFeedbackAfterCommit(t *testing.T) {
 		stale := approved
 		stale.Source.Digest[0] ^= 1
 		stale.Owner.Digest = stale.Source.Digest
-		rejected, d, err := store.StartPostgres(ctx, manager, stale, credentials)
+		rejected, d, err := store.StartPostgres(ctx, manager, stale, stale.SetupReviewDigest(), credentials)
 		require.ErrorIs(t, err, postgrescapture.ErrOwnership)
 		require.Zero(t, rejected)
 		require.Nil(t, d)
@@ -129,11 +170,11 @@ func TestFeedbackAfterCommit(t *testing.T) {
 	t.Run("read only setup", func(t *testing.T) {
 		readOnly := approved
 		readOnly.Limits.ReadOnly = true
-		_, _, err := store.StartPostgres(ctx, manager, readOnly, credentials)
+		_, _, err := store.StartPostgres(ctx, manager, readOnly, readOnly.SetupReviewDigest(), credentials)
 		require.ErrorIs(t, err, postgrescapture.ErrOwnership)
 		_, err = pool.Exec(ctx, "UPDATE data_sources SET read_only=true WHERE id=$1", owner.DataSourceID)
 		require.NoError(t, err)
-		_, _, err = store.StartPostgres(ctx, manager, approved, credentials)
+		_, _, err = store.StartPostgres(ctx, manager, approved, confirmedDigest, credentials)
 		require.ErrorIs(t, err, postgrescapture.ErrOwnership)
 		_, err = pool.Exec(ctx, "UPDATE data_sources SET read_only=false WHERE id=$1", owner.DataSourceID)
 		require.NoError(t, err)
@@ -156,7 +197,7 @@ func TestFeedbackAfterCommit(t *testing.T) {
 			disabled = tag.RowsAffected() == 1
 			return err
 		})
-		rejected, d, err := store.StartPostgres(attempt, manager, p, credentials)
+		rejected, d, err := store.StartPostgres(attempt, manager, p, p.SetupReviewDigest(), credentials)
 		_, restoreErr := pool.Exec(ctx, "UPDATE data_sources SET is_active=true WHERE id=$1", owner.DataSourceID)
 		require.NoError(t, restoreErr)
 		require.True(t, disabled)
@@ -199,7 +240,7 @@ func TestFeedbackAfterCommit(t *testing.T) {
 			} else {
 				limited.Limits.MaxResponseBytes = 1
 			}
-			rejected, d, err := store.StartPostgres(attempt, manager, limited, credentials)
+			rejected, d, err := store.StartPostgres(attempt, manager, limited, limited.SetupReviewDigest(), credentials)
 			require.ErrorIs(t, err, expected)
 			if slot == "feedback_canceled" {
 				require.ErrorIs(t, attempt.Err(), context.Canceled)
@@ -218,11 +259,11 @@ func TestFeedbackAfterCommit(t *testing.T) {
 			_, err = admin.Exec(ctx, "SELECT pg_drop_replication_slot($1)", failedSetup.Slot)
 			require.NoError(t, err)
 			limited.Limits.MaxResponseBytes = 0
-			_, _, err = store.StartPostgres(ctx, manager, limited, credentials)
+			_, _, err = store.StartPostgres(ctx, manager, limited, limited.SetupReviewDigest(), credentials)
 			require.ErrorIs(t, err, postgrescapture.ErrOwnership)
 		})
 	}
-	rows, first, err := store.StartPostgres(ctx, manager, approved, credentials)
+	rows, first, err := store.StartPostgres(ctx, manager, approved, confirmedDigest, credentials)
 	require.NoError(t, err)
 	require.Equal(t, 1, rows.RowCount)
 	sealed, err := first.Seal(ctx, approved, rows)
