@@ -26,6 +26,32 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
+func TestConnectorExecutePreservesNumericLiterals(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode([]string{r.URL.Query().Get("id"), r.Header.Get("X-Order"), string(body)})
+	}))
+	defer server.Close()
+	ctx := transportsecurity.WithPlaintext(t.Context())
+	conn, err := New(ctx, Config{BaseURL: server.URL, AllowPrivateHosts: true}, Credentials{})
+	require.NoError(t, err)
+	statement := []byte(`{"method":"POST","path":"/orders","query_params":{"id":9007199254740993},"headers":{"X-Order":9007199254740993},"body":{"id":9007199254740993,"price":12.3400}}`)
+	out, err := conn.Execute(ctx, statement, nil)
+	require.NoError(t, err)
+	require.NoError(t, out.Error())
+	response, ok := out.HTTP()
+	require.True(t, ok)
+	var got []string
+	require.NoError(t, json.Unmarshal(response.Body, &got))
+	require.Equal(t, []string{"9007199254740993", "9007199254740993", `{"id":9007199254740993,"price":12.3400}`}, got)
+}
+
 func TestConnectorExecute_SendsTopLevelJSONArrayBody(t *testing.T) {
 	t.Parallel()
 
@@ -1132,7 +1158,7 @@ func TestConnectorExecute_SendsFormEncodedBodyForExplicitFormContentType(t *test
 	execResult, execErr := connector.Execute(
 		transportsecurity.WithPlaintext(context.Background()),
 		[]byte(
-			`{"method":"POST","path":"/sink","headers":{"Content-Type":"application/x-www-form-urlencoded"},"body":{"name":"Alice","count":"42"}}`,
+			`{"method":"POST","path":"/sink","headers":{"Content-Type":"application/x-www-form-urlencoded"},"body":{"name":"Alice","count":"42","id":9007199254740993}}`,
 		),
 		nil,
 	)
@@ -1147,6 +1173,7 @@ func TestConnectorExecute_SendsFormEncodedBodyForExplicitFormContentType(t *test
 	require.NoError(t, err)
 	require.Equal(t, "Alice", parsed.Get("name"))
 	require.Equal(t, "42", parsed.Get("count"))
+	require.Equal(t, "9007199254740993", parsed.Get("id"))
 }
 
 func TestConnectorExecute_SendsMultipartBodyForExplicitMultipartContentType(t *testing.T) {
@@ -1219,7 +1246,7 @@ func TestConnectorExecute_SendsMultipartBodyForExplicitMultipartContentType(t *t
 	execResult, execErr := connector.Execute(
 		transportsecurity.WithPlaintext(context.Background()),
 		[]byte(
-			`{"method":"POST","path":"/sink","headers":{"Content-Type":"multipart/form-data"},"body":{"name":"Alice","count":"42"}}`,
+			`{"method":"POST","path":"/sink","headers":{"Content-Type":"multipart/form-data"},"body":{"name":"Alice","count":"42","id":9007199254740993}}`,
 		),
 		nil,
 	)
@@ -1232,6 +1259,7 @@ func TestConnectorExecute_SendsMultipartBodyForExplicitMultipartContentType(t *t
 	require.Contains(t, received.contentType, "boundary=")
 	require.Equal(t, "Alice", received.values["name"])
 	require.Equal(t, "42", received.values["count"])
+	require.Equal(t, "9007199254740993", received.values["id"])
 }
 
 func TestConnectorExecute_SendsMultipartFormPayloadWithGeneratedBoundary(t *testing.T) {
