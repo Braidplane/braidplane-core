@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -27,6 +28,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	"github.com/Braidplane/braidplane-core/pkg/uuid"
 	"github.com/Braidplane/braidplane-core/postgres"
+	repocredentials "github.com/Braidplane/braidplane-core/postgres/credentials"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/executionbroker"
@@ -128,13 +130,22 @@ func TestPostgresPreviewBroker(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	var revision time.Time
-	require.NoError(t, pool.QueryRow(ctx, `WITH org AS (INSERT INTO organizations(slug,name) VALUES ('preview','Preview') RETURNING id),
- cred AS (INSERT INTO credentials(organization_id,slug,kind,credential_type,status,encrypted_payload)
- SELECT id,'secret','static_secret','postgres','active','\x01' FROM org RETURNING id,organization_id,updated_at),
- source AS (INSERT INTO data_sources(organization_id,credential_id,slug,name,type,config,is_active,read_only)
- SELECT organization_id,id,'orders','Orders','postgres',$1,true,true FROM cred)
- SELECT updated_at FROM cred`, config).Scan(&revision))
+	_, err = pool.Exec(ctx, "INSERT INTO organizations(slug,name) VALUES ('preview','Preview')")
+	require.NoError(t, err)
+	key := make([]byte, 32)
+	_, err = rand.Read(key)
+	require.NoError(t, err)
+	ring, err := crypto.NewCredentialKeyring("initial", map[string][]byte{"initial": key}, key)
+	require.NoError(t, err)
+	resolver, err := credentialssvc.New(postgres.NewTransactionManager(runtime), repocredentials.New(), ring, nil, testutil.FakeClock{NowFn: time.Now}, true)
+	require.NoError(t, err)
+	meta, err := resolver.CreateStaticSecret(ctx, credentialssvc.CreateStaticSecretParams{
+		Owner:          credentialssvc.CredentialOwner{OrgSlug: "preview", DataSourceSlug: "orders"},
+		CredentialType: credentialssvc.StaticCredentialTypePostgres, PlaintextJSON: credentials,
+	})
+	require.NoError(t, err)
+	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO data_sources(organization_id,credential_id,slug,name,type,config,is_active,read_only)
+ SELECT organization_id,id,'orders','Orders','postgres',$1,true,true FROM credentials WHERE slug=$2 RETURNING config`, config, meta.Slug).Scan(&config))
 	cipher, err := crypto.NewAES256(make([]byte, 32))
 	require.NoError(t, err)
 	dispatch := &previewDispatch{}
@@ -155,41 +166,65 @@ func TestPostgresPreviewBroker(t *testing.T) {
 	defer cancel()
 	require.NoError(t, worker.Start(workerCtx, 1))
 	req := executionbroker.PostgresPreviewRequest{
-		OrganizationSlug: "preview", DataSourceSlug: "orders", ConfigJSON: config, CredentialsJSON: credentials, CredentialVersion: credentialssvc.RuntimeCredentialVersion("secret", revision),
+		OrganizationSlug: "preview", DataSourceSlug: "orders", ConfigVersion: fmt.Sprintf("%x", sha256.Sum256(config)), CredentialVersion: credentialssvc.RuntimeCredentialVersion(meta.Slug, meta.UpdatedAt),
 		Setup: setup, Limits: types.ExecutionLimits{ReadOnly: true, ConnectorTimeout: 5 * time.Second}, ConcurrencyLimit: 1, QueueCapacity: 1, QueueTimeout: 5 * time.Second,
 	}
 	for _, denied := range []context.Context{t.Context(), authorization.WithQueuedPublication(ctx, authorization.QueuedPublication{})} {
-		observed, err := api.PreviewPostgresCapture(denied, req)
+		observed, err := api.PreviewPostgresCapture(denied, resolver, req)
 		require.Error(t, err)
 		require.Zero(t, observed)
 	}
 	write := req
 	write.Limits.ReadOnly = false
-	_, err = api.PreviewPostgresCapture(ctx, write)
+	_, err = api.PreviewPostgresCapture(ctx, resolver, write)
 	require.Error(t, err)
+	stale := req
+	stale.ConfigVersion = fmt.Sprintf("%064x", 0)
+	_, err = api.PreviewPostgresCapture(ctx, resolver, stale)
+	require.Error(t, err)
+	var releases int
+	countReleases := func() int {
+		t.Helper()
+		require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM events WHERE entity_slug='orders' AND metadata->>'outcome'='released'`).Scan(&releases))
+		return releases
+	}
+	require.Zero(t, countReleases())
 	expected, err := adapter.PreviewCapture(ctx, cfg, setup, req.Limits)
 	require.NoError(t, err)
-	observed, err := api.PreviewPostgresCapture(ctx, req)
+	observed, err := api.PreviewPostgresCapture(ctx, resolver, req)
 	require.NoError(t, err)
 	require.Equal(t, expected, observed)
+	require.Equal(t, 1, countReleases())
 	var n int
 	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM events WHERE entity_slug='orders' AND metadata->>'operation'='postgres_capture_preview'`).Scan(&n))
 	require.Equal(t, 1, n)
-	checks := 0
+	var completed int
 	revoke := providercall.WithCheck(ctx, func(context.Context) error {
-		checks++
-		if checks > 1 {
+		require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM execution_requests WHERE kind='postgres_capture_preview' AND state='succeeded'").Scan(&completed))
+		if completed > 1 {
 			return context.Canceled
 		}
 		return nil
 	})
-	observed, err = api.PreviewPostgresCapture(revoke, req)
+	observed, err = api.PreviewPostgresCapture(revoke, resolver, req)
 	require.ErrorIs(t, err, context.Canceled)
 	require.Zero(t, observed)
+	// Change the endpoint after the worker finishes, before the runtime returns the identity.
+	drift := providercall.WithCheck(ctx, func(context.Context) error {
+		_, err := pool.Exec(ctx, `UPDATE data_sources SET config='{"host":"changed"}'
+ WHERE slug='orders' AND (SELECT count(*) FROM execution_requests WHERE kind='postgres_capture_preview' AND state='succeeded')=3`)
+		return err
+	})
+	observed, err = api.PreviewPostgresCapture(drift, resolver, req)
+	require.Error(t, err)
+	require.Zero(t, observed)
+	tag, err := pool.Exec(ctx, "UPDATE data_sources SET config=$1 WHERE slug='orders' AND config->>'host'='changed'", config)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, tag.RowsAffected())
 	before := opened.Load()
 	require.Positive(t, before)
 	dispatch.rotate = true
-	observed, err = api.PreviewPostgresCapture(ctx, req)
+	observed, err = api.PreviewPostgresCapture(ctx, resolver, req)
 	require.Error(t, err)
 	require.Zero(t, observed)
 	require.NotContains(t, err.Error(), cfg.Password)

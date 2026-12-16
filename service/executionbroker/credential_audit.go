@@ -55,7 +55,7 @@ func (b *Broker) recordCredentialHandoff(ctx context.Context, org slug.Slug, req
 		if reference == "" {
 			reference = request.CredentialVersion
 		}
-	case PostgresPreviewRequest:
+	case postgresPreviewEnvelope:
 		source, reference = request.DataSourceSlug, request.CredentialVersion
 	case FTPArtifactRequest:
 		source, reference = request.DataSourceSlug, request.CredentialReference
