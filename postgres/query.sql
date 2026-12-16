@@ -17289,3 +17289,36 @@ SELECT EXISTS (
       AND r.run_mode = 'full' AND r.backfill_series_slug IS NULL
       AND r.source_retry_of_run_slug IS NULL AND r.source_attempt_number = 1
 ) AS matches;
+
+-- name: VerifyPostgresCaptureScope :one
+-- Check the logical source against the enrolled binding before dispatch.
+-- The reader claim and terminal transaction still fence later changes.
+SELECT EXISTS (
+    SELECT 1
+    FROM postgres_capture_owners o
+    JOIN organizations org ON org.id = o.organization_id
+    JOIN projects p ON p.organization_id = org.id AND p.id = o.project_id
+    JOIN project_environments pe ON pe.organization_id = org.id AND pe.project_id = p.id
+        AND pe.id = o.project_environment_id AND pe.deleted_at IS NULL
+    JOIN environments e ON e.organization_id = org.id AND e.id = pe.environment_id AND e.deleted_at IS NULL
+    JOIN data_source_bindings b ON b.id = o.binding_id AND b.organization_id = org.id
+        AND b.project_environment_id = pe.id AND b.data_source_id = o.data_source_id
+        AND b.data_source_ref_id = o.data_source_ref_id
+    JOIN data_source_refs ref ON ref.id = b.data_source_ref_id AND ref.pipeline_spec_id = b.pipeline_spec_id
+    JOIN pipeline_specs spec ON spec.id = b.pipeline_spec_id AND spec.project_id = p.id
+        AND spec.slug = o.pipeline_slug AND spec.deleted_at IS NULL
+    JOIN data_sources d ON d.id = b.data_source_id AND d.organization_id = org.id
+        AND d.type = 'postgres' AND d.is_active AND d.deleted_at IS NULL
+    WHERE o.organization_id = sqlc.arg('organization_id')
+      AND o.project_environment_id = sqlc.arg('project_environment_id')::bigint
+      AND o.data_source_id = sqlc.arg('data_source_id')::bigint
+      AND o.data_source_ref_id = sqlc.arg('data_source_ref_id')
+      AND o.generation = sqlc.arg('generation')
+      AND o.system_id = sqlc.arg('system_id') AND o.slot_name = sqlc.arg('slot_name')
+      AND o.source_digest = sqlc.arg('source_digest')
+      AND o.source_step_slug = sqlc.arg('source_step_slug')
+      AND org.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
+      AND e.slug = sqlc.arg('environment_slug') AND ref.slug = sqlc.arg('ref_slug')
+      AND o.pipeline_slug = sqlc.arg('pipeline_slug')
+      AND o.pipeline_version_id = sqlc.arg('pipeline_version_id')::bigint
+) AS matches;

@@ -20,7 +20,7 @@ import (
 // The read must release any idle or failed claim before returning.
 type captureSource struct {
 	run  postgrescapture.Run
-	read func(context.Context) (result.SQLResult, *capture.Delivery, error)
+	read func(context.Context, postgrescapture.Run) (result.SQLResult, *capture.Delivery, error)
 }
 
 type captureWriter interface {
@@ -87,7 +87,7 @@ func (a *captureAttempt) execute(ctx context.Context, c *captureSource) (*result
 		return nil, err
 	}
 	start := time.Now()
-	rows, pending, err := c.read(ctx)
+	rows, pending, err := c.read(ctx, c.run)
 	a.pending = pending
 	if err != nil {
 		return nil, err

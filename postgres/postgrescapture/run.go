@@ -2,6 +2,7 @@ package postgrescapture
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -11,7 +12,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 )
 
-// Run identifies the successful run just written by the terminal transaction.
+// Run binds a capture request to the same scope as its terminal record.
 type Run struct {
 	Org, Project, Environment slug.Slug
 	Pipeline, Step, Ref       slug.Slug
@@ -27,6 +28,29 @@ func VerifyRun(ctx context.Context, db postgres.DBTX, key ClaimKey, run Run) err
 		OrgSlug:        run.Org, ProjectSlug: run.Project, EnvironmentSlug: run.Environment,
 		RunSlug: run.Slug, PipelineSlug: run.Pipeline.String(), PipelineVersionID: run.Version,
 		SourceStepSlug: run.Step.String(), RefSlug: run.Ref,
+	})
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	if !ok {
+		return ErrOwnership
+	}
+	return nil
+}
+
+// VerifyScope checks the caller's slugs against the enrolled IDs before
+// provider I/O. VerifyRun separately checks the successful run at commit.
+func VerifyScope(ctx context.Context, db postgres.DBTX, owner Owner, generation [16]byte, run Run) error {
+	if run.Slug == "" || owner.SourceStepSlug != run.Step.String() || int64(owner.PipelineVersionID) != run.Version {
+		return ErrOwnership
+	}
+	ok, err := dbgen.New(db).VerifyPostgresCaptureScope(ctx, dbgen.VerifyPostgresCaptureScopeParams{
+		OrganizationID: owner.OrganizationID, ProjectEnvironmentID: owner.ProjectEnvironmentID,
+		DataSourceID: owner.DataSourceID, DataSourceRefID: owner.DataSourceRefID,
+		Generation: pgtype.UUID{Bytes: generation, Valid: true}, SystemID: strconv.FormatUint(owner.SystemID, 10),
+		SlotName: owner.SlotName, SourceDigest: owner.Digest[:], SourceStepSlug: owner.SourceStepSlug,
+		OrgSlug: run.Org, ProjectSlug: run.Project, EnvironmentSlug: run.Environment, RefSlug: run.Ref,
+		PipelineSlug: run.Pipeline.String(), PipelineVersionID: run.Version,
 	})
 	if err != nil {
 		return xerror.Unexpected().With(err)

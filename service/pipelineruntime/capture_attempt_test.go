@@ -60,7 +60,8 @@ func TestRunnerCapture(t *testing.T) {
 			scope := postgrescapture.Run{Org: "acme", Project: "default", Environment: "prod", Pipeline: "users-sync", Step: "fetch-users", Ref: "acme-postgres", Version: 42, Slug: "run-new"}
 			reads := 0
 			private := []byte("private checkpoint")
-			req := RunRequest{OrgSlug: scope.Org, ProjectSlug: scope.Project, EnvironmentSlug: scope.Environment, RunSlug: scope.Slug, PipelineVersionID: scope.Version, Pipeline: incrementalCheckpointPipeline(), capture: &captureSource{run: scope, read: func(context.Context) (result.SQLResult, *capture.Delivery, error) {
+			req := RunRequest{OrgSlug: scope.Org, ProjectSlug: scope.Project, EnvironmentSlug: scope.Environment, RunSlug: scope.Slug, PipelineVersionID: scope.Version, Pipeline: incrementalCheckpointPipeline(), capture: &captureSource{run: scope, read: func(_ context.Context, bound postgrescapture.Run) (result.SQLResult, *capture.Delivery, error) {
+				require.Equal(t, scope, bound)
 				reads++
 				if mode == "idle" {
 					rows, _ := successfulSQLResult(0).SQL()
