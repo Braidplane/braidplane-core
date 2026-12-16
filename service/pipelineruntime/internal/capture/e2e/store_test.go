@@ -21,7 +21,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	os.Exit(containerfixture.Run(m, "database"))
+	os.Exit(containerfixture.Run(m, "database", "postgres-connector-test"))
 }
 
 func captureFixture(t *testing.T) (*pgxpool.Pool, *capture.Store, postgrescapture.Owner, postgrescapture.ClaimKey) {
