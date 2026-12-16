@@ -3271,7 +3271,9 @@ WHERE o.organization_id = $1
   AND o.source_step_slug = $6
   AND o.system_id = $7 AND o.slot_name = $8
   AND o.source_digest = $9
-  AND o.generation = $10 AND o.claim_token IS NULL
+  AND o.generation = $10
+  AND ((o.claim_token IS NULL AND $11::bytea IS NULL)
+       OR pg_catalog.sha256(pg_catalog.uuid_send(o.claim_token)) = $11::bytea)
   AND eligible.id = o.binding_id AND eligible.slug = o.pipeline_slug
 RETURNING o.claim_token
 `
@@ -3287,6 +3289,7 @@ type ClaimPostgresCaptureParams struct {
 	SlotName             string
 	SourceDigest         []byte
 	Generation           pgtype.UUID
+	PreviousDigest       []byte
 }
 
 func (q *Queries) ClaimPostgresCapture(ctx context.Context, arg ClaimPostgresCaptureParams) (pgtype.UUID, error) {
@@ -3301,6 +3304,7 @@ func (q *Queries) ClaimPostgresCapture(ctx context.Context, arg ClaimPostgresCap
 		arg.SlotName,
 		arg.SourceDigest,
 		arg.Generation,
+		arg.PreviousDigest,
 	)
 	var claim_token pgtype.UUID
 	err := row.Scan(&claim_token)
@@ -21396,6 +21400,73 @@ func (q *Queries) InspectPipelineLogicalRun(ctx context.Context, arg InspectPipe
 	return items, nil
 }
 
+const inspectPostgresCaptureRecovery = `-- name: InspectPostgresCaptureRecovery :one
+WITH eligible AS MATERIALIZED (
+    SELECT b.id, p.slug
+    FROM data_source_bindings b
+    JOIN pipeline_specs p ON p.id = b.pipeline_spec_id AND p.deleted_at IS NULL
+    JOIN data_sources d ON d.id = b.data_source_id
+    JOIN project_environments pe ON pe.id = b.project_environment_id
+    JOIN environments e ON e.id = pe.environment_id
+    WHERE b.organization_id = $1
+      AND b.project_environment_id = $2
+      AND b.data_source_id = $4
+      AND b.data_source_ref_id = $5
+      AND d.type = 'postgres' AND d.is_active AND d.deleted_at IS NULL
+      AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+    FOR SHARE OF b, p, d, pe, e
+)
+SELECT pg_catalog.sha256(pg_catalog.uuid_send(o.claim_token))::bytea AS token_digest, c.end_lsn
+FROM postgres_capture_owners o
+JOIN postgres_capture_checkpoints c ON c.generation = o.generation AND c.organization_id = o.organization_id
+JOIN eligible ON eligible.id = o.binding_id AND eligible.slug = o.pipeline_slug
+WHERE o.organization_id = $1
+  AND o.project_environment_id = $2
+  AND o.pipeline_version_id = $3::bigint
+  AND o.data_source_id = $4
+  AND o.data_source_ref_id = $5
+  AND o.source_step_slug = $6
+  AND o.system_id = $7 AND o.slot_name = $8
+  AND o.source_digest = $9
+  AND o.generation = $10 AND o.claim_token IS NOT NULL
+`
+
+type InspectPostgresCaptureRecoveryParams struct {
+	OrganizationID       int32
+	ProjectEnvironmentID pgtype.Int8
+	PipelineVersionID    int64
+	DataSourceID         pgtype.Int8
+	DataSourceRefID      int64
+	SourceStepSlug       string
+	SystemID             string
+	SlotName             string
+	SourceDigest         []byte
+	Generation           pgtype.UUID
+}
+
+type InspectPostgresCaptureRecoveryRow struct {
+	TokenDigest []byte
+	EndLsn      []byte
+}
+
+func (q *Queries) InspectPostgresCaptureRecovery(ctx context.Context, arg InspectPostgresCaptureRecoveryParams) (InspectPostgresCaptureRecoveryRow, error) {
+	row := q.db.QueryRow(ctx, inspectPostgresCaptureRecovery,
+		arg.OrganizationID,
+		arg.ProjectEnvironmentID,
+		arg.PipelineVersionID,
+		arg.DataSourceID,
+		arg.DataSourceRefID,
+		arg.SourceStepSlug,
+		arg.SystemID,
+		arg.SlotName,
+		arg.SourceDigest,
+		arg.Generation,
+	)
+	var i InspectPostgresCaptureRecoveryRow
+	err := row.Scan(&i.TokenDigest, &i.EndLsn)
+	return i, err
+}
+
 const inspectRunRecency = `-- name: InspectRunRecency :one
 SELECT COALESCE(expectation.id, 0)::bigint AS expectation_id,
     pe.id AS project_environment_id,
@@ -32040,6 +32111,36 @@ func (q *Queries) LockPipelineWebhookReplayAttempt(ctx context.Context, arg Lock
 	var id int
 	err := row.Scan(&id)
 	return id, err
+}
+
+const lockPostgresCaptureRecovery = `-- name: LockPostgresCaptureRecovery :one
+SELECT c.end_lsn, c.ciphertext
+FROM postgres_capture_checkpoints c
+JOIN postgres_capture_owners o ON o.generation = c.generation AND o.organization_id = c.organization_id
+WHERE o.organization_id = $1
+  AND o.generation = $2
+  AND o.claim_token = $3
+FOR SHARE OF c, o
+`
+
+type LockPostgresCaptureRecoveryParams struct {
+	OrganizationID int32
+	Generation     pgtype.UUID
+	ClaimToken     pgtype.UUID
+}
+
+type LockPostgresCaptureRecoveryRow struct {
+	EndLsn     []byte
+	Ciphertext []byte
+}
+
+// The replacement already holds the owner row. Lock the batch as well so
+// a repeatable-read snapshot cannot hide a save that finished while waiting.
+func (q *Queries) LockPostgresCaptureRecovery(ctx context.Context, arg LockPostgresCaptureRecoveryParams) (LockPostgresCaptureRecoveryRow, error) {
+	row := q.db.QueryRow(ctx, lockPostgresCaptureRecovery, arg.OrganizationID, arg.Generation, arg.ClaimToken)
+	var i LockPostgresCaptureRecoveryRow
+	err := row.Scan(&i.EndLsn, &i.Ciphertext)
+	return i, err
 }
 
 const lockProjectGitCleanupSource = `-- name: LockProjectGitCleanupSource :one

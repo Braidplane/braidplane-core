@@ -17123,6 +17123,36 @@ FOR SHARE OF b, p, v, d, pe, e
 ON CONFLICT (system_id, slot_name) DO NOTHING
 RETURNING generation;
 
+-- name: InspectPostgresCaptureRecovery :one
+WITH eligible AS MATERIALIZED (
+    SELECT b.id, p.slug
+    FROM data_source_bindings b
+    JOIN pipeline_specs p ON p.id = b.pipeline_spec_id AND p.deleted_at IS NULL
+    JOIN data_sources d ON d.id = b.data_source_id
+    JOIN project_environments pe ON pe.id = b.project_environment_id
+    JOIN environments e ON e.id = pe.environment_id
+    WHERE b.organization_id = sqlc.arg('organization_id')
+      AND b.project_environment_id = sqlc.arg('project_environment_id')
+      AND b.data_source_id = sqlc.arg('data_source_id')
+      AND b.data_source_ref_id = sqlc.arg('data_source_ref_id')
+      AND d.type = 'postgres' AND d.is_active AND d.deleted_at IS NULL
+      AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+    FOR SHARE OF b, p, d, pe, e
+)
+SELECT pg_catalog.sha256(pg_catalog.uuid_send(o.claim_token))::bytea AS token_digest, c.end_lsn
+FROM postgres_capture_owners o
+JOIN postgres_capture_checkpoints c ON c.generation = o.generation AND c.organization_id = o.organization_id
+JOIN eligible ON eligible.id = o.binding_id AND eligible.slug = o.pipeline_slug
+WHERE o.organization_id = sqlc.arg('organization_id')
+  AND o.project_environment_id = sqlc.arg('project_environment_id')
+  AND o.pipeline_version_id = sqlc.arg('pipeline_version_id')::bigint
+  AND o.data_source_id = sqlc.arg('data_source_id')
+  AND o.data_source_ref_id = sqlc.arg('data_source_ref_id')
+  AND o.source_step_slug = sqlc.arg('source_step_slug')
+  AND o.system_id = sqlc.arg('system_id') AND o.slot_name = sqlc.arg('slot_name')
+  AND o.source_digest = sqlc.arg('source_digest')
+  AND o.generation = sqlc.arg('generation') AND o.claim_token IS NOT NULL;
+
 -- name: ClaimPostgresCapture :one
 WITH eligible AS MATERIALIZED (
     SELECT b.id, p.slug
@@ -17150,7 +17180,9 @@ WHERE o.organization_id = sqlc.arg('organization_id')
   AND o.source_step_slug = sqlc.arg('source_step_slug')
   AND o.system_id = sqlc.arg('system_id') AND o.slot_name = sqlc.arg('slot_name')
   AND o.source_digest = sqlc.arg('source_digest')
-  AND o.generation = sqlc.arg('generation') AND o.claim_token IS NULL
+  AND o.generation = sqlc.arg('generation')
+  AND ((o.claim_token IS NULL AND sqlc.narg('previous_digest')::bytea IS NULL)
+       OR pg_catalog.sha256(pg_catalog.uuid_send(o.claim_token)) = sqlc.narg('previous_digest')::bytea)
   AND eligible.id = o.binding_id AND eligible.slug = o.pipeline_slug
 RETURNING o.claim_token;
 
@@ -17218,3 +17250,14 @@ ON CONFLICT (generation) DO UPDATE
 SET end_lsn = EXCLUDED.end_lsn, ciphertext = EXCLUDED.ciphertext
 WHERE checkpoint.end_lsn = sqlc.arg('expected_lsn')
   AND checkpoint.end_lsn < EXCLUDED.end_lsn;
+
+-- name: LockPostgresCaptureRecovery :one
+-- The replacement already holds the owner row. Lock the batch as well so
+-- a repeatable-read snapshot cannot hide a save that finished while waiting.
+SELECT c.end_lsn, c.ciphertext
+FROM postgres_capture_checkpoints c
+JOIN postgres_capture_owners o ON o.generation = c.generation AND o.organization_id = c.organization_id
+WHERE o.organization_id = sqlc.arg('organization_id')
+  AND o.generation = sqlc.arg('generation')
+  AND o.claim_token = sqlc.arg('claim_token')
+FOR SHARE OF c, o;
