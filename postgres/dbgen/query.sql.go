@@ -10170,38 +10170,32 @@ INSERT INTO
         query_id,
         slug,
         status,
-        result, workflow_digest
+        result
     )
-SELECT q.id, $1, $2, $3, $4
+SELECT q.id, $1, $2, $3
 FROM
     queries q
     JOIN data_sources ds ON q.data_source_id = ds.id
     JOIN organizations o ON ds.organization_id = o.id
 WHERE
-    o.slug = $5
-    AND ds.slug = $6
+    o.slug = $4
+    AND ds.slug = $5
     AND ds.deleted_at IS NULL
-    AND q.slug = $7
+    AND q.slug = $6
     AND q.deleted_at IS NULL
-    AND ((ds.type NOT IN ('google_workspace','bigquery') AND $4::text = '')
-        OR (ds.type IN ('google_workspace','bigquery') AND ds.is_active AND EXISTS (
-            SELECT 1 FROM google_workflow_decisions w WHERE w.query_id = q.id
-            AND w.digest = $4 AND (w.decision->>'withdrawn')::boolean = false
-            AND (w.decision->>'expires_at')::timestamptz > statement_timestamp())))
 RETURNING
     id,
     query_id,
     slug,
     status,
     result,
-    executed_at, workflow_digest
+    executed_at
 `
 
 type CreateQueryExecutionParams struct {
 	Slug           slug.Slug
 	Status         string
 	Result         []byte
-	WorkflowDigest string
 	OrgSlug        slug.Slug
 	DataSourceSlug slug.Slug
 	QuerySlug      slug.Slug
@@ -10215,7 +10209,6 @@ func (q *Queries) CreateQueryExecution(ctx context.Context, arg CreateQueryExecu
 		arg.Slug,
 		arg.Status,
 		arg.Result,
-		arg.WorkflowDigest,
 		arg.OrgSlug,
 		arg.DataSourceSlug,
 		arg.QuerySlug,
@@ -10228,7 +10221,6 @@ func (q *Queries) CreateQueryExecution(ctx context.Context, arg CreateQueryExecu
 		&i.Status,
 		&i.Result,
 		&i.ExecutedAt,
-		&i.WorkflowDigest,
 	)
 	return i, err
 }
@@ -14775,13 +14767,6 @@ WHERE
     o.slug = $1
     AND ds.deleted_at IS NULL
     AND q.deleted_at IS NULL
-    AND ((ds.type NOT IN ('google_workspace','bigquery') AND qe.workflow_digest = '')
-        OR (ds.type IN ('google_workspace','bigquery') AND qe.workflow_digest <> '' AND ds.is_active
-            AND EXISTS (SELECT 1 FROM google_workflow_decisions w
-                WHERE w.query_id = q.id AND w.digest = qe.workflow_digest
-                AND (w.decision->>'withdrawn')::boolean = false
-                AND (w.decision->>'expires_at')::timestamptz > statement_timestamp()
-                AND qe.executed_at > statement_timestamp() - make_interval(days => (w.decision #>> '{scope,retention_days}')::int))))
     AND qe.status = 'success'
 ORDER BY qe.executed_at DESC, qe.slug DESC
 LIMIT 1
@@ -16769,10 +16754,6 @@ func (q *Queries) FindPipelineReferenceBySlug(ctx context.Context, arg FindPipel
 const findPipelineRunByRunSlug = `-- name: FindPipelineRunByRunSlug :one
 SELECT
     pr.id, pr.project_environment_id, pr.pipeline_version_id, pr.pipeline_version_spec_hash, pr.api_version, pr.pipeline_slug, pr.run_slug, pr.request_id, pr.source_type, pr.source_summary, pr.source_entrypoint, pr.source_actor_type, pr.source_actor_slug, pr.source_request_id, pr.source_trace_id, pr.source_environment_slug, pr.source_parameter_keys, pr.status, pr.duration_ms, pr.step_count, pr.step_slug, pr.error_summary, pr.failure_kind, pr.failure_side, pr.started_at, pr.ended_at, pr.replay_of_run_slug, pr.replay_from_step, pr.source_event_slug, pr.source_attempt_number, pr.source_root_run_slug, pr.source_retry_of_run_slug, pr.source_schedule_trigger_slug, pr.source_schedule_trigger_revision, pr.source_schedule_cron, pr.source_schedule_timezone, pr.source_schedule_scheduled_fire_at, pr.source_schedule_actual_fire_at, pr.source_schedule_misfire_result, pr.run_mode, pr.checkpoint_status, pr.incremental_source_step_slug, pr.incremental_blocked_reason, pr.replay_safety_status, pr.replay_blocked_reason, pr.backfill_series_slug, pr.backfill_chunk_index, pr.backfill_chunk_count, pr.incremental_diagnostics, pr.timeline, pr.created_at, pr.source_webhook_delivery_id, pr.project_id, pr.deployment_resolution_digest, pr.deployment_id, pr.deployment_revision, pr.worker_job_id, pr.finished_xid,
-    (EXISTS (SELECT 1 FROM pipeline_versions v
-        WHERE v.project_id = p.id AND v.id = pr.pipeline_version_id
-        AND (v.spec_jsonb @> '{"steps":[{"query":{"operation_type":"google_workspace"}}]}'::jsonb
-            OR v.spec_jsonb @> '{"steps":[{"query":{"operation_type":"bigquery"}}]}'::jsonb)))::boolean AS google_source,
     (
         SELECT jsonb_build_object(
             'trigger_slug', pt.slug,
@@ -16843,7 +16824,6 @@ type FindPipelineRunByRunSlugParams struct {
 
 type FindPipelineRunByRunSlugRow struct {
 	PipelineRun         PipelineRun
-	GoogleSource        bool
 	SourceWebhook       []byte
 	HasArtifactEvidence bool
 }
@@ -16918,7 +16898,6 @@ func (q *Queries) FindPipelineRunByRunSlug(ctx context.Context, arg FindPipeline
 		&i.PipelineRun.DeploymentRevision,
 		&i.PipelineRun.WorkerJobID,
 		&i.PipelineRun.FinishedXid,
-		&i.GoogleSource,
 		&i.SourceWebhook,
 		&i.HasArtifactEvidence,
 	)
@@ -18543,7 +18522,7 @@ func (q *Queries) FindQueryDeletionState(ctx context.Context, arg FindQueryDelet
 }
 
 const findQueryExecutionBySlug = `-- name: FindQueryExecutionBySlug :one
-SELECT qe.id, qe.query_id, qe.slug, qe.status, qe.result, qe.executed_at, qe.workflow_digest
+SELECT qe.id, qe.query_id, qe.slug, qe.status, qe.result, qe.executed_at
 FROM
     query_executions qe
     JOIN queries q ON qe.query_id = q.id
@@ -18555,13 +18534,6 @@ WHERE
     AND ds.deleted_at IS NULL
     AND q.slug = $3
     AND q.deleted_at IS NULL
-    AND ((ds.type NOT IN ('google_workspace','bigquery') AND qe.workflow_digest = '')
-        OR (ds.type IN ('google_workspace','bigquery') AND qe.workflow_digest <> '' AND ds.is_active
-            AND EXISTS (SELECT 1 FROM google_workflow_decisions w
-                WHERE w.query_id = q.id AND w.digest = qe.workflow_digest
-                AND (w.decision->>'withdrawn')::boolean = false
-                AND (w.decision->>'expires_at')::timestamptz > statement_timestamp()
-                AND qe.executed_at > statement_timestamp() - make_interval(days => (w.decision #>> '{scope,retention_days}')::int))))
     AND qe.slug = $4
 `
 
@@ -18587,7 +18559,6 @@ func (q *Queries) FindQueryExecutionBySlug(ctx context.Context, arg FindQueryExe
 		&i.Status,
 		&i.Result,
 		&i.ExecutedAt,
-		&i.WorkflowDigest,
 	)
 	return i, err
 }
@@ -20697,108 +20668,6 @@ func (q *Queries) GetUserPermissionsInOrganization(ctx context.Context, arg GetU
 		return nil, err
 	}
 	return items, nil
-}
-
-const googlePipelineTarget = `-- name: GooglePipelineTarget :one
-SELECT o.settings, d.revision, coalesce(w.decision, '{}'::jsonb)::jsonb AS decision,
-    coalesce(w.digest,'')::text AS digest,
-    coalesce((SELECT jsonb_agg(jsonb_build_object('trigger',t.slug,'revision',t.revision,'cron',t.schedule_cron,'timezone',t.schedule_timezone) ORDER BY t.slug)
-      FROM pipeline_triggers t WHERE t.project_environment_id = pe.id AND t.project_id = p.id
-      AND t.pipeline_slug = d.pipeline_slug AND t.enabled AND t.trigger_type = 'schedule'), '[]'::jsonb)::jsonb AS schedules
-FROM organizations o JOIN projects p ON p.organization_id = o.id
-JOIN project_environments pe ON pe.project_id = p.id AND pe.deleted_at IS NULL
-JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id AND e.deleted_at IS NULL
-JOIN pipeline_deployments d ON d.project_environment_id = pe.id AND d.project_id = p.id
-LEFT JOIN google_pipeline_decisions w ON w.deployment_id = d.id
-WHERE o.slug = $1 AND p.slug = $2 AND e.slug = $3
-AND d.pipeline_slug = $4 AND d.current_resolution_digest = $5::text
-`
-
-type GooglePipelineTargetParams struct {
-	OrgSlug         slug.Slug
-	ProjectSlug     slug.Slug
-	EnvironmentSlug slug.Slug
-	PipelineSlug    string
-	Resolution      string
-}
-
-type GooglePipelineTargetRow struct {
-	Settings  []byte
-	Revision  int64
-	Decision  []byte
-	Digest    string
-	Schedules []byte
-}
-
-func (q *Queries) GooglePipelineTarget(ctx context.Context, arg GooglePipelineTargetParams) (GooglePipelineTargetRow, error) {
-	row := q.db.QueryRow(ctx, googlePipelineTarget,
-		arg.OrgSlug,
-		arg.ProjectSlug,
-		arg.EnvironmentSlug,
-		arg.PipelineSlug,
-		arg.Resolution,
-	)
-	var i GooglePipelineTargetRow
-	err := row.Scan(
-		&i.Settings,
-		&i.Revision,
-		&i.Decision,
-		&i.Digest,
-		&i.Schedules,
-	)
-	return i, err
-}
-
-const googleWorkflowTarget = `-- name: GoogleWorkflowTarget :one
-SELECT ds.type AS provider, ds.is_active, ds.deleted_at IS NULL AND q.deleted_at IS NULL AS available,
-    ds.connection_test_revision, q.updated_at, c.status AS credential_status,
-    o.settings, coalesce(d.decision, '{}'::jsonb)::jsonb AS decision, coalesce(d.digest, '')::text AS digest,
-    encode(sha256(convert_to(jsonb_build_array(o.id, ds.id, ds.config, ds.connection_test_revision,
-        c.id, c.rotated_at, q.id, q.updated_at, q.data)::text, 'UTF8')), 'hex')::text AS revision
-FROM organizations o
-JOIN data_sources ds ON ds.organization_id = o.id
-JOIN queries q ON q.data_source_id = ds.id
-JOIN credentials c ON c.organization_id = o.id AND c.id = ds.credential_id
-LEFT JOIN google_workflow_decisions d ON d.query_id = q.id
-WHERE o.slug = $1 AND ds.slug = $2 AND q.slug = $3
-AND ds.deleted_at IS NULL AND q.deleted_at IS NULL
-`
-
-type GoogleWorkflowTargetParams struct {
-	OrgSlug       slug.Slug
-	SourceSlug    slug.Slug
-	OperationSlug slug.Slug
-}
-
-type GoogleWorkflowTargetRow struct {
-	Provider               string
-	IsActive               bool
-	Available              pgtype.Bool
-	ConnectionTestRevision int64
-	UpdatedAt              pgtype.Timestamptz
-	CredentialStatus       string
-	Settings               []byte
-	Decision               []byte
-	Digest                 string
-	Revision               string
-}
-
-func (q *Queries) GoogleWorkflowTarget(ctx context.Context, arg GoogleWorkflowTargetParams) (GoogleWorkflowTargetRow, error) {
-	row := q.db.QueryRow(ctx, googleWorkflowTarget, arg.OrgSlug, arg.SourceSlug, arg.OperationSlug)
-	var i GoogleWorkflowTargetRow
-	err := row.Scan(
-		&i.Provider,
-		&i.IsActive,
-		&i.Available,
-		&i.ConnectionTestRevision,
-		&i.UpdatedAt,
-		&i.CredentialStatus,
-		&i.Settings,
-		&i.Decision,
-		&i.Digest,
-		&i.Revision,
-	)
-	return i, err
 }
 
 const hardDeleteAccount = `-- name: HardDeleteAccount :execrows
@@ -29067,7 +28936,7 @@ func (q *Queries) ListQueriesByDataSource(ctx context.Context, arg ListQueriesBy
 }
 
 const listQueryExecutionsByQuery = `-- name: ListQueryExecutionsByQuery :many
-SELECT qe.id, qe.query_id, qe.slug, qe.status, qe.result, qe.executed_at, qe.workflow_digest
+SELECT qe.id, qe.query_id, qe.slug, qe.status, qe.result, qe.executed_at
 FROM
     query_executions qe
     JOIN queries q ON qe.query_id = q.id
@@ -29079,13 +28948,6 @@ WHERE
     AND ds.deleted_at IS NULL
     AND q.slug = $3
     AND q.deleted_at IS NULL
-    AND ((ds.type NOT IN ('google_workspace','bigquery') AND qe.workflow_digest = '')
-        OR (ds.type IN ('google_workspace','bigquery') AND qe.workflow_digest <> '' AND ds.is_active
-            AND EXISTS (SELECT 1 FROM google_workflow_decisions w
-                WHERE w.query_id = q.id AND w.digest = qe.workflow_digest
-                AND (w.decision->>'withdrawn')::boolean = false
-                AND (w.decision->>'expires_at')::timestamptz > statement_timestamp()
-                AND qe.executed_at > statement_timestamp() - make_interval(days => (w.decision #>> '{scope,retention_days}')::int))))
     AND (
         $4::text IS NULL
         OR (
@@ -29155,7 +29017,6 @@ func (q *Queries) ListQueryExecutionsByQuery(ctx context.Context, arg ListQueryE
 			&i.Status,
 			&i.Result,
 			&i.ExecutedAt,
-			&i.WorkflowDigest,
 		); err != nil {
 			return nil, err
 		}
@@ -39470,85 +39331,6 @@ func (q *Queries) SetFTPArtifactQualification(ctx context.Context, arg SetFTPArt
 		arg.Directory,
 	)
 	return err
-}
-
-const setGooglePipelineDecision = `-- name: SetGooglePipelineDecision :execrows
-INSERT INTO google_pipeline_decisions(deployment_id,decision,digest)
-SELECT d.id,$1,$2
-FROM organizations o JOIN projects p ON p.organization_id = o.id
-JOIN project_environments pe ON pe.project_id = p.id AND pe.deleted_at IS NULL
-JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id AND e.deleted_at IS NULL
-JOIN pipeline_deployments d ON d.project_environment_id = pe.id AND d.project_id = p.id
-WHERE o.slug = $3 AND p.slug = $4 AND e.slug = $5
-AND d.pipeline_slug = $6 AND d.current_resolution_digest = $7::text
-AND d.revision = $8
-ON CONFLICT (deployment_id) DO UPDATE SET decision = excluded.decision, digest = excluded.digest
-WHERE google_pipeline_decisions.digest = $9
-`
-
-type SetGooglePipelineDecisionParams struct {
-	Decision        []byte
-	Digest          string
-	OrgSlug         slug.Slug
-	ProjectSlug     slug.Slug
-	EnvironmentSlug slug.Slug
-	PipelineSlug    string
-	Resolution      string
-	Revision        int64
-	PreviousDigest  string
-}
-
-func (q *Queries) SetGooglePipelineDecision(ctx context.Context, arg SetGooglePipelineDecisionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setGooglePipelineDecision,
-		arg.Decision,
-		arg.Digest,
-		arg.OrgSlug,
-		arg.ProjectSlug,
-		arg.EnvironmentSlug,
-		arg.PipelineSlug,
-		arg.Resolution,
-		arg.Revision,
-		arg.PreviousDigest,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const setGoogleWorkflowDecision = `-- name: SetGoogleWorkflowDecision :execrows
-INSERT INTO google_workflow_decisions(query_id, decision, digest)
-SELECT q.id, $1, $2
-FROM organizations o JOIN data_sources ds ON ds.organization_id = o.id
-JOIN queries q ON q.data_source_id = ds.id
-WHERE o.slug = $3 AND ds.slug = $4 AND q.slug = $5
-AND ds.deleted_at IS NULL AND q.deleted_at IS NULL AND ds.type IN ('google_workspace','bigquery')
-ON CONFLICT (query_id) DO UPDATE SET decision = excluded.decision, digest = excluded.digest
-WHERE google_workflow_decisions.digest = $6
-`
-
-type SetGoogleWorkflowDecisionParams struct {
-	Decision       []byte
-	Digest         string
-	OrgSlug        slug.Slug
-	SourceSlug     slug.Slug
-	OperationSlug  slug.Slug
-	PreviousDigest string
-}
-
-func (q *Queries) SetGoogleWorkflowDecision(ctx context.Context, arg SetGoogleWorkflowDecisionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setGoogleWorkflowDecision,
-		arg.Decision,
-		arg.Digest,
-		arg.OrgSlug,
-		arg.SourceSlug,
-		arg.OperationSlug,
-		arg.PreviousDigest,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }
 
 const setInstanceAdminUserRole = `-- name: SetInstanceAdminUserRole :execrows

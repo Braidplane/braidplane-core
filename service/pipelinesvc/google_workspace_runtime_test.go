@@ -11,6 +11,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Braidplane/braidplane-core/postgres/compiledplans"
+	"github.com/Braidplane/braidplane-core/postgres/deploymentresolutions"
+
+	"github.com/Braidplane/braidplane-core/postgres/incrementalcheckpoints"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/api/sheets/v4"
@@ -30,12 +35,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
-	"github.com/Braidplane/braidplane-core/postgres/compiledplans"
-	"github.com/Braidplane/braidplane-core/postgres/deploymentresolutions"
-	"github.com/Braidplane/braidplane-core/postgres/incrementalcheckpoints"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
-	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
-	"github.com/Braidplane/braidplane-core/service/workflowuse"
 )
 
 func TestService_ExecuteGoogleWorkspaceTransformedPipeline(t *testing.T) {
@@ -174,20 +174,8 @@ func TestService_ExecuteGoogleWorkspaceTransformedPipeline(t *testing.T) {
 			svc, err := New(compiledplans.NewRepository(), deploymentresolutions.NewRepository(), newDirectoryPipelineStore(tempDir), &fakeDBTX{}, testutil.FakeTransactionManager{Tx: &fakeDBTX{}}, &fakeRunRepository{}, incrementalcheckpoints.New(), &fakeRunStore{}, &fakeDriftImpactRepository{}, queryExec, allowAuthorizationService{}, testAdmissionService(), &fakeDataSourceService{schemas: schemas}, fakeProjectBackendService{}, fakeGitSourceResolver{}, clock.New(), &recordingPipelineRunProducer{}, &recordingPipelineGitProducer{}, eventtest.NewProducer(&fakePipelineEventRecorder{}), &fakeDataSourceRefResolver{}, noopSinkEffectLedger{}, newTestProofLinks(), testutil.FakeRunSucceededNotifier{})
 			require.NoError(t, err)
 			run, err := svc.Execute(context.Background(), must.Slug("acme"), defaultProjectSlug, must.Slug("prod"), must.Slug("sheet-copy"), nil, nil, model.UserEventActor(must.Slug("alice")), testRunSource(model.UserEventActor(must.Slug("alice"))), nil)
-			if direction != "postgres-to-sheets" {
-				// The directory store has no deployed resolution. Verify refusal, then
-				// exercise adapter and transform behavior with a synthetic runtime guard.
-				require.ErrorIs(t, err, workflowuse.ErrDenied)
-				require.Zero(t, updateCalls)
-				require.Zero(t, sqlCalls)
-				ctx := workflowuse.WithGuard(t.Context(), workflowuse.Guard{Organization: "acme", Source: "source-sheet", Digest: "synthetic", Recheck: func(context.Context) error { return nil }})
-				outcome, runErr := svc.(*service).runtime.Execute(ctx, pipelineruntime.RunRequest{OrgSlug: "acme", ProjectSlug: defaultProjectSlug, EnvironmentSlug: "prod", Pipeline: &pipeline, PipelineVersionID: 1, RunSlug: "synthetic-sheet-run", Source: testRunSource(model.UserEventActor("alice"))})
-				require.NoError(t, runErr)
-				require.NotNil(t, outcome)
-			} else {
-				require.NoError(t, err)
-				assert.Equal(t, "succeeded", run.Metadata.Status)
-			}
+			require.NoError(t, err)
+			assert.Equal(t, "succeeded", run.Metadata.Status)
 			if direction == "sheets-to-postgres" {
 				require.Equal(t, 0, updateCalls)
 				require.Equal(t, before, grid)

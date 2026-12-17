@@ -47,7 +47,6 @@ import (
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
-	"github.com/Braidplane/braidplane-core/service/workflowuse"
 )
 
 const (
@@ -205,7 +204,6 @@ type service struct {
 // ConnectorExecutionRequest is the complete connector payload executed by a
 // worker. Remote implementations must encrypt it before persistence.
 type ConnectorExecutionRequest struct {
-	Workflow            *workflowuse.Pin              `json:"workflow,omitempty"`
 	MongoCapture        *mongoconnector.CaptureWindow `json:"mongo_capture,omitempty"`
 	WorkspaceVersion    *string                       `json:"workspace_version,omitempty"`
 	GitBranchCursor     *string                       `json:"git_branch_cursor,omitempty"`
@@ -817,11 +815,6 @@ func (s *service) ListExecutions(
 
 		executions = make([]*QueryExecution, len(repoExecutions))
 		for i, repoExecution := range repoExecutions {
-			if repoExecution.WorkflowDigest != "" {
-				if _, err := checkQueryUse(ctx, db, repoq.WorkflowTarget{Org: orgSlug, Source: dsSlug, Operation: querySlug}, nil, s.clock.Now(), time.Time{}, repoExecution.WorkflowDigest); err != nil {
-					return err
-				}
-			}
 			executions[i] = toExecution(repoExecution)
 		}
 
@@ -869,11 +862,6 @@ func (s *service) GetExecution(
 			return xerror.Wrapf("get execution in repo: %w", err)
 		}
 
-		if repoExecution.WorkflowDigest != "" {
-			if _, err := checkQueryUse(ctx, db, repoq.WorkflowTarget{Org: orgSlug, Source: dsSlug, Operation: querySlug}, nil, s.clock.Now(), time.Time{}, repoExecution.WorkflowDigest); err != nil {
-				return err
-			}
-		}
 		execution = toExecution(repoExecution)
 		return nil
 	})
@@ -1217,7 +1205,6 @@ func (s *service) recordQueryEvent(
 }
 
 type preparedExecution struct {
-	queryUpdated       time.Time
 	invoiceEventWindow *pipelinerun.IncrementalCheckpointInput
 	savedQuery         *DelegatedSavedQuery
 	savedQueryData     json.RawMessage
@@ -1267,7 +1254,7 @@ func (s *service) prepareSavedQueryExecution(
 			statementJSON:   statementJSON,
 			timeoutSeconds:  parseTimeoutSeconds(q.Data),
 			rowLimit:        parseRowLimit(q.Data),
-			recordQuerySlug: querySlug, queryUpdated: repoQ.UpdatedAt,
+			recordQuerySlug: querySlug,
 		}
 		if authorization.DelegatedSource(ctx) != "" {
 			prepared.savedQuery = &DelegatedSavedQuery{Slug: querySlug, UpdatedAt: repoQ.UpdatedAt}
@@ -1534,43 +1521,7 @@ func (s *service) executePrepared(
 			return nil, err
 		}
 	}
-	var digest string
-	target := repoq.WorkflowTarget{Org: orgSlug, Source: dsSlug, Operation: prepared.recordQuerySlug}
-	if (ds.Type == model.DataSourceTypeGoogleWorkspace || ds.Type == model.DataSourceTypeBigQuery) && !sinkbinding.IsSinkExecution(ctx) {
-		if g, ok := workflowuse.FromContext(ctx); ok {
-			if g.Organization != orgSlug || g.Source != dsSlug || sinkbinding.IsSinkExecution(ctx) {
-				return nil, workflowuse.ErrDenied
-			}
-			connectorLimits.ReadOnly = true
-			prepared.recordQuerySlug = ""
-		} else {
-			if prepared.recordQuerySlug == "" || prepared.queryUpdated.IsZero() || sinkbinding.IsSinkExecution(ctx) {
-				return nil, workflowuse.ErrDenied
-			}
-			connectorLimits.ReadOnly = true
-			err = s.txm.RunRead(execCtx, func(ctx context.Context, db postgres.DBTX) error {
-				var checkErr error
-				digest, checkErr = checkQueryUse(ctx, db, target, &actor, s.clock.Now(), prepared.queryUpdated, "")
-				return checkErr
-			})
-			if err != nil {
-				return nil, err
-			}
-		}
-	}
-	if err := workflowuse.Check(execCtx); err != nil {
-		return nil, err
-	}
-	guard, guarded := workflowuse.FromContext(execCtx)
-	if guarded {
-		prepared.recordQuerySlug = ""
-	}
-	pin := guard.Pin
-	if digest != "" {
-		pin = &workflowuse.Pin{Actor: actor, Organization: orgSlug, Source: dsSlug, Operation: prepared.recordQuerySlug, Digest: digest}
-	}
 	execResult, err := s.connectorExecutor.ExecuteConnector(execCtx, ConnectorExecutionRequest{
-		Workflow:                pin,
 		DelegatedQuery:          prepared.savedQuery,
 		QueuedSource:            queuedSource,
 		HTTPRecordUpdate:        update,
@@ -1635,21 +1586,13 @@ func (s *service) executePrepared(
 		}
 	}
 
-	if err := workflowuse.Check(execCtx); err != nil {
-		return nil, err
-	}
-	if prepared.savedQuery != nil || digest != "" {
+	if prepared.savedQuery != nil {
 		err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
 			if err := providercall.Check(ctx); err != nil {
 				return err
 			}
-			if digest != "" {
-				if _, err := checkQueryUse(ctx, tx, target, &actor, s.clock.Now(), prepared.queryUpdated, digest); err != nil {
-					return err
-				}
-			}
 			if prepared.recordQuerySlug != "" && execResult != nil && execResult.Error() == nil {
-				s.recordExecution(ctx, tx, orgSlug, dsSlug, prepared.recordQuerySlug, execResult, actor, metadataParameterKeys(paramValues), digest)
+				s.recordExecution(ctx, tx, orgSlug, dsSlug, prepared.recordQuerySlug, execResult, actor, metadataParameterKeys(paramValues))
 			}
 			return nil
 		})
@@ -1889,7 +1832,7 @@ func (s *service) recordExecutionInNewTx(
 	parameterKeys []string,
 ) {
 	if err := authorization.RunQueuedPublication(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) error {
-		s.recordExecution(ctx, tx, orgSlug, dsSlug, querySlug, result, actor, parameterKeys, "")
+		s.recordExecution(ctx, tx, orgSlug, dsSlug, querySlug, result, actor, parameterKeys)
 		return nil
 	}); err != nil {
 		slog.Warn("failed to open query execution recording transaction", "error", err)
@@ -1904,7 +1847,7 @@ func (s *service) recordExecution(
 	orgSlug, dsSlug, querySlug slug.Slug,
 	result *result.ExecutionResult,
 	actor model.EventActor,
-	parameterKeys []string, digest string,
+	parameterKeys []string,
 ) {
 	execSlug, err := slug.WithRandomSuffix(querySlug+"-"+executionSlugBase, 12)
 	if err != nil {
@@ -1920,10 +1863,9 @@ func (s *service) recordExecution(
 	}
 
 	params := &repoq.CreateExecutionParams{
-		WorkflowDigest: digest,
-		Slug:           execSlug,
-		Status:         executionStatusFromResult(result),
-		Result:         resultJSON,
+		Slug:   execSlug,
+		Status: executionStatusFromResult(result),
+		Result: resultJSON,
 	}
 
 	execution, err := s.repo.CreateExecution(ctx, tx, orgSlug, dsSlug, querySlug, params)

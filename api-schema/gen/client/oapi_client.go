@@ -6790,27 +6790,6 @@ func (e UpdateODCSContractStatus) Valid() bool {
 	}
 }
 
-// Defines values for WorkflowUseRequestAction.
-const (
-	Approve  WorkflowUseRequestAction = "approve"
-	Review   WorkflowUseRequestAction = "review"
-	Withdraw WorkflowUseRequestAction = "withdraw"
-)
-
-// Valid indicates whether the value is a known member of the WorkflowUseRequestAction enum.
-func (e WorkflowUseRequestAction) Valid() bool {
-	switch e {
-	case Approve:
-		return true
-	case Review:
-		return true
-	case Withdraw:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for WorkspaceFileExecutionResultPayloadFormat.
 const (
 	WorkspaceFileExecutionResultPayloadFormatCsv  WorkspaceFileExecutionResultPayloadFormat = "csv"
@@ -21043,24 +21022,6 @@ type ValidationError struct {
 	Message string `json:"message"`
 }
 
-// WorkflowUseRequest defines model for WorkflowUseRequest.
-type WorkflowUseRequest struct {
-	Action      WorkflowUseRequestAction `json:"action"`
-	Fingerprint *string                  `json:"fingerprint,omitempty"`
-}
-
-// WorkflowUseRequestAction defines model for WorkflowUseRequest.Action.
-type WorkflowUseRequestAction string
-
-// WorkflowUseReview defines model for WorkflowUseReview.
-type WorkflowUseReview struct {
-	ExpiresAt   *time.Time             `json:"expires_at,omitempty"`
-	Fingerprint string                 `json:"fingerprint"`
-	Notice      string                 `json:"notice"`
-	Scope       map[string]interface{} `json:"scope"`
-	Status      string                 `json:"status"`
-}
-
 // WorkspaceAccessReview defines model for WorkspaceAccessReview.
 type WorkspaceAccessReview struct {
 	AuthorizationUrl *string                `json:"authorization_url,omitempty"`
@@ -22799,9 +22760,6 @@ type UpdateQueryJSONRequestBody = UpdateQuery
 // ExecuteQueryJSONRequestBody defines body for ExecuteQuery for application/json ContentType.
 type ExecuteQueryJSONRequestBody = ExecuteQueryRequest
 
-// DecideQueryWorkflowUseJSONRequestBody defines body for DecideQueryWorkflowUse for application/json ContentType.
-type DecideQueryWorkflowUseJSONRequestBody = WorkflowUseRequest
-
 // CreateEnvironmentJSONRequestBody defines body for CreateEnvironment for application/json ContentType.
 type CreateEnvironmentJSONRequestBody = NewEnvironment
 
@@ -22879,9 +22837,6 @@ type SetPipelineExecutionControlJSONRequestBody = PipelineExecutionControlUpdate
 
 // UpdateSuccessfulRunRecencyJSONRequestBody defines body for UpdateSuccessfulRunRecency for application/json ContentType.
 type UpdateSuccessfulRunRecencyJSONRequestBody = SuccessfulRunRecencyUpdate
-
-// DecidePipelineWorkflowUseJSONRequestBody defines body for DecidePipelineWorkflowUse for application/json ContentType.
-type DecidePipelineWorkflowUseJSONRequestBody = WorkflowUseRequest
 
 // BootstrapPipelineCheckpointsJSONRequestBody defines body for BootstrapPipelineCheckpoints for application/json ContentType.
 type BootstrapPipelineCheckpointsJSONRequestBody = BootstrapPipelineCheckpointsRequest
@@ -32254,24 +32209,6 @@ type ClientInterface interface {
 	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/restore (the `RestoreQuery` operationId).
 	RestoreQuery(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, querySlug QuerySlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// DecideQueryWorkflowUseWithBody Review or decide how a saved Google query may share results
-	//
-	// An organization administrator with query execution permission uses a browser session to request a review, then returns its fingerprint to approve or withdraw the displayed use.
-	//
-	// Takes any type of body and a specified content type.
-	//
-	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/workflow-use (the `DecideQueryWorkflowUse` operationId).
-	DecideQueryWorkflowUseWithBody(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, querySlug QuerySlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// DecideQueryWorkflowUse Review or decide how a saved Google query may share results
-	//
-	// An organization administrator with query execution permission uses a browser session to request a review, then returns its fingerprint to approve or withdraw the displayed use.
-	//
-	// Takes a body of the `application/json` content type.
-	//
-	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/workflow-use (the `DecideQueryWorkflowUse` operationId).
-	DecideQueryWorkflowUse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, querySlug QuerySlugParam, body DecideQueryWorkflowUseJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// RestoreDataSource Restore a data source
 	//
 	// Restores a soft-deleted data source. Retained schema metadata, queries, and query executions become visible again through normal paths unless they have their own tombstone.
@@ -33237,24 +33174,6 @@ type ClientInterface interface {
 	//
 	// Corresponds with PUT /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/successful-run-recency (the `UpdateSuccessfulRunRecency` operationId).
 	UpdateSuccessfulRunRecency(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, body UpdateSuccessfulRunRecencyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// DecidePipelineWorkflowUseWithBody Review or decide how a deployed Google pipeline may share results
-	//
-	// An organization administrator with pipeline execution permission uses a browser session to request a review, then returns its fingerprint to approve or withdraw the displayed use.
-	//
-	// Takes any type of body and a specified content type.
-	//
-	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/workflow-use (the `DecidePipelineWorkflowUse` operationId).
-	DecidePipelineWorkflowUseWithBody(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// DecidePipelineWorkflowUse Review or decide how a deployed Google pipeline may share results
-	//
-	// An organization administrator with pipeline execution permission uses a browser session to request a review, then returns its fingerprint to approve or withdraw the displayed use.
-	//
-	// Takes a body of the `application/json` content type.
-	//
-	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/workflow-use (the `DecidePipelineWorkflowUse` operationId).
-	DecidePipelineWorkflowUse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, body DecidePipelineWorkflowUseJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// BootstrapPipelineCheckpointsWithBody Bootstrap initial incremental checkpoints
 	//
@@ -36561,44 +36480,6 @@ func (c *Client) RestoreQuery(ctx context.Context, slug SlugParam, dsSlug DataSo
 	return c.Client.Do(req)
 }
 
-// DecideQueryWorkflowUseWithBody Review or decide how a saved Google query may share results
-//
-// An organization administrator with query execution permission uses a browser session to request a review, then returns its fingerprint to approve or withdraw the displayed use.
-//
-// Takes any type of body and a specified content type.
-//
-// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/workflow-use (the `DecideQueryWorkflowUse` operationId).
-func (c *Client) DecideQueryWorkflowUseWithBody(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, querySlug QuerySlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDecideQueryWorkflowUseRequestWithBody(c.Server, slug, dsSlug, querySlug, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// DecideQueryWorkflowUse Review or decide how a saved Google query may share results
-//
-// An organization administrator with query execution permission uses a browser session to request a review, then returns its fingerprint to approve or withdraw the displayed use.
-//
-// Takes a body of the `application/json` content type.
-//
-// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/workflow-use (the `DecideQueryWorkflowUse` operationId).
-func (c *Client) DecideQueryWorkflowUse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, querySlug QuerySlugParam, body DecideQueryWorkflowUseJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDecideQueryWorkflowUseRequest(c.Server, slug, dsSlug, querySlug, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
 // RestoreDataSource Restore a data source
 //
 // Restores a soft-deleted data source. Retained schema metadata, queries, and query executions become visible again through normal paths unless they have their own tombstone.
@@ -38785,44 +38666,6 @@ func (c *Client) UpdateSuccessfulRunRecencyWithBody(ctx context.Context, slug Sl
 // Corresponds with PUT /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/successful-run-recency (the `UpdateSuccessfulRunRecency` operationId).
 func (c *Client) UpdateSuccessfulRunRecency(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, body UpdateSuccessfulRunRecencyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateSuccessfulRunRecencyRequest(c.Server, slug, projectSlug, environmentSlug, pipelineSlug, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// DecidePipelineWorkflowUseWithBody Review or decide how a deployed Google pipeline may share results
-//
-// An organization administrator with pipeline execution permission uses a browser session to request a review, then returns its fingerprint to approve or withdraw the displayed use.
-//
-// Takes any type of body and a specified content type.
-//
-// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/workflow-use (the `DecidePipelineWorkflowUse` operationId).
-func (c *Client) DecidePipelineWorkflowUseWithBody(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDecidePipelineWorkflowUseRequestWithBody(c.Server, slug, projectSlug, environmentSlug, pipelineSlug, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// DecidePipelineWorkflowUse Review or decide how a deployed Google pipeline may share results
-//
-// An organization administrator with pipeline execution permission uses a browser session to request a review, then returns its fingerprint to approve or withdraw the displayed use.
-//
-// Takes a body of the `application/json` content type.
-//
-// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/workflow-use (the `DecidePipelineWorkflowUse` operationId).
-func (c *Client) DecidePipelineWorkflowUse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, body DecidePipelineWorkflowUseJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDecidePipelineWorkflowUseRequest(c.Server, slug, projectSlug, environmentSlug, pipelineSlug, body)
 	if err != nil {
 		return nil, err
 	}
@@ -46487,67 +46330,6 @@ func NewRestoreQueryRequest(server string, slug SlugParam, dsSlug DataSourceSlug
 	return req, nil
 }
 
-// NewDecideQueryWorkflowUseRequest calls the generic DecideQueryWorkflowUse builder with application/json body
-func NewDecideQueryWorkflowUseRequest(server string, slug SlugParam, dsSlug DataSourceSlugParam, querySlug QuerySlugParam, body DecideQueryWorkflowUseJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewDecideQueryWorkflowUseRequestWithBody(server, slug, dsSlug, querySlug, "application/json", bodyReader)
-}
-
-// NewDecideQueryWorkflowUseRequestWithBody constructs an http.Request for the DecideQueryWorkflowUse method, with any body, and a specified content type
-func NewDecideQueryWorkflowUseRequestWithBody(server string, slug SlugParam, dsSlug DataSourceSlugParam, querySlug QuerySlugParam, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "ds_slug", dsSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "query_slug", querySlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/organizations/%s/data-sources/%s/queries/%s/workflow-use", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
 // NewRestoreDataSourceRequest constructs an http.Request for the RestoreDataSource method
 func NewRestoreDataSourceRequest(server string, slug SlugParam, dsSlug DataSourceSlugParam) (*http.Request, error) {
 	var err error
@@ -52868,74 +52650,6 @@ func NewUpdateSuccessfulRunRecencyRequestWithBody(server string, slug SlugParam,
 	}
 
 	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewDecidePipelineWorkflowUseRequest calls the generic DecidePipelineWorkflowUse builder with application/json body
-func NewDecidePipelineWorkflowUseRequest(server string, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, body DecidePipelineWorkflowUseJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewDecidePipelineWorkflowUseRequestWithBody(server, slug, projectSlug, environmentSlug, pipelineSlug, "application/json", bodyReader)
-}
-
-// NewDecidePipelineWorkflowUseRequestWithBody constructs an http.Request for the DecidePipelineWorkflowUse method, with any body, and a specified content type
-func NewDecidePipelineWorkflowUseRequestWithBody(server string, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "project_slug", projectSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "environment_slug", environmentSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam3 string
-
-	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "pipeline_slug", pipelineSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/organizations/%s/projects/%s/environments/%s/pipelines/%s/workflow-use", pathParam0, pathParam1, pathParam2, pathParam3)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -59733,24 +59447,6 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/restore (the `RestoreQuery` operationId).
 	RestoreQueryWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, querySlug QuerySlugParam, reqEditors ...RequestEditorFn) (*RestoreQueryResponse, error)
 
-	// DecideQueryWorkflowUseWithBodyWithResponse Review or decide how a saved Google query may share results
-	//
-	// An organization administrator with query execution permission uses a browser session to request a review, then returns its fingerprint to approve or withdraw the displayed use.
-	//
-	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/workflow-use (the `DecideQueryWorkflowUse` operationId).
-	DecideQueryWorkflowUseWithBodyWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, querySlug QuerySlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DecideQueryWorkflowUseResponse, error)
-
-	// DecideQueryWorkflowUseWithResponse Review or decide how a saved Google query may share results
-	//
-	// An organization administrator with query execution permission uses a browser session to request a review, then returns its fingerprint to approve or withdraw the displayed use.
-	//
-	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/workflow-use (the `DecideQueryWorkflowUse` operationId).
-	DecideQueryWorkflowUseWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, querySlug QuerySlugParam, body DecideQueryWorkflowUseJSONRequestBody, reqEditors ...RequestEditorFn) (*DecideQueryWorkflowUseResponse, error)
-
 	// RestoreDataSourceWithResponse Restore a data source
 	//
 	// Restores a soft-deleted data source. Retained schema metadata, queries, and query executions become visible again through normal paths unless they have their own tombstone.
@@ -60858,24 +60554,6 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with PUT /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/successful-run-recency (the `UpdateSuccessfulRunRecency` operationId).
 	UpdateSuccessfulRunRecencyWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, body UpdateSuccessfulRunRecencyJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateSuccessfulRunRecencyResponse, error)
-
-	// DecidePipelineWorkflowUseWithBodyWithResponse Review or decide how a deployed Google pipeline may share results
-	//
-	// An organization administrator with pipeline execution permission uses a browser session to request a review, then returns its fingerprint to approve or withdraw the displayed use.
-	//
-	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/workflow-use (the `DecidePipelineWorkflowUse` operationId).
-	DecidePipelineWorkflowUseWithBodyWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DecidePipelineWorkflowUseResponse, error)
-
-	// DecidePipelineWorkflowUseWithResponse Review or decide how a deployed Google pipeline may share results
-	//
-	// An organization administrator with pipeline execution permission uses a browser session to request a review, then returns its fingerprint to approve or withdraw the displayed use.
-	//
-	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/workflow-use (the `DecidePipelineWorkflowUse` operationId).
-	DecidePipelineWorkflowUseWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, body DecidePipelineWorkflowUseJSONRequestBody, reqEditors ...RequestEditorFn) (*DecidePipelineWorkflowUseResponse, error)
 
 	// BootstrapPipelineCheckpointsWithBodyWithResponse Bootstrap initial incremental checkpoints
 	//
@@ -67398,47 +67076,6 @@ func (r RestoreQueryResponse) ContentType() string {
 	return ""
 }
 
-type DecideQueryWorkflowUseResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *WorkflowUseReview
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r DecideQueryWorkflowUseResponse) GetJSON200() *WorkflowUseReview {
-	return r.JSON200
-}
-
-// GetBody returns the raw response body bytes
-func (r DecideQueryWorkflowUseResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r DecideQueryWorkflowUseResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r DecideQueryWorkflowUseResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r DecideQueryWorkflowUseResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 type RestoreDataSourceResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -73636,47 +73273,6 @@ func (r UpdateSuccessfulRunRecencyResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r UpdateSuccessfulRunRecencyResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type DecidePipelineWorkflowUseResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *WorkflowUseReview
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r DecidePipelineWorkflowUseResponse) GetJSON200() *WorkflowUseReview {
-	return r.JSON200
-}
-
-// GetBody returns the raw response body bytes
-func (r DecidePipelineWorkflowUseResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r DecidePipelineWorkflowUseResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r DecidePipelineWorkflowUseResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r DecidePipelineWorkflowUseResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -81457,36 +81053,6 @@ func (c *ClientWithResponses) RestoreQueryWithResponse(ctx context.Context, slug
 	return ParseRestoreQueryResponse(rsp)
 }
 
-// DecideQueryWorkflowUseWithBodyWithResponse Review or decide how a saved Google query may share results
-//
-// An organization administrator with query execution permission uses a browser session to request a review, then returns its fingerprint to approve or withdraw the displayed use.
-//
-// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
-//
-// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/workflow-use (the `DecideQueryWorkflowUse` operationId).
-func (c *ClientWithResponses) DecideQueryWorkflowUseWithBodyWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, querySlug QuerySlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DecideQueryWorkflowUseResponse, error) {
-	rsp, err := c.DecideQueryWorkflowUseWithBody(ctx, slug, dsSlug, querySlug, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseDecideQueryWorkflowUseResponse(rsp)
-}
-
-// DecideQueryWorkflowUseWithResponse Review or decide how a saved Google query may share results
-//
-// An organization administrator with query execution permission uses a browser session to request a review, then returns its fingerprint to approve or withdraw the displayed use.
-//
-// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-//
-// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/workflow-use (the `DecideQueryWorkflowUse` operationId).
-func (c *ClientWithResponses) DecideQueryWorkflowUseWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, querySlug QuerySlugParam, body DecideQueryWorkflowUseJSONRequestBody, reqEditors ...RequestEditorFn) (*DecideQueryWorkflowUseResponse, error) {
-	rsp, err := c.DecideQueryWorkflowUse(ctx, slug, dsSlug, querySlug, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseDecideQueryWorkflowUseResponse(rsp)
-}
-
 // RestoreDataSourceWithResponse Restore a data source
 //
 // Restores a soft-deleted data source. Retained schema metadata, queries, and query executions become visible again through normal paths unless they have their own tombstone.
@@ -83331,36 +82897,6 @@ func (c *ClientWithResponses) UpdateSuccessfulRunRecencyWithResponse(ctx context
 		return nil, err
 	}
 	return ParseUpdateSuccessfulRunRecencyResponse(rsp)
-}
-
-// DecidePipelineWorkflowUseWithBodyWithResponse Review or decide how a deployed Google pipeline may share results
-//
-// An organization administrator with pipeline execution permission uses a browser session to request a review, then returns its fingerprint to approve or withdraw the displayed use.
-//
-// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
-//
-// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/workflow-use (the `DecidePipelineWorkflowUse` operationId).
-func (c *ClientWithResponses) DecidePipelineWorkflowUseWithBodyWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DecidePipelineWorkflowUseResponse, error) {
-	rsp, err := c.DecidePipelineWorkflowUseWithBody(ctx, slug, projectSlug, environmentSlug, pipelineSlug, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseDecidePipelineWorkflowUseResponse(rsp)
-}
-
-// DecidePipelineWorkflowUseWithResponse Review or decide how a deployed Google pipeline may share results
-//
-// An organization administrator with pipeline execution permission uses a browser session to request a review, then returns its fingerprint to approve or withdraw the displayed use.
-//
-// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-//
-// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/workflow-use (the `DecidePipelineWorkflowUse` operationId).
-func (c *ClientWithResponses) DecidePipelineWorkflowUseWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, body DecidePipelineWorkflowUseJSONRequestBody, reqEditors ...RequestEditorFn) (*DecidePipelineWorkflowUseResponse, error) {
-	rsp, err := c.DecidePipelineWorkflowUse(ctx, slug, projectSlug, environmentSlug, pipelineSlug, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseDecidePipelineWorkflowUseResponse(rsp)
 }
 
 // BootstrapPipelineCheckpointsWithBodyWithResponse Bootstrap initial incremental checkpoints
@@ -89451,44 +88987,6 @@ func ParseRestoreQueryResponse(rsp *http.Response) (*RestoreQueryResponse, error
 	return response, nil
 }
 
-// ParseDecideQueryWorkflowUseResponse parses an HTTP response from a DecideQueryWorkflowUseWithResponse call
-func ParseDecideQueryWorkflowUseResponse(rsp *http.Response) (*DecideQueryWorkflowUseResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &DecideQueryWorkflowUseResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest WorkflowUseReview
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case rsp.StatusCode == 400:
-		break // No content-type
-
-	case rsp.StatusCode == 401:
-		break // No content-type
-
-	case rsp.StatusCode == 403:
-		break // No content-type
-
-	case rsp.StatusCode == 404:
-		break // No content-type
-
-	}
-
-	return response, nil
-}
-
 // ParseRestoreDataSourceResponse parses an HTTP response from a RestoreDataSourceWithResponse call
 func ParseRestoreDataSourceResponse(rsp *http.Response) (*RestoreDataSourceResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -94291,44 +93789,6 @@ func ParseUpdateSuccessfulRunRecencyResponse(rsp *http.Response) (*UpdateSuccess
 			return nil, err
 		}
 		response.JSON409 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseDecidePipelineWorkflowUseResponse parses an HTTP response from a DecidePipelineWorkflowUseWithResponse call
-func ParseDecidePipelineWorkflowUseResponse(rsp *http.Response) (*DecidePipelineWorkflowUseResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &DecidePipelineWorkflowUseResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest WorkflowUseReview
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case rsp.StatusCode == 400:
-		break // No content-type
-
-	case rsp.StatusCode == 401:
-		break // No content-type
-
-	case rsp.StatusCode == 403:
-		break // No content-type
-
-	case rsp.StatusCode == 404:
-		break // No content-type
 
 	}
 

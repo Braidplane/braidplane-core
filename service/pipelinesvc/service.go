@@ -3032,7 +3032,7 @@ func (s *service) executeQueuedPipelineRun(ctx context.Context, args jobs.Pipeli
 		ctx = context.WithValue(ctx, artifactProducerKey{}, true)
 	}
 	run, err := s.executeResolvedVersion(
-		context.WithValue(ctx, workflowAcceptedKey{}, args.AcceptedAt),
+		ctx,
 		args.OrganizationSlug,
 		args.ProjectSlug,
 		args.EnvironmentSlug,
@@ -3610,11 +3610,6 @@ func (s *service) GetRun(
 	if err != nil {
 		return nil, ErrPipelineRunNotFound.With(err).Detail(runSlug)
 	}
-	if run.GoogleSource || detail.Timeline.WorkflowDigest != "" {
-		if _, err = s.retainedWorkflow(ctx, orgSlug, projectSlug, environmentSlug, detail); err != nil {
-			return nil, err
-		}
-	}
 	detail.Composition, err = s.inspectRunComposition(ctx, orgSlug, projectSlug, environmentSlug, detail, run.DeploymentResolutionDigest)
 	if err != nil {
 		return nil, err
@@ -4167,16 +4162,6 @@ func (s *service) executeResolvedVersion(
 				canonicalPipeline,
 				err,
 			)
-			return nil, err
-		}
-	}
-	if googlePipeline(pipeline) {
-		accepted, _ := ctx.Value(workflowAcceptedKey{}).(time.Time)
-		if source.Schedule != nil {
-			accepted = source.Schedule.ScheduledFireAt
-		}
-		ctx, err = s.guardPipeline(ctx, pipelinesrepo.WorkflowTarget{Org: orgSlug, Project: projectSlug, Environment: environmentSlug, Pipeline: version.PipelineSlug, Resolution: ptr.Value(resolutionDigest)}, pipeline, source, "", accepted)
-		if err != nil {
 			return nil, err
 		}
 	}

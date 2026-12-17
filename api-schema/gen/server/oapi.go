@@ -6789,27 +6789,6 @@ func (e UpdateODCSContractStatus) Valid() bool {
 	}
 }
 
-// Defines values for WorkflowUseRequestAction.
-const (
-	Approve  WorkflowUseRequestAction = "approve"
-	Review   WorkflowUseRequestAction = "review"
-	Withdraw WorkflowUseRequestAction = "withdraw"
-)
-
-// Valid indicates whether the value is a known member of the WorkflowUseRequestAction enum.
-func (e WorkflowUseRequestAction) Valid() bool {
-	switch e {
-	case Approve:
-		return true
-	case Review:
-		return true
-	case Withdraw:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for WorkspaceFileExecutionResultPayloadFormat.
 const (
 	WorkspaceFileExecutionResultPayloadFormatCsv  WorkspaceFileExecutionResultPayloadFormat = "csv"
@@ -21042,24 +21021,6 @@ type ValidationError struct {
 	Message string `json:"message"`
 }
 
-// WorkflowUseRequest defines model for WorkflowUseRequest.
-type WorkflowUseRequest struct {
-	Action      WorkflowUseRequestAction `json:"action"`
-	Fingerprint *string                  `json:"fingerprint,omitempty"`
-}
-
-// WorkflowUseRequestAction defines model for WorkflowUseRequest.Action.
-type WorkflowUseRequestAction string
-
-// WorkflowUseReview defines model for WorkflowUseReview.
-type WorkflowUseReview struct {
-	ExpiresAt   *time.Time             `json:"expires_at,omitempty"`
-	Fingerprint string                 `json:"fingerprint"`
-	Notice      string                 `json:"notice"`
-	Scope       map[string]interface{} `json:"scope"`
-	Status      string                 `json:"status"`
-}
-
 // WorkspaceAccessReview defines model for WorkspaceAccessReview.
 type WorkspaceAccessReview struct {
 	AuthorizationUrl *string                `json:"authorization_url,omitempty"`
@@ -22798,9 +22759,6 @@ type UpdateQueryJSONRequestBody = UpdateQuery
 // ExecuteQueryJSONRequestBody defines body for ExecuteQuery for application/json ContentType.
 type ExecuteQueryJSONRequestBody = ExecuteQueryRequest
 
-// DecideQueryWorkflowUseJSONRequestBody defines body for DecideQueryWorkflowUse for application/json ContentType.
-type DecideQueryWorkflowUseJSONRequestBody = WorkflowUseRequest
-
 // CreateEnvironmentJSONRequestBody defines body for CreateEnvironment for application/json ContentType.
 type CreateEnvironmentJSONRequestBody = NewEnvironment
 
@@ -22878,9 +22836,6 @@ type SetPipelineExecutionControlJSONRequestBody = PipelineExecutionControlUpdate
 
 // UpdateSuccessfulRunRecencyJSONRequestBody defines body for UpdateSuccessfulRunRecency for application/json ContentType.
 type UpdateSuccessfulRunRecencyJSONRequestBody = SuccessfulRunRecencyUpdate
-
-// DecidePipelineWorkflowUseJSONRequestBody defines body for DecidePipelineWorkflowUse for application/json ContentType.
-type DecidePipelineWorkflowUseJSONRequestBody = WorkflowUseRequest
 
 // BootstrapPipelineCheckpointsJSONRequestBody defines body for BootstrapPipelineCheckpoints for application/json ContentType.
 type BootstrapPipelineCheckpointsJSONRequestBody = BootstrapPipelineCheckpointsRequest
@@ -31472,9 +31427,6 @@ type ServerInterface interface {
 	// RestoreQuery Restore a query
 	// (POST /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/restore)
 	RestoreQuery(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam, querySlug QuerySlugParam) error
-	// DecideQueryWorkflowUse Review or decide how a saved Google query may share results
-	// (POST /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/workflow-use)
-	DecideQueryWorkflowUse(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam, querySlug QuerySlugParam) error
 	// RestoreDataSource Restore a data source
 	// (POST /organizations/{slug}/data-sources/{ds_slug}/restore)
 	RestoreDataSource(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
@@ -31766,9 +31718,6 @@ type ServerInterface interface {
 	// UpdateSuccessfulRunRecency Set successful-run recency expectation
 	// (PUT /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/successful-run-recency)
 	UpdateSuccessfulRunRecency(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam) error
-	// DecidePipelineWorkflowUse Review or decide how a deployed Google pipeline may share results
-	// (POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/workflow-use)
-	DecidePipelineWorkflowUse(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam) error
 	// BootstrapPipelineCheckpoints Bootstrap initial incremental checkpoints
 	// (POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:bootstrap-checkpoints)
 	BootstrapPipelineCheckpoints(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam) error
@@ -35862,51 +35811,6 @@ func (siw *ServerInterfaceWrapper) RestoreQuery(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.RestoreQuery(c, slug, dsSlug, querySlug)
-	}
-
-	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
-		m := siw.HandlerMiddlewares[i]
-		next := handler
-		handler = func(c fiber.Ctx) error {
-			return m(c, next)
-		}
-	}
-
-	return handler(c)
-}
-
-// DecideQueryWorkflowUse operation middleware
-func (siw *ServerInterfaceWrapper) DecideQueryWorkflowUse(c fiber.Ctx) error {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "slug" -------------
-	var slug SlugParam
-
-	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
-	if err != nil {
-		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
-	}
-
-	// ------------- Path parameter "ds_slug" -------------
-	var dsSlug DataSourceSlugParam
-
-	err = runtime.BindStyledParameterWithOptions("simple", "ds_slug", c.Params("ds_slug"), &dsSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
-	if err != nil {
-		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter ds_slug: %w", err).Error())
-	}
-
-	// ------------- Path parameter "query_slug" -------------
-	var querySlug QuerySlugParam
-
-	err = runtime.BindStyledParameterWithOptions("simple", "query_slug", c.Params("query_slug"), &querySlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
-	if err != nil {
-		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter query_slug: %w", err).Error())
-	}
-
-	handler := func(c fiber.Ctx) error {
-		return siw.Handler.DecideQueryWorkflowUse(c, slug, dsSlug, querySlug)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -40868,59 +40772,6 @@ func (siw *ServerInterfaceWrapper) UpdateSuccessfulRunRecency(c fiber.Ctx) error
 	return handler(c)
 }
 
-// DecidePipelineWorkflowUse operation middleware
-func (siw *ServerInterfaceWrapper) DecidePipelineWorkflowUse(c fiber.Ctx) error {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "slug" -------------
-	var slug SlugParam
-
-	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
-	if err != nil {
-		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
-	}
-
-	// ------------- Path parameter "project_slug" -------------
-	var projectSlug ProjectSlugParam
-
-	err = runtime.BindStyledParameterWithOptions("simple", "project_slug", c.Params("project_slug"), &projectSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
-	if err != nil {
-		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter project_slug: %w", err).Error())
-	}
-
-	// ------------- Path parameter "environment_slug" -------------
-	var environmentSlug EnvironmentSlugParam
-
-	err = runtime.BindStyledParameterWithOptions("simple", "environment_slug", c.Params("environment_slug"), &environmentSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
-	if err != nil {
-		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter environment_slug: %w", err).Error())
-	}
-
-	// ------------- Path parameter "pipeline_slug" -------------
-	var pipelineSlug PipelineSlugParam
-
-	err = runtime.BindStyledParameterWithOptions("simple", "pipeline_slug", c.Params("pipeline_slug"), &pipelineSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
-	if err != nil {
-		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter pipeline_slug: %w", err).Error())
-	}
-
-	handler := func(c fiber.Ctx) error {
-		return siw.Handler.DecidePipelineWorkflowUse(c, slug, projectSlug, environmentSlug, pipelineSlug)
-	}
-
-	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
-		m := siw.HandlerMiddlewares[i]
-		next := handler
-		handler = func(c fiber.Ctx) error {
-			return m(c, next)
-		}
-	}
-
-	return handler(c)
-}
-
 // BootstrapPipelineCheckpoints operation middleware
 func (siw *ServerInterfaceWrapper) BootstrapPipelineCheckpoints(c fiber.Ctx) error {
 
@@ -45529,8 +45380,6 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/queries/:query_slug/restore", wrapper.RestoreQuery)
 
-	router.Post(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/queries/:query_slug/workflow-use", wrapper.DecideQueryWorkflowUse)
-
 	router.Post(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/restore", wrapper.RestoreDataSource)
 
 	router.Get(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/restore-write-mode", wrapper.PrepareDataSourceWriteModeRestoration)
@@ -45724,8 +45573,6 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Get(options.BaseURL+"/organizations/:slug/projects/:project_slug/environments/:environment_slug/pipelines/:pipeline_slug/successful-run-recency", wrapper.GetSuccessfulRunRecency)
 
 	router.Put(options.BaseURL+"/organizations/:slug/projects/:project_slug/environments/:environment_slug/pipelines/:pipeline_slug/successful-run-recency", wrapper.UpdateSuccessfulRunRecency)
-
-	router.Post(options.BaseURL+"/organizations/:slug/projects/:project_slug/environments/:environment_slug/pipelines/:pipeline_slug/workflow-use", wrapper.DecidePipelineWorkflowUse)
 
 	router.Post(options.BaseURL+"/organizations/:slug/projects/:project_slug/environments/:environment_slug/pipelines/:pipeline_slug\\:bootstrap-checkpoints", wrapper.BootstrapPipelineCheckpoints)
 
@@ -50040,58 +49887,6 @@ func (response RestoreQuery404JSONResponse) VisitRestoreQueryResponse(ctx fiber.
 	ctx.Status(404)
 
 	return ctx.JSON(&response)
-}
-
-type DecideQueryWorkflowUseRequestObject struct {
-	Slug      SlugParam           `json:"slug"`
-	DsSlug    DataSourceSlugParam `json:"ds_slug"`
-	QuerySlug QuerySlugParam      `json:"query_slug"`
-	Body      *DecideQueryWorkflowUseJSONRequestBody
-}
-
-type DecideQueryWorkflowUseResponseObject interface {
-	VisitDecideQueryWorkflowUseResponse(ctx fiber.Ctx) error
-}
-
-type DecideQueryWorkflowUse200JSONResponse WorkflowUseReview
-
-func (response DecideQueryWorkflowUse200JSONResponse) VisitDecideQueryWorkflowUseResponse(ctx fiber.Ctx) error {
-	ctx.Response().Header.Set("Content-Type", "application/json")
-	ctx.Status(200)
-
-	return ctx.JSON(&response)
-}
-
-type DecideQueryWorkflowUse400Response struct {
-}
-
-func (response DecideQueryWorkflowUse400Response) VisitDecideQueryWorkflowUseResponse(ctx fiber.Ctx) error {
-	ctx.Status(400)
-	return nil
-}
-
-type DecideQueryWorkflowUse401Response struct {
-}
-
-func (response DecideQueryWorkflowUse401Response) VisitDecideQueryWorkflowUseResponse(ctx fiber.Ctx) error {
-	ctx.Status(401)
-	return nil
-}
-
-type DecideQueryWorkflowUse403Response struct {
-}
-
-func (response DecideQueryWorkflowUse403Response) VisitDecideQueryWorkflowUseResponse(ctx fiber.Ctx) error {
-	ctx.Status(403)
-	return nil
-}
-
-type DecideQueryWorkflowUse404Response struct {
-}
-
-func (response DecideQueryWorkflowUse404Response) VisitDecideQueryWorkflowUseResponse(ctx fiber.Ctx) error {
-	ctx.Status(404)
-	return nil
 }
 
 type RestoreDataSourceRequestObject struct {
@@ -54972,59 +54767,6 @@ func (response UpdateSuccessfulRunRecency409JSONResponse) VisitUpdateSuccessfulR
 	ctx.Status(409)
 
 	return ctx.JSON(&response)
-}
-
-type DecidePipelineWorkflowUseRequestObject struct {
-	Slug            SlugParam            `json:"slug"`
-	ProjectSlug     ProjectSlugParam     `json:"project_slug"`
-	EnvironmentSlug EnvironmentSlugParam `json:"environment_slug"`
-	PipelineSlug    PipelineSlugParam    `json:"pipeline_slug"`
-	Body            *DecidePipelineWorkflowUseJSONRequestBody
-}
-
-type DecidePipelineWorkflowUseResponseObject interface {
-	VisitDecidePipelineWorkflowUseResponse(ctx fiber.Ctx) error
-}
-
-type DecidePipelineWorkflowUse200JSONResponse WorkflowUseReview
-
-func (response DecidePipelineWorkflowUse200JSONResponse) VisitDecidePipelineWorkflowUseResponse(ctx fiber.Ctx) error {
-	ctx.Response().Header.Set("Content-Type", "application/json")
-	ctx.Status(200)
-
-	return ctx.JSON(&response)
-}
-
-type DecidePipelineWorkflowUse400Response struct {
-}
-
-func (response DecidePipelineWorkflowUse400Response) VisitDecidePipelineWorkflowUseResponse(ctx fiber.Ctx) error {
-	ctx.Status(400)
-	return nil
-}
-
-type DecidePipelineWorkflowUse401Response struct {
-}
-
-func (response DecidePipelineWorkflowUse401Response) VisitDecidePipelineWorkflowUseResponse(ctx fiber.Ctx) error {
-	ctx.Status(401)
-	return nil
-}
-
-type DecidePipelineWorkflowUse403Response struct {
-}
-
-func (response DecidePipelineWorkflowUse403Response) VisitDecidePipelineWorkflowUseResponse(ctx fiber.Ctx) error {
-	ctx.Status(403)
-	return nil
-}
-
-type DecidePipelineWorkflowUse404Response struct {
-}
-
-func (response DecidePipelineWorkflowUse404Response) VisitDecidePipelineWorkflowUseResponse(ctx fiber.Ctx) error {
-	ctx.Status(404)
-	return nil
 }
 
 type BootstrapPipelineCheckpointsRequestObject struct {
@@ -60084,9 +59826,6 @@ type StrictServerInterface interface {
 	// RestoreQuery Restore a query
 	// (POST /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/restore)
 	RestoreQuery(ctx context.Context, request RestoreQueryRequestObject) (RestoreQueryResponseObject, error)
-	// DecideQueryWorkflowUse Review or decide how a saved Google query may share results
-	// (POST /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/workflow-use)
-	DecideQueryWorkflowUse(ctx context.Context, request DecideQueryWorkflowUseRequestObject) (DecideQueryWorkflowUseResponseObject, error)
 	// RestoreDataSource Restore a data source
 	// (POST /organizations/{slug}/data-sources/{ds_slug}/restore)
 	RestoreDataSource(ctx context.Context, request RestoreDataSourceRequestObject) (RestoreDataSourceResponseObject, error)
@@ -60378,9 +60117,6 @@ type StrictServerInterface interface {
 	// UpdateSuccessfulRunRecency Set successful-run recency expectation
 	// (PUT /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/successful-run-recency)
 	UpdateSuccessfulRunRecency(ctx context.Context, request UpdateSuccessfulRunRecencyRequestObject) (UpdateSuccessfulRunRecencyResponseObject, error)
-	// DecidePipelineWorkflowUse Review or decide how a deployed Google pipeline may share results
-	// (POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/workflow-use)
-	DecidePipelineWorkflowUse(ctx context.Context, request DecidePipelineWorkflowUseRequestObject) (DecidePipelineWorkflowUseResponseObject, error)
 	// BootstrapPipelineCheckpoints Bootstrap initial incremental checkpoints
 	// (POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:bootstrap-checkpoints)
 	BootstrapPipelineCheckpoints(ctx context.Context, request BootstrapPipelineCheckpointsRequestObject) (BootstrapPipelineCheckpointsResponseObject, error)
@@ -63586,49 +63322,6 @@ func (sh *strictHandler) RestoreQuery(ctx fiber.Ctx, slug SlugParam, dsSlug Data
 	return nil
 }
 
-// DecideQueryWorkflowUse operation middleware
-func (sh *strictHandler) DecideQueryWorkflowUse(ctx fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam, querySlug QuerySlugParam) error {
-	var request DecideQueryWorkflowUseRequestObject
-
-	request.Slug = slug
-	request.DsSlug = dsSlug
-	request.QuerySlug = querySlug
-
-	var body DecideQueryWorkflowUseJSONRequestBody
-	var err error
-	// The validation middleware stores the value a kin-openapi validator
-	// validated in the Fiber context. Bind that value, matching member
-	// names exactly, so the handler receives what was validated instead
-	// of a second, case-insensitive decode.
-	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
-		err = ctx.Bind().Body(&body)
-	}
-	if err != nil {
-		return fiber.NewError(fiber.StatusBadRequest, err.Error())
-	}
-	request.Body = &body
-
-	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
-		return sh.ssi.DecideQueryWorkflowUse(ctx.Context(), request.(DecideQueryWorkflowUseRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "DecideQueryWorkflowUse")
-	}
-
-	response, err := handler(ctx, request)
-
-	if err != nil {
-		return err
-	} else if validResponse, ok := response.(DecideQueryWorkflowUseResponseObject); ok {
-		if err := validResponse.VisitDecideQueryWorkflowUseResponse(ctx); err != nil {
-			return err
-		}
-	} else if response != nil {
-		return fmt.Errorf("unexpected response type: %T", response)
-	}
-	return nil
-}
-
 // RestoreDataSource operation middleware
 func (sh *strictHandler) RestoreDataSource(ctx fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error {
 	var request RestoreDataSourceRequestObject
@@ -66771,50 +66464,6 @@ func (sh *strictHandler) UpdateSuccessfulRunRecency(ctx fiber.Ctx, slug SlugPara
 		return err
 	} else if validResponse, ok := response.(UpdateSuccessfulRunRecencyResponseObject); ok {
 		if err := validResponse.VisitUpdateSuccessfulRunRecencyResponse(ctx); err != nil {
-			return err
-		}
-	} else if response != nil {
-		return fmt.Errorf("unexpected response type: %T", response)
-	}
-	return nil
-}
-
-// DecidePipelineWorkflowUse operation middleware
-func (sh *strictHandler) DecidePipelineWorkflowUse(ctx fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam) error {
-	var request DecidePipelineWorkflowUseRequestObject
-
-	request.Slug = slug
-	request.ProjectSlug = projectSlug
-	request.EnvironmentSlug = environmentSlug
-	request.PipelineSlug = pipelineSlug
-
-	var body DecidePipelineWorkflowUseJSONRequestBody
-	var err error
-	// The validation middleware stores the value a kin-openapi validator
-	// validated in the Fiber context. Bind that value, matching member
-	// names exactly, so the handler receives what was validated instead
-	// of a second, case-insensitive decode.
-	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
-		err = ctx.Bind().Body(&body)
-	}
-	if err != nil {
-		return fiber.NewError(fiber.StatusBadRequest, err.Error())
-	}
-	request.Body = &body
-
-	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
-		return sh.ssi.DecidePipelineWorkflowUse(ctx.Context(), request.(DecidePipelineWorkflowUseRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "DecidePipelineWorkflowUse")
-	}
-
-	response, err := handler(ctx, request)
-
-	if err != nil {
-		return err
-	} else if validResponse, ok := response.(DecidePipelineWorkflowUseResponseObject); ok {
-		if err := validResponse.VisitDecidePipelineWorkflowUseResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

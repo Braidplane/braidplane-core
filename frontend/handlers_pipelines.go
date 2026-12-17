@@ -833,26 +833,6 @@ func (r *Router) renderPipelineDetailPage(
 		)
 		if deploymentErr == nil {
 			deploymentBadges = views.PipelineDeploymentBadgesByPipeline(deployments, environmentColors)[pipelineSlug.String()]
-			if permissions.Can("organizations", "update") && permissions.Can("pipelines", "execute") {
-				for i, badge := range deploymentBadges {
-					if badge.EnvironmentSlug != shellData.ActiveEnvironmentSlug || badge.FullSpecHash == "" {
-						continue
-					}
-					selected := pipeline
-					if pipeline.CurrentVersionSpecHash == nil || *pipeline.CurrentVersionSpecHash != badge.FullSpecHash {
-						version, _, _, err := r.getPipelineVersionViaAPI(c.Context(), c.Get(fiber.HeaderCookie), orgSlug.String(), activeProjectSlug, pipelineSlug.String(), badge.FullSpecHash)
-						if err != nil || version == nil {
-							continue
-						}
-						selected = &api.Pipeline{Spec: version.Spec}
-					}
-					for _, step := range views.PipelineSpecProjectionFromPipeline(selected).SourceSteps {
-						if step.OperationType == "google_workspace" || step.OperationType == "bigquery" {
-							deploymentBadges[i].GoogleWorkflow = true
-						}
-					}
-				}
-			}
 		} else {
 			deploymentsUnavailable = true
 		}

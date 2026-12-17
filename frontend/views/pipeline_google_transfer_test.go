@@ -34,11 +34,15 @@ func TestGoogleTransferConfirmation(t *testing.T) {
 			require.Contains(t, html, `name="preview_digest" value="reviewed"`)
 			if tc.confirm {
 				require.Contains(t, html, "I agree to this use")
+				require.Contains(t, html, "machine clients")
+				require.Contains(t, html, `type="checkbox" class="checkbox checkbox-sm" required autocomplete="off" name="preview_digest" value="reviewed"`)
+				require.NotContains(t, html, `type="hidden" name="preview_digest"`)
 				require.Contains(t, html, `popover="manual" role="dialog"`)
 				require.Contains(t, html, `>Cancel</a>`)
-				require.Contains(t, html, `type="checkbox" class="checkbox checkbox-sm" required`)
+				require.NotContains(t, html, `checked="checked"`)
 				require.NotContains(t, html, `type="checkbox" checked`)
 			} else {
+				require.Contains(t, html, `type="hidden" name="preview_digest" value="reviewed"`)
 				require.NotContains(t, html, "I agree to this use")
 				require.NotContains(t, html, `id="google-transfer"`)
 			}

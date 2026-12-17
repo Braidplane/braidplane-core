@@ -148,7 +148,6 @@ func (r *repository) GetCheckpoint(
 	}
 
 	return &pipelinerun.ReplayCheckpoint{
-		CreatedAt:                  row.CreatedAt.Time,
 		RunSlug:                    row.RunSlug,
 		OrgSlug:                    orgSlug,
 		ProjectSlug:                projectSlug,

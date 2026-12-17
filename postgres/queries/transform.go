@@ -40,9 +40,9 @@ func toQueryParameter(row dbgen.QueryParameter) *QueryParameter {
 // toQueryExecution converts QueryExecution to domain QueryExecution.
 func toQueryExecution(row dbgen.QueryExecution) *QueryExecution {
 	return &QueryExecution{
-		Status: row.Status,
-		Slug:   row.Slug,
-		Result: row.Result, WorkflowDigest: row.WorkflowDigest,
+		Status:     row.Status,
+		Slug:       row.Slug,
+		Result:     row.Result,
 		ExecutedAt: row.ExecutedAt.Time,
 	}
 }

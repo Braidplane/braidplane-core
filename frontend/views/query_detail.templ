@@ -28,10 +28,7 @@ templ QueryDetailPageContent(orgSlug string, dataSourceSlug string, query api.Qu
 		<div class="mt-4">
 			@EntityState("Execution behavior", QueryOperationBehavior(query))
 		</div>
-		if query.DeletedAt==nil && permissions.Can("organizations","update") && permissions.Can("queries","execute") && (QueryStatementKindLabel(query)=="google_workspace" || QueryStatementKindLabel(query)=="bigquery"){
- @WorkflowUse("/orgs/"+orgSlug+"/data-sources/"+dataSourceSlug+"/queries/"+string(query.Slug)+"/workflow-use","")
- }
- @EntitySectionNavigation("Query sections") {
+		@EntitySectionNavigation("Query sections") {
 			<div role="tablist" aria-label="Query sections" class="flex flex-wrap gap-2">
 				<button id="query-definition-tab" type="button" role="tab" disabled class={ "btn btn-ghost btn-sm", templ.KV("btn-active", !resultsActive) } aria-selected={ strconv.FormatBool(!resultsActive) } tabindex={ func() string { if resultsActive { return "-1" }; return "0" }() } aria-controls="query-definition" data-query-tab="query-definition">Definition</button>
 				<button id="query-results-tab" type="button" role="tab" disabled class={ "btn btn-ghost btn-sm", templ.KV("btn-active", resultsActive) } aria-selected={ strconv.FormatBool(resultsActive) } tabindex={ func() string { if resultsActive { return "0" }; return "-1" }() } aria-controls="query-execution-feedback-slot" data-query-tab="query-execution-feedback-slot">Results</button>

@@ -11,7 +11,6 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
 	"github.com/Braidplane/braidplane-core/service/protectedenv"
-	"github.com/Braidplane/braidplane-core/service/workflowuse"
 )
 
 // VerifyRunRecoveryCandidate checks whether the retained failure merits operator review.
@@ -59,19 +58,6 @@ func (s *service) RecoverRun(ctx context.Context, orgSlug, projectSlug, environm
 	pipeline, err := pipelineFromJSON(version.SpecJSONB)
 	if err != nil {
 		return nil, err
-	}
-	if googlePipeline(pipeline) || original.Timeline.WorkflowDigest != "" {
-		ctx, err = s.retainedWorkflow(ctx, orgSlug, projectSlug, environmentSlug, original)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if g, ok := workflowuse.FromContext(ctx); ok && g.Pin != nil {
-		pin := *g.Pin
-		pin.Actor = actor
-		pin.Scheduled = false
-		g.Pin = &pin
-		ctx = workflowuse.WithGuard(ctx, g)
 	}
 	if pipeline.UsesArtifactHandoff() {
 		return nil, xerror.ReplayUnsafe().WithPublicDetail("Artifact pipelines do not support generic recovery.")

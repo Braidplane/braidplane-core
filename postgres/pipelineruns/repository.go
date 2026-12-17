@@ -582,7 +582,6 @@ func findRunBySlug(ctx context.Context, tx postgres.DBTX, org, project, environm
 	}
 
 	run := toPipelineRun(row.PipelineRun, environment.String(), row.SourceWebhook)
-	run.GoogleSource = row.GoogleSource
 	run.HasArtifactEvidence = row.HasArtifactEvidence
 	return run, nil
 }

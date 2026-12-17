@@ -316,7 +316,6 @@ func (r *Router) RegisterRoutes(app *fiber.App, presentation RoutePresentation) 
 		"/orgs/:slug/projects/:projectSlug/pipelines/:pipelineSlug/draft/delete",
 		r.handleDeletePipelineDraftSubmit,
 	)
-	protected.Post("/orgs/:slug/projects/:projectSlug/pipelines/:pipelineSlug/workflow-use", r.handleWorkflowUse)
 	protected.Post(
 		"/orgs/:slug/projects/:projectSlug/pipelines/:pipelineSlug/execute",
 		r.handleExecutePipelineSubmit,
@@ -383,7 +382,6 @@ func (r *Router) RegisterRoutes(app *fiber.App, presentation RoutePresentation) 
 		"/orgs/:slug/data-sources/:dsSlug/queries/:querySlug/purge",
 		r.handlePurgeQuerySubmit,
 	)
-	protected.Post("/orgs/:slug/data-sources/:dsSlug/queries/:querySlug/workflow-use", r.handleWorkflowUse)
 	protected.Post(
 		"/orgs/:slug/data-sources/:dsSlug/queries/:querySlug/execute",
 		r.handleExecuteQuerySubmit,

@@ -6143,9 +6143,9 @@ INSERT INTO
         query_id,
         slug,
         status,
-        result, workflow_digest
+        result
     )
-SELECT q.id, sqlc.arg ('slug'), sqlc.arg ('status'), sqlc.arg ('result'), sqlc.arg('workflow_digest')
+SELECT q.id, sqlc.arg ('slug'), sqlc.arg ('status'), sqlc.arg ('result')
 FROM
     queries q
     JOIN data_sources ds ON q.data_source_id = ds.id
@@ -6156,18 +6156,13 @@ WHERE
     AND ds.deleted_at IS NULL
     AND q.slug = sqlc.arg ('query_slug')
     AND q.deleted_at IS NULL
-    AND ((ds.type NOT IN ('google_workspace','bigquery') AND sqlc.arg('workflow_digest')::text = '')
-        OR (ds.type IN ('google_workspace','bigquery') AND ds.is_active AND EXISTS (
-            SELECT 1 FROM google_workflow_decisions w WHERE w.query_id = q.id
-            AND w.digest = sqlc.arg('workflow_digest') AND (w.decision->>'withdrawn')::boolean = false
-            AND (w.decision->>'expires_at')::timestamptz > statement_timestamp())))
 RETURNING
     id,
     query_id,
     slug,
     status,
     result,
-    executed_at, workflow_digest;
+    executed_at;
 
 -- name: ListQueryExecutionsByQuery :many
 SELECT qe.*
@@ -6182,13 +6177,6 @@ WHERE
     AND ds.deleted_at IS NULL
     AND q.slug = sqlc.arg ('query_slug')
     AND q.deleted_at IS NULL
-    AND ((ds.type NOT IN ('google_workspace','bigquery') AND qe.workflow_digest = '')
-        OR (ds.type IN ('google_workspace','bigquery') AND qe.workflow_digest <> '' AND ds.is_active
-            AND EXISTS (SELECT 1 FROM google_workflow_decisions w
-                WHERE w.query_id = q.id AND w.digest = qe.workflow_digest
-                AND (w.decision->>'withdrawn')::boolean = false
-                AND (w.decision->>'expires_at')::timestamptz > statement_timestamp()
-                AND qe.executed_at > statement_timestamp() - make_interval(days => (w.decision #>> '{scope,retention_days}')::int))))
     AND (
         sqlc.narg ('cursor_slug')::text IS NULL
         OR (
@@ -6236,13 +6224,6 @@ WHERE
     AND ds.deleted_at IS NULL
     AND q.slug = sqlc.arg ('query_slug')
     AND q.deleted_at IS NULL
-    AND ((ds.type NOT IN ('google_workspace','bigquery') AND qe.workflow_digest = '')
-        OR (ds.type IN ('google_workspace','bigquery') AND qe.workflow_digest <> '' AND ds.is_active
-            AND EXISTS (SELECT 1 FROM google_workflow_decisions w
-                WHERE w.query_id = q.id AND w.digest = qe.workflow_digest
-                AND (w.decision->>'withdrawn')::boolean = false
-                AND (w.decision->>'expires_at')::timestamptz > statement_timestamp()
-                AND qe.executed_at > statement_timestamp() - make_interval(days => (w.decision #>> '{scope,retention_days}')::int))))
     AND qe.slug = sqlc.arg ('execution_slug');
 
 -- name: FindLatestSuccessfulQueryExecutionByOrganization :one
@@ -6260,13 +6241,6 @@ WHERE
     o.slug = sqlc.arg ('org_slug')
     AND ds.deleted_at IS NULL
     AND q.deleted_at IS NULL
-    AND ((ds.type NOT IN ('google_workspace','bigquery') AND qe.workflow_digest = '')
-        OR (ds.type IN ('google_workspace','bigquery') AND qe.workflow_digest <> '' AND ds.is_active
-            AND EXISTS (SELECT 1 FROM google_workflow_decisions w
-                WHERE w.query_id = q.id AND w.digest = qe.workflow_digest
-                AND (w.decision->>'withdrawn')::boolean = false
-                AND (w.decision->>'expires_at')::timestamptz > statement_timestamp()
-                AND qe.executed_at > statement_timestamp() - make_interval(days => (w.decision #>> '{scope,retention_days}')::int))))
     AND qe.status = 'success'
 ORDER BY qe.executed_at DESC, qe.slug DESC
 LIMIT 1;
@@ -8116,10 +8090,6 @@ LIMIT sqlc.arg ('limit_count');
 -- Deleting an environment catalog row must not hide persisted run/audit history.
 SELECT
     sqlc.embed(pr),
-    (EXISTS (SELECT 1 FROM pipeline_versions v
-        WHERE v.project_id = p.id AND v.id = pr.pipeline_version_id
-        AND (v.spec_jsonb @> '{"steps":[{"query":{"operation_type":"google_workspace"}}]}'::jsonb
-            OR v.spec_jsonb @> '{"steps":[{"query":{"operation_type":"bigquery"}}]}'::jsonb)))::boolean AS google_source,
     (
         SELECT jsonb_build_object(
             'trigger_slug', pt.slug,
@@ -17410,54 +17380,3 @@ SELECT EXISTS (
       AND o.pipeline_slug = sqlc.arg('pipeline_slug')
       AND o.pipeline_version_id = sqlc.arg('pipeline_version_id')::bigint
 ) AS matches;
-
--- name: GoogleWorkflowTarget :one
-SELECT ds.type AS provider, ds.is_active, ds.deleted_at IS NULL AND q.deleted_at IS NULL AS available,
-    ds.connection_test_revision, q.updated_at, c.status AS credential_status,
-    o.settings, coalesce(d.decision, '{}'::jsonb)::jsonb AS decision, coalesce(d.digest, '')::text AS digest,
-    encode(sha256(convert_to(jsonb_build_array(o.id, ds.id, ds.config, ds.connection_test_revision,
-        c.id, c.rotated_at, q.id, q.updated_at, q.data)::text, 'UTF8')), 'hex')::text AS revision
-FROM organizations o
-JOIN data_sources ds ON ds.organization_id = o.id
-JOIN queries q ON q.data_source_id = ds.id
-JOIN credentials c ON c.organization_id = o.id AND c.id = ds.credential_id
-LEFT JOIN google_workflow_decisions d ON d.query_id = q.id
-WHERE o.slug = sqlc.arg('org_slug') AND ds.slug = sqlc.arg('source_slug') AND q.slug = sqlc.arg('operation_slug')
-AND ds.deleted_at IS NULL AND q.deleted_at IS NULL;
-
--- name: SetGoogleWorkflowDecision :execrows
-INSERT INTO google_workflow_decisions(query_id, decision, digest)
-SELECT q.id, sqlc.arg('decision'), sqlc.arg('digest')
-FROM organizations o JOIN data_sources ds ON ds.organization_id = o.id
-JOIN queries q ON q.data_source_id = ds.id
-WHERE o.slug = sqlc.arg('org_slug') AND ds.slug = sqlc.arg('source_slug') AND q.slug = sqlc.arg('operation_slug')
-AND ds.deleted_at IS NULL AND q.deleted_at IS NULL AND ds.type IN ('google_workspace','bigquery')
-ON CONFLICT (query_id) DO UPDATE SET decision = excluded.decision, digest = excluded.digest
-WHERE google_workflow_decisions.digest = sqlc.arg('previous_digest');
-
--- name: GooglePipelineTarget :one
-SELECT o.settings, d.revision, coalesce(w.decision, '{}'::jsonb)::jsonb AS decision,
-    coalesce(w.digest,'')::text AS digest,
-    coalesce((SELECT jsonb_agg(jsonb_build_object('trigger',t.slug,'revision',t.revision,'cron',t.schedule_cron,'timezone',t.schedule_timezone) ORDER BY t.slug)
-      FROM pipeline_triggers t WHERE t.project_environment_id = pe.id AND t.project_id = p.id
-      AND t.pipeline_slug = d.pipeline_slug AND t.enabled AND t.trigger_type = 'schedule'), '[]'::jsonb)::jsonb AS schedules
-FROM organizations o JOIN projects p ON p.organization_id = o.id
-JOIN project_environments pe ON pe.project_id = p.id AND pe.deleted_at IS NULL
-JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id AND e.deleted_at IS NULL
-JOIN pipeline_deployments d ON d.project_environment_id = pe.id AND d.project_id = p.id
-LEFT JOIN google_pipeline_decisions w ON w.deployment_id = d.id
-WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.slug = sqlc.arg('environment_slug')
-AND d.pipeline_slug = sqlc.arg('pipeline_slug') AND d.current_resolution_digest = sqlc.arg('resolution')::text;
-
--- name: SetGooglePipelineDecision :execrows
-INSERT INTO google_pipeline_decisions(deployment_id,decision,digest)
-SELECT d.id,sqlc.arg('decision'),sqlc.arg('digest')
-FROM organizations o JOIN projects p ON p.organization_id = o.id
-JOIN project_environments pe ON pe.project_id = p.id AND pe.deleted_at IS NULL
-JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id AND e.deleted_at IS NULL
-JOIN pipeline_deployments d ON d.project_environment_id = pe.id AND d.project_id = p.id
-WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.slug = sqlc.arg('environment_slug')
-AND d.pipeline_slug = sqlc.arg('pipeline_slug') AND d.current_resolution_digest = sqlc.arg('resolution')::text
-AND d.revision = sqlc.arg('revision')
-ON CONFLICT (deployment_id) DO UPDATE SET decision = excluded.decision, digest = excluded.digest
-WHERE google_pipeline_decisions.digest = sqlc.arg('previous_digest');

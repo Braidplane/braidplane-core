@@ -21,7 +21,6 @@ import (
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
-	"github.com/Braidplane/braidplane-core/service/workflowuse"
 )
 
 type driveFixture struct{ version, downloads int }
@@ -49,10 +48,6 @@ func TestWorkspaceCheckpointBindsInlineAndSnapshotReads(t *testing.T) {
 	cp := &pipelinerun.IncrementalCheckpointInput{Lookup: pipelinerun.IncrementalCheckpointLookup{CheckpointKind: "cursor", OperationType: "google_workspace", IncrementalCursor: "file_version"}}
 	stmt := map[string]any{"type": "google_workspace", "resource": "file", "operation": "read", "file_id": "orders", "format": "csv"}
 	ctx := t.Context()
-	_, _, err = svc.ExecuteInlineIncremental(ctx, org, ds, stmt, nil, cp)
-	require.ErrorIs(t, err, workflowuse.ErrDenied)
-	require.Zero(t, fixture.downloads)
-	ctx = workflowuse.WithGuard(ctx, workflowuse.Guard{Organization: org, Source: ds, Digest: "synthetic", Recheck: func(context.Context) error { return nil }})
 	_, first, err := svc.ExecuteInlineIncremental(ctx, org, ds, stmt, nil, cp)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"record_count":1}`, string(first.DisplayMetadata))

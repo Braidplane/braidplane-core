@@ -49,13 +49,12 @@ type QueryParameter struct {
 
 // QueryExecution represents a query execution record.
 type QueryExecution struct {
-	WorkflowDigest string
-	Slug           slug.Slug
-	Status         string
-	Result         json.RawMessage
-	ErrorMessage   *string
-	DurationMs     *int32
-	ExecutedAt     time.Time
+	Slug         slug.Slug
+	Status       string
+	Result       json.RawMessage
+	ErrorMessage *string
+	DurationMs   *int32
+	ExecutedAt   time.Time
 }
 
 // QueryExecutionIdentity identifies a recorded successful query execution.
@@ -104,8 +103,7 @@ type QueryParameterParams struct {
 
 // CreateExecutionParams contains parameters for creating a query execution record.
 type CreateExecutionParams struct {
-	WorkflowDigest string
-	Slug           slug.Slug
-	Status         string
-	Result         json.RawMessage
+	Slug   slug.Slug
+	Status string
+	Result json.RawMessage
 }

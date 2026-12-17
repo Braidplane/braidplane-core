@@ -3,9 +3,10 @@ package run
 import (
 	"time"
 
+	pipelineruntime "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
+
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
-	pipelineruntime "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	pipelinevalidate "github.com/Braidplane/braidplane-core/pkg/pipeline/validate"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
@@ -109,7 +110,6 @@ type RunResult struct {
 
 // RunTimeline contains a structured event stream and sanitized step snapshots.
 type RunTimeline struct {
-	WorkflowDigest string `json:"workflow_digest,omitempty"`
 	// WorkerLossBlocker records a known refusal before the worker can lose its claim.
 	// Recovery always checks the pinned pipeline again.
 	WorkerLossBlocker          *IncrementalReplaySafety          `json:"worker_loss_blocker,omitempty"`
@@ -148,11 +148,10 @@ func (t RunTimeline) ApplyWorkerLossBlocker(summary *IncrementalRunSummary, diag
 
 // ReplayCheckpoint stores pinned input needed to reproduce a run from a step boundary.
 type ReplayCheckpoint struct {
-	CreatedAt                  time.Time `json:"-"`
-	DeploymentPlan             []byte    `json:"deployment_plan,omitempty"`
-	DeploymentResolutionDigest string    `json:"deployment_resolution_digest,omitempty"`
-	CompiledPlan               []byte    `json:"compiled_plan,omitempty"`
-	CompiledPlanDigest         string    `json:"compiled_plan_digest,omitempty"`
+	DeploymentPlan             []byte `json:"deployment_plan,omitempty"`
+	DeploymentResolutionDigest string `json:"deployment_resolution_digest,omitempty"`
+	CompiledPlan               []byte `json:"compiled_plan,omitempty"`
+	CompiledPlanDigest         string `json:"compiled_plan_digest,omitempty"`
 	RunSlug                    string
 	OrgSlug                    slug.Slug
 	ProjectSlug                slug.Slug

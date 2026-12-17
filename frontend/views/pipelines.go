@@ -37,7 +37,6 @@ type PipelineCatalogRow struct {
 
 // PipelineDeploymentBadge is the compact environment/version label rendered in catalog surfaces.
 type PipelineDeploymentBadge struct {
-	GoogleWorkflow   bool
 	PipelineSlug     string
 	EnvironmentSlug  string
 	EnvironmentColor string
