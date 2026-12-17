@@ -329,7 +329,7 @@ UPDATE pipeline_versions SET git_commit_sha=repeat('c',40),source_path='pipeline
 	require.NoError(t, err)
 	binding, err := proofidentity.BindingFingerprint(resolved.Resolutions)
 	require.NoError(t, err)
-	capability, err := proofidentity.CapabilityFingerprint(resolved.Pipeline, resolved.Resolutions)
+	capability, err := proofidentity.CapabilityFingerprint(pipeline, resolved.Resolutions)
 	require.NoError(t, err)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	spec := "sha256:" + hash

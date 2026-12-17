@@ -32,7 +32,7 @@ func TestProofFingerprintRequiresResolver(t *testing.T) {
 	t.Parallel()
 	_, err := proofBindingFingerprint(nil)
 	require.ErrorIs(t, err, xerror.ExecutionUnavailable())
-	_, err = proofCapabilityFingerprint(nil)
+	_, err = proofCapabilityFingerprint(nil, nil)
 	require.ErrorIs(t, err, xerror.ExecutionUnavailable())
 }
 

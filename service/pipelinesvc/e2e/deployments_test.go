@@ -211,6 +211,11 @@ func newPipelineDeploymentIntegrationService(
 ) pipelinesvc.Service {
 	t.Helper()
 
+	return newDeploymentServiceWithResolver(t, pool, txm, store, noopPipelineRuntimeResolver{})
+}
+
+func newDeploymentServiceWithResolver(t *testing.T, pool *pgxpool.Pool, txm postgres.TransactionManager, store pipelinesvc.PipelineStore, resolver noopPipelineRuntimeResolver) pipelinesvc.Service {
+	t.Helper()
 	svc, err := pipelinesvc.New(compiledplans.NewRepository(), deploymentresolutions.NewRepository(),
 		store,
 		pool,
@@ -228,7 +233,7 @@ func newPipelineDeploymentIntegrationService(
 		noopPipelineRunProducer{},
 		noopPipelineGitProducer{},
 		eventtest.NewProducer(nil),
-		noopPipelineRuntimeResolver{},
+		resolver,
 		testSinkEffectLedger(t, txm),
 		newTestProofLinks(),
 		testutil.FakeRunSucceededNotifier{})

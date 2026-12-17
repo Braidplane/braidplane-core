@@ -2430,6 +2430,7 @@ func (s *service) Deploy(
 					return err
 				}
 			}
+			versionPipeline = candidate.authored
 			resolved = candidate.resolved
 			if candidate.refSyncRequired {
 				if delegated {
@@ -2467,7 +2468,7 @@ func (s *service) Deploy(
 			if fingerprintErr != nil {
 				return fingerprintErr
 			}
-			capabilityFingerprint, fingerprintErr := proofCapabilityFingerprint(resolved)
+			capabilityFingerprint, fingerprintErr := proofCapabilityFingerprint(versionPipeline, resolved)
 			if fingerprintErr != nil {
 				return fingerprintErr
 			}
@@ -5005,11 +5006,12 @@ func proofBindingFingerprint(resolved *datasourcerefssvc.ResolvedPipeline) (stri
 	return proofidentity.BindingFingerprint(resolved.Resolutions)
 }
 
-func proofCapabilityFingerprint(resolved *datasourcerefssvc.ResolvedPipeline) (string, error) {
-	if resolved == nil || resolved.Pipeline == nil {
+func proofCapabilityFingerprint(authored *pipelinespec.Pipeline, resolved *datasourcerefssvc.ResolvedPipeline) (string, error) {
+	if authored == nil || resolved == nil || resolved.Pipeline == nil {
 		return "", xerror.ExecutionUnavailable().Detail("proof data source resolver is required")
 	}
-	return proofidentity.CapabilityFingerprint(resolved.Pipeline, resolved.Resolutions)
+	// Receipt assessment indexes connector types by logical ref, before source slugs are rewritten.
+	return proofidentity.CapabilityFingerprint(authored, resolved.Resolutions)
 }
 
 func deploymentLinkIdentifier(pipelineSlug slug.Slug, deployment *pipelinesrepo.PipelineDeployment) string {

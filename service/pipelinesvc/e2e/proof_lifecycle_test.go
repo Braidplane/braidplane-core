@@ -14,6 +14,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/eventtest"
 	"github.com/Braidplane/braidplane-core/pkg/must"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
+	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/proofidentity"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
@@ -27,6 +28,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/projects"
 	"github.com/Braidplane/braidplane-core/postgres/proofcandidates"
 	"github.com/Braidplane/braidplane-core/postgres/proofreceipts"
+	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
 	"github.com/Braidplane/braidplane-core/service/eventssvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
@@ -44,11 +46,20 @@ func TestService_ProofLifecycleRequiresExactHeadAndTenant_Integration(t *testing
 	txm := postgres.NewTransactionManager(pool)
 	store, err := pipelinesvc.NewPipelineStore(pool, txm, pipelinesrepo.New(), odcscontracts.NewRepository())
 	require.NoError(t, err)
-	svc := newPipelineDeploymentIntegrationService(t, pool, txm, store)
 	orgA := must.Slug(fmt.Sprintf("proof-lifecycle-a-%d", time.Now().UnixNano()))
 	orgB := must.Slug(fmt.Sprintf("proof-lifecycle-b-%d", time.Now().UnixNano()))
 	environment := must.Slug("staging")
 	pipelineSlug := must.Slug("proof-lifecycle")
+	resolutions := []model.ResolvedPipelineDataSourceRef{{
+		PipelineSlug: pipelineSlug, RefSlug: "acme-postgres", DataSourceSlug: "supplier-db", DataSourceType: model.DataSourceTypePostgres,
+	}}
+	resolver := noopPipelineRuntimeResolver{resolve: func(authored *pipelinespec.Pipeline) *datasourcerefssvc.ResolvedPipeline {
+		require.Equal(t, resolutions[0].RefSlug, authored.Steps[0].Query.DataSourceSlug)
+		resolved := pipelineDeploymentIntegrationPipeline(pipelineSlug, authored.Metadata.Name)
+		resolved.Steps[0].Query.DataSourceSlug = resolutions[0].DataSourceSlug
+		return &datasourcerefssvc.ResolvedPipeline{Pipeline: resolved, Resolutions: resolutions}
+	}}
+	svc := newDeploymentServiceWithResolver(t, pool, txm, store, resolver)
 	for _, org := range []slug.Slug{orgA, orgB} {
 		seedPipelineDeploymentOrg(t, pool, org)
 		seedPipelineDeploymentEnvironment(t, pool, org, defaultProjectSlug, environment)
@@ -117,10 +128,10 @@ func TestService_ProofLifecycleRequiresExactHeadAndTenant_Integration(t *testing
 		require.NoError(t, createErr)
 		target, targetErr := receipts.FindCandidateTarget(ctx, pool, orgA, id)
 		require.NoError(t, targetErr)
-		binding, bindingErr := proofidentity.BindingFingerprint(nil)
+		binding, bindingErr := proofidentity.BindingFingerprint(resolutions)
 		require.NoError(t, bindingErr)
 		pipeline := pipelineDeploymentIntegrationPipeline(pipelineSlug, spec.Name)
-		capability, capabilityErr := proofidentity.CapabilityFingerprint(pipeline, nil)
+		capability, capabilityErr := proofidentity.CapabilityFingerprint(pipeline, resolutions)
 		require.NoError(t, capabilityErr)
 		now := time.Now().UTC()
 		level := model.ProofEvidenceLevelStatic
@@ -184,11 +195,16 @@ func TestService_ProofLifecycleRequiresExactHeadAndTenant_Integration(t *testing
 	}
 	exactSpec, canonical := makeVersion(orgA, head, "Exact source version")
 	exact := makeReceipt("proof-exact-head", exactSpec, canonical)
+	require.Equal(t, model.ProofVerdictPassed, exact.AggregateVerdict)
 	deployment, err := svc.Deploy(ctx, orgA, defaultProjectSlug, environment, pipelineSlug, actor,
 		pipelinesvc.DeployPipelineRequest{SpecHash: *exactSpec.CurrentVersionSpecHash, ProofReceiptSlug: &exact.ID})
 	require.NoError(t, err)
 	require.NotNil(t, deployment.ProofLink)
 	require.Equal(t, exact.ID, deployment.ProofLink.ReceiptSlug)
+	readback, err := svc.GetDeployment(ctx, orgA, defaultProjectSlug, environment, pipelineSlug)
+	require.NoError(t, err)
+	require.NotNil(t, readback.ProofLink)
+	require.Equal(t, exact.ID, readback.ProofLink.ReceiptSlug)
 	runSlug := must.Slug("proof-linked-run")
 	_, err = svc.StartRun(ctx, orgA, defaultProjectSlug, environment, pipelineSlug, &runSlug, nil, actor,
 		pipelinerun.RunSourceSummary{
