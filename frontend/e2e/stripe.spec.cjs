@@ -44,9 +44,9 @@ test("creates Stripe revenue sources with a restricted key and read-only OAuth",
         const cardHelp = card.getByRole("button", { name: "Maturity details for Stripe" });
         const cardDetails = card.locator("#picker-maturity-stripe");
         const pageLimit = cardDetails.getByText(/Each read returns one page/);
-        await expect(card.getByText("Beta", { exact: true })).toBeVisible();
-        await expect(stripe).toHaveAccessibleDescription(/Beta$/);
-        await expect(cardHelp).toHaveAccessibleDescription("Beta");
+        await expect(card.getByText("Preview", { exact: true })).toBeVisible();
+        await expect(stripe).toHaveAccessibleDescription(/Preview$/);
+        await expect(cardHelp).toHaveAccessibleDescription("Preview");
         await page.mouse.move(0, 0);
         await expect(cardHelp).toHaveCSS("opacity", "1");
         await expect(pageLimit).toBeHidden();
@@ -60,10 +60,10 @@ test("creates Stripe revenue sources with a restricted key and read-only OAuth",
         await expect(pageLimit).toBeHidden();
         await stripe.click();
         const setup = form.locator("[data-ds-setup-header]");
-        const workflow = setup.getByText("Stripe invoice sync to PostgreSQL (Beta)", { exact: true });
+        const workflow = setup.getByText("Stripe invoice sync to PostgreSQL (Preview)", { exact: true });
         const setupHelp = setup.getByRole("button", { name: "Maturity details for Stripe" });
-        await expect(setup.getByText("Beta", { exact: true })).toBeVisible();
-        await expect(setupHelp).toHaveAccessibleDescription("Beta");
+        await expect(setup.locator("#level-setup-maturity-stripe")).toBeVisible();
+        await expect(setupHelp).toHaveAccessibleDescription("Preview");
         await expect(workflow).toBeHidden();
         await page.mouse.move(0, 0);
         await expect(setup.getByRole("heading", { name: "Set up Stripe" })).toBeFocused();

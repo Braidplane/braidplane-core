@@ -351,12 +351,12 @@ var descriptors = []Descriptor{
 			Limitations:    []string{"Read customers, subscriptions, invoices and PaymentIntents. Invoice creation watermarks require an explicit bounded backfill. In a time_series, use after_run_slug to continue after a successful run or recovery. Inline invoice_changes needs Events and Invoices read access. It returns current rows and confirmed draft deletions within 30 days. Use a seeded event_created watermark with whole-second overlap to resume. Older event gaps require reconciliation."},
 		},
 		publicMaturity: model.ConnectorMaturity{
-			Level:         model.ConnectorMaturityBeta,
-			Qualification: "Stripe Apps OAuth and restricted keys still need test-mode verification on a tagged release. Live mode remains unverified.",
+			Level:         model.ConnectorMaturityPreview,
+			Qualification: "Invoice sync to PostgreSQL passed with a synthetic restricted key. Stripe account access with restricted keys or OAuth remains unverified.",
 			ProviderModes: []string{"test", "live"},
 			SourceWorkflows: []model.ConnectorSourceWorkflow{{
 				Name:       "Stripe invoice sync to PostgreSQL",
-				Level:      model.ConnectorMaturityBeta,
+				Level:      model.ConnectorMaturityPreview,
 				ObjectType: "invoices",
 				Limitation: "Creation windows miss changes to older invoices. Reconcile event windows by ID and handle deleted rows separately.",
 			}},
@@ -420,8 +420,8 @@ var descriptors = []Descriptor{
 			Limitations:    []string{"Uses explicit FTPS. Plaintext FTP requires an explicit local development policy. Implicit FTPS and SFTP are unavailable.", "XLSX writes create workbook output without formula evaluation or preservation of existing workbook artifacts."},
 		},
 		publicMaturity: model.ConnectorMaturity{
-			Level:         model.ConnectorMaturityBeta,
-			Qualification: "Explicit FTPS read and write coverage uses local fixtures. Provider qualification is pending.",
+			Level:         model.ConnectorMaturityPreview,
+			Qualification: "Password recovery and file transfers passed on a local explicit FTPS server. External servers remain unverified.",
 		},
 		ProofMetadata:          ProofMetadataCapability{UnsupportedReason: "Current introspection lists and samples files; no admitted selected-file metadata operation exists."},
 		SchemaFamily:           SchemaFamilyFile,

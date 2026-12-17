@@ -727,7 +727,7 @@ func TestMCPConnectorCatalogFollowsInstallation(t *testing.T) {
 	maturity := response.Connectors[stripeIndex].Maturity
 	require.NotNil(t, maturity)
 	require.NotNil(t, maturity.Level)
-	require.Equal(t, "Beta", string(*maturity.Level))
+	require.Equal(t, "Preview", string(*maturity.Level))
 	require.Equal(t, []string{"test", "live"}, maturity.ProviderModes)
 	require.Equal(t, []string{"OAuth", "Restricted API key"}, maturity.CredentialModes)
 	require.Contains(t, maturity.SourcePagination, "one page")

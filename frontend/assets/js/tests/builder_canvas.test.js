@@ -259,18 +259,18 @@ describe("connector descriptors", () => {
             supports_pipeline_source: true,
             forced_read_only: true,
             maturity: {
-                level: "Beta",
-                qualification: "Tagged provider verification is pending.",
+                level: "Preview",
+                qualification: "Stripe account access remains unverified.",
                 credential_modes: ["OAuth", "Restricted API key"],
                 provider_modes: ["test", "live"],
-                limitations: ["No automatic incremental checkpoint."],
+                limitations: ["Use an event watermark for invoice changes."],
                 source_pagination: "Each read returns one page.",
                 source_workflows: [
                     {
                         name: "Stripe invoice sync to PostgreSQL",
-                        level: "Beta",
+                        level: "Preview",
                         object_type: "invoices",
-                        limitation: "Scheduled reads can miss new or changed invoices.",
+                        limitation: "Creation windows miss changes to older invoices.",
                     },
                 ],
             },
@@ -330,12 +330,12 @@ describe("connector descriptors", () => {
             source.value = "revenue";
             source.dispatchEvent(new Event("change"));
             const sourceNotice = document.querySelector("#builder-source-maturity");
-            expect(sourceNotice.textContent).toContain("Beta. Tagged provider verification is pending.");
+            expect(sourceNotice.textContent).toContain("Preview. Stripe account access remains unverified.");
             expect(sourceNotice.textContent).toContain("Credential methods: OAuth, Restricted API key.");
             expect(sourceNotice.textContent).toContain("Provider modes: test, live.");
             expect(sourceNotice.textContent).toContain("Each read returns one page.");
-            expect(sourceNotice.textContent).toContain("No automatic incremental checkpoint.");
-            expect(sourceNotice.textContent).toContain("Example: Stripe invoice sync to PostgreSQL (Beta).");
+            expect(sourceNotice.textContent).toContain("Use an event watermark for invoice changes.");
+            expect(sourceNotice.textContent).toContain("Example: Stripe invoice sync to PostgreSQL (Preview).");
             expect(sink.querySelector('option[value="revenue"]')).toBeNull();
             sink.value = "warehouse";
             sink.dispatchEvent(new Event("change"));
@@ -354,7 +354,7 @@ describe("connector descriptors", () => {
             const savedQuery = document.querySelector("select#query");
             savedQuery.value = "invoices";
             savedQuery.dispatchEvent(new Event("change"));
-            expect(sourceNotice.textContent).toContain("Stripe invoice sync to PostgreSQL (Beta).");
+            expect(sourceNotice.textContent).toContain("Stripe invoice sync to PostgreSQL (Preview).");
             expect(sourceNotice.textContent).not.toContain("Example:");
         } finally {
             fetchMock.mockRestore();
