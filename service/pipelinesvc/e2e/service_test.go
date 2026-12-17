@@ -165,13 +165,18 @@ func (noopQueryExecutor) ExecuteInline(
 	return &result.ExecutionResult{}, nil
 }
 
-type noopPipelineRuntimeResolver struct{}
+type noopPipelineRuntimeResolver struct {
+	resolve func(*pipelinespec.Pipeline) *datasourcerefssvc.ResolvedPipeline
+}
 
-func (noopPipelineRuntimeResolver) ResolvePipelineDataSourceRefs(
+func (r noopPipelineRuntimeResolver) ResolvePipelineDataSourceRefs(
 	_ context.Context,
 	_, _, _ slug.Slug,
 	pipeline *pipelinespec.Pipeline,
 ) (*datasourcerefssvc.ResolvedPipeline, error) {
+	if r.resolve != nil {
+		return r.resolve(pipeline), nil
+	}
 	return &datasourcerefssvc.ResolvedPipeline{Pipeline: pipeline}, nil
 }
 

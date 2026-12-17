@@ -529,7 +529,7 @@ func (s *service) bindReviewedDeploymentProof(ctx context.Context, db postgres.D
 	if err != nil {
 		return err
 	}
-	capability, err := proofCapabilityFingerprint(candidate.resolved)
+	capability, err := proofCapabilityFingerprint(candidate.authored, candidate.resolved)
 	if err != nil {
 		return err
 	}
