@@ -2,14 +2,17 @@
 
 ## Integration status
 
-**Beta.** [Support levels and provider evidence](support-levels.md#evidence-record)
+**Preview.** [Support levels and provider evidence](support-levels.md#evidence-record)
 
 - **Available.** Read and write structured files or raw bytes over explicit FTPS.
 - **Limits.** Reads cover the selected file in full. Explicit FTPS provider verification is tracked in [#246](https://github.com/Braidplane/braidplane-core/issues/246). Check the target before repeating a write.
 - **Not integrated.** Implicit FTPS, SFTP and incremental checkpoints. [#42](https://github.com/Braidplane/braidplane-core/issues/42) tracks SFTP as a separate connector.
 
-Preview scope covers documented file reads and writes over explicit FTPS,
-including password credential recovery and safe handling of failed transfers.
+On [Core v0.6.0-rc.70 for Linux ARM64](https://github.com/Braidplane/braidplane-core/issues/246#issuecomment-7803543355),
+a local explicit FTPS server accepted a replacement password and delivered a
+256 KiB file byte for byte. If the connection drops during a rename, check
+the destination and any temporary file before you start another run.
+The rename may have succeeded even if Core received no reply.
 
 Read and write files on an FTPS server. Use CSV, JSON, or spreadsheet mode
 for tabular records, or raw-file mode to preserve bytes.

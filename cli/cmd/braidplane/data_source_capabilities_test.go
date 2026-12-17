@@ -29,7 +29,7 @@ func TestDataSourceCapabilitiesWithoutServerOrCredentials(t *testing.T) {
 				require.Regexp(t, `"type"\s*:\s*"stripe"`, stdout.String())
 				for _, capability := range result.Connectors {
 					if capability.DataSourceType.String() == "stripe" {
-						require.Equal(t, "Beta", capability.Maturity.Level)
+						require.Equal(t, "Preview", capability.Maturity.Level)
 						require.Equal(t, []string{"test", "live"}, capability.Maturity.ProviderModes)
 					}
 				}
@@ -39,9 +39,9 @@ func TestDataSourceCapabilitiesWithoutServerOrCredentials(t *testing.T) {
 				require.Equal(t, "connectors/support-levels/", result["support_guide"])
 				require.Len(t, result["connectors"], len(spec.AllConnectorCapabilities()))
 			default:
-				require.Contains(t, stdout.String(), "stripe: Beta")
+				require.Contains(t, stdout.String(), "stripe: Preview")
 				require.Contains(t, stdout.String(), "Provider modes: test, live")
-				require.Contains(t, stdout.String(), "Stripe invoice sync to PostgreSQL (Beta)")
+				require.Contains(t, stdout.String(), "Stripe invoice sync to PostgreSQL (Preview)")
 				require.Contains(t, stdout.String(), "Use a seeded event_created watermark with whole-second overlap")
 				for _, capability := range spec.AllConnectorCapabilities() {
 					require.Contains(t, stdout.String(), capability.DataSourceType.String()+": "+capability.SupportSummary())

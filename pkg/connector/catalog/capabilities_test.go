@@ -66,27 +66,25 @@ func TestPublicMaturityUsesRecordedScope(t *testing.T) {
 		maturity := descriptor.Maturity()
 		require.NotEmpty(t, maturity.Qualification, descriptor.Type)
 		require.Len(t, maturity.CredentialModes, len(descriptor.Capabilities.Authentication.Modes), descriptor.Type)
-		switch descriptor.Type {
-		case model.DataSourceTypeStripe, model.DataSourceTypeFTP:
-			require.Equal(t, model.ConnectorMaturityBeta, maturity.Level, descriptor.Type)
-		default:
-			require.Equal(t, model.ConnectorMaturityPreview, maturity.Level, descriptor.Type)
-		}
+		require.Equal(t, model.ConnectorMaturityPreview, maturity.Level, descriptor.Type)
 	}
 
+	ftp, _ := DescriptorFor(model.DataSourceTypeFTP)
+	require.Contains(t, ftp.Maturity().Qualification, "External servers remain unverified")
 	stripe, _ := DescriptorFor(model.DataSourceTypeStripe)
 	maturity := stripe.Maturity()
+	require.Contains(t, maturity.Qualification, "synthetic restricted key")
 	require.Equal(t, []string{"test", "live"}, maturity.ProviderModes)
 	require.Contains(t, maturity.SourcePagination, "one page")
 	require.Contains(t, maturity.Limitations[0], "seeded event_created watermark")
 	require.Contains(t, maturity.Limitations[0], "after_run_slug")
 	require.Equal(t, "Stripe invoice sync to PostgreSQL", maturity.SourceWorkflows[0].Name)
 	require.Equal(t, "invoices", maturity.SourceWorkflows[0].ObjectType)
-	require.Equal(t, model.ConnectorMaturityBeta, maturity.SourceWorkflows[0].Level)
+	require.Equal(t, model.ConnectorMaturityPreview, maturity.SourceWorkflows[0].Level)
 	maturity.SourceWorkflows[0].Level = model.ConnectorMaturitySupported
 	maturity.ProviderModes[0] = "changed"
 	require.Equal(t, []string{"test", "live"}, stripe.Maturity().ProviderModes)
-	require.Equal(t, model.ConnectorMaturityBeta, stripe.Maturity().SourceWorkflows[0].Level)
+	require.Equal(t, model.ConnectorMaturityPreview, stripe.Maturity().SourceWorkflows[0].Level)
 
 	snowflake, _ := DescriptorFor(model.DataSourceTypeSnowflake)
 	require.Contains(t, snowflake.Maturity().Qualification, "Historical workload identity acceptance")
