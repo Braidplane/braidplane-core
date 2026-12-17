@@ -2,7 +2,7 @@ module github.com/Braidplane/braidplane-core/tools
 
 go 1.26.0
 
-toolchain go1.26.11
+toolchain go1.26.12
 
 tool (
 	cuelang.org/go/cmd/cue
