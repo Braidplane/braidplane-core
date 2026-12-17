@@ -157,6 +157,8 @@ func TestBigQueryDisclosurePrecedesConsent(t *testing.T) {
 		require.True(t, found)
 		require.Contains(t, disclosure, `href="`+notice+`"`)
 		require.Contains(t, disclosure, "seven days after consent")
+		require.Contains(t, disclosure, "machine clients")
+		require.Contains(t, disclosure, "configured destinations")
 		require.Contains(t, disclosure, `href="`+guide+`#google-access-and-scheduled-runs"`)
 		require.Contains(t, before, "Read-only sources request read access")
 		require.Contains(t, before, "Write-enabled destinations request full BigQuery access")

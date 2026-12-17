@@ -349,13 +349,15 @@ templ pipelineDeployContent(data PipelineDeployView) {
 												</li>
 											}
 										</ul>
-										<p>Authorized members can view saved results under your organization’s access and retention settings. Disconnecting Google leaves saved and delivered copies in place. Each destination controls its own copies.</p>
+										<p>Members and machine clients with access can read saved results, including those granted access later. Disconnecting Google leaves saved and delivered copies in place. Each destination controls its own copies.</p>
 									</div>
 								}
 								<input type="hidden" name="spec_hash" value={ data.Version.SpecHash }/>
 								<input type="hidden" name="environment_slug" value={ data.Environment }/>
 								<input type="hidden" name="expected_revision" value={ fmt.Sprint(data.ExpectedRevision) }/>
-								<input type="hidden" name="preview_digest" value={ data.Preview.PreviewDigest }/>
+								if !transfer {
+									<input type="hidden" name="preview_digest" value={ data.Preview.PreviewDigest }/>
+								}
 								<input type="hidden" name="compiled_plan_digest" value={ data.CompiledDigest }/>
 								<input type="hidden" name="resolution_digest" value={ data.ResolutionDigest }/>
 								<p class="text-sm text-base-content/75">Expected deployment revision: <span class="font-mono font-medium text-base-content">{ fmt.Sprint(data.ExpectedRevision) }</span></p>
@@ -372,7 +374,7 @@ templ pipelineDeployContent(data PipelineDeployView) {
 								if transfer {
 									<div class="text-sm">
 										<label class="flex items-start gap-2">
-											<input type="checkbox" class="checkbox checkbox-sm" required autocomplete="off"/>
+											<input type="checkbox" class="checkbox checkbox-sm" required autocomplete="off" name="preview_digest" value={ data.Preview.PreviewDigest }/>
 											<span>I agree to this use of my Google data or have the account holder’s permission for this transfer.</span>
 										</label>
 									</div>

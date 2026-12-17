@@ -53,7 +53,8 @@ templ WorkspaceReviewPage(org, source, ticket, csrf, outcome string, review *api
 						<p>Google shares your account ID and email. Braidplane encrypts the saved grant so scheduled work can run while you’re offline.</p>
 						@googleGrantLifetime()
 					}
-					<p>This step sets no schedule or delivery destination. Existing workflows can use the connection. Authorized members can see retained results and workflows can send copies to configured destinations.</p>
+					<p>This step sets no schedule or delivery destination. Existing workflows can use the connection. For shared drives, check that you have permission to share the selected files.</p>
+					@googleResultSharing()
 					<p>Disconnecting stops future use of this connection. Revoking access at Google can affect other connections using this app. Restoring a deleted source requires reconnecting. Neither disconnection nor revocation removes saved history or delivered copies.</p>
 					<p>
 						For retention periods, help or erasure requests, contact your instance administrator.

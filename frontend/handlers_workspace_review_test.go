@@ -76,7 +76,7 @@ func TestWorkspaceReviewSession(t *testing.T) {
 		page, h := send("GET", path+"?ticket="+ticket, nil, 200)
 		require.Equal(t, "no-store", h.Get("Cache-Control"))
 		require.Equal(t, "no-referrer", h.Get("Referrer-Policy"))
-		for _, word := range []string{"whole files", "same Google app", "Read-only", "fixture-v2", "privacy.test/notice", "Decline", "Continue to Google", "drive.file", "erasure"} {
+		for _, word := range []string{"whole files", "machine clients", "shared drives", "configured destinations", "same Google app", "Read-only", "fixture-v2", "privacy.test/notice", "Decline", "Continue to Google", "drive.file", "erasure"} {
 			require.Contains(t, page, word)
 		}
 		require.NotContains(t, page, "/synthetic-provider")
