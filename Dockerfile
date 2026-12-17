@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM golang:1.26.11-bookworm@sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0 AS go-builder
+FROM golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff AS go-builder
 WORKDIR /src
 ENV GOWORK=off
 COPY go.mod go.sum ./
@@ -106,6 +106,11 @@ RUN --mount=type=bind,from=debian-runtime-build,source=/build/openssh-client.deb
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         ca-certificates git /tmp/openssh-client.deb /tmp/libtasn1-6.deb /tmp/libexpat1.deb tzdata \
         libpam0g libpam-modules libpam-modules-bin libpam-runtime zlib1g \
+        bsdutils=1:2.38.1-5+deb12u4 libblkid1=2.38.1-5+deb12u4 libmount1=2.38.1-5+deb12u4 \
+        libsmartcols1=2.38.1-5+deb12u4 libuuid1=2.38.1-5+deb12u4 mount=2.38.1-5+deb12u4 \
+        util-linux=2.38.1-5+deb12u4 util-linux-extra=2.38.1-5+deb12u4 \
+        libc-bin=2.36-9+deb12u15 libc6=2.36-9+deb12u15 libzstd1=1.5.4+dfsg2-5+deb12u1 \
+        login=1:4.13.1+dfsg1-0+deb12u1 passwd=1:4.13.1+dfsg1-0+deb12u1 \
     && for package in libpam0g libpam-modules libpam-modules-bin libpam-runtime; do \
         dpkg --compare-versions "$(dpkg-query -W -f='${Version}' "$package")" ge '1.5.2-6+deb12u3' || exit 1; \
     done \

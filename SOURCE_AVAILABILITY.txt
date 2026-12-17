@@ -31,6 +31,11 @@ Their .dsc files and source archives match the installed package versions. The
 source companion collector reads these packages from the immutable backend
 image.
 
+The ARM64 Edge and PostgreSQL installer images include the rebuilt BusyBox
+source archive and Alpine packaging inputs under
+/usr/share/licenses/braidplane/sources/runtime/busybox/. The corresponding build
+commands are in docker/installer-images.Dockerfile at the image revision.
+
 These embedded archives cover the listed Go modules, CA certificates, and
 rebuilt packages. See the OS source companion below for the remaining Debian
 packages. Source and copyright terms inside each archive apply to its files.
