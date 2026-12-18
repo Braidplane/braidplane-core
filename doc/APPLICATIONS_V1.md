@@ -257,6 +257,8 @@ reimports. Left join from the schedule and preserve day-level coverage.
 Metrics show €8.50 and three transactions with partial coverage 3/4.
 The Table shows M1 zero and M2 null on June 2. Chart product revenue
 is coffee €6 and tea €2.50. Filtering to M2 on June 2 gives missing
-coverage 0/1 with null totals. An unscheduled period is empty. A late
-closed €1 tea receipt for that day yields €9.50, four transactions and
-4/4 after Apply. Reimporting it changes nothing.
+coverage 0/1 with null totals. After a late closed €1 tea receipt arrives,
+refresh M2 for June 2 to see €1, one transaction and 1/1 coverage.
+Select both machines and both days at North and apply again. Expect
+€9.50, four transactions and 4/4 coverage. Reimporting the same receipt
+changes nothing. Selecting an unscheduled period gives an empty result.
