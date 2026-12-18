@@ -9,11 +9,13 @@
   "postgres_predecessors": {
     "linux/amd64": [
       "docker.io/library/postgres@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71",
-      "ghcr.io/braidplane/braidplane-core-postgres@sha256:961d89554d7e90189291f711c65044283d17429ec48cc7687b505aa01e81bcae"
+      "ghcr.io/braidplane/braidplane-core-postgres@sha256:961d89554d7e90189291f711c65044283d17429ec48cc7687b505aa01e81bcae",
+      "ghcr.io/braidplane/braidplane-core-postgres@sha256:54425d521767602561724555eff6e2bc342655510b0fbdaf9c1d368205c0837a"
     ],
     "linux/arm64": [
       "docker.io/library/postgres@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71",
-      "ghcr.io/braidplane/braidplane-core-postgres@sha256:abfc38789f98b84869a258f1229e58fc0afcc161ab0c838a50e00af445633d42"
+      "ghcr.io/braidplane/braidplane-core-postgres@sha256:abfc38789f98b84869a258f1229e58fc0afcc161ab0c838a50e00af445633d42",
+      "ghcr.io/braidplane/braidplane-core-postgres@sha256:fdfefcc1e949706c8d197847058b1af30ddffb299a5806541cb0e7d0646c7723"
     ]
   }
 }
