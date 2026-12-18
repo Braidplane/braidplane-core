@@ -570,7 +570,16 @@ func quotePostgresIdentifier(identifier string) string {
 func postgresInputColumnType(column string, rows []map[string]any) string {
 	// jsonb_to_recordset uses one type for the entire column. A fractional
 	// float needs more than bigint, but double precision can round integer keys.
-	var hasInteger, needsFloat, exceedsBigInt bool
+	var hasInteger, hasJSONInteger, needsFloat, exceedsBigInt bool
+	observeFloat := func(value float64) {
+		// At -2^63 even the shortest JSON spelling (-9223372036854776000)
+		// falls outside bigint. PostgreSQL parses that spelling, not the float.
+		if value <= math.MinInt64 || value >= 1<<63 {
+			exceedsBigInt = true
+		} else if math.Trunc(value) != value {
+			needsFloat = true
+		}
+	}
 	var first any
 	for _, row := range rows {
 		if first == nil {
@@ -583,7 +592,7 @@ func postgresInputColumnType(column string, rows []map[string]any) string {
 			if _, err := value.Int64(); err != nil {
 				return "numeric"
 			}
-			hasInteger = true
+			hasJSONInteger = true
 		case uint64:
 			exceedsBigInt = exceedsBigInt || value > math.MaxInt64
 			hasInteger = true
@@ -593,21 +602,20 @@ func postgresInputColumnType(column string, rows []map[string]any) string {
 		case int, int8, int16, int32, int64, uint8, uint16, uint32:
 			hasInteger = true
 		case float32:
-			needsFloat = needsFloat || float64(int64(value)) != float64(value)
+			observeFloat(float64(value))
 		case float64:
-			needsFloat = needsFloat || float64(int64(value)) != value
+			observeFloat(value)
 		}
 	}
 
 	switch first.(type) {
 	case bool:
 		return "boolean"
-	case json.Number:
-		return "numeric"
 	case []any, map[string]any, json.RawMessage:
 		return "jsonb"
-	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
-		if exceedsBigInt || (needsFloat && hasInteger) {
+	case json.Number, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
+		// Keep JSON numbers numeric unless paired with native integers.
+		if exceedsBigInt || (hasJSONInteger && !hasInteger) || (needsFloat && hasInteger) {
 			return "numeric"
 		}
 		if needsFloat {
