@@ -8,51 +8,184 @@ result answers “what did this attempt write?”
 
 ## Who can do what
 
-Use a signed-in member's session or personal access token within its scope.
-Exclude anonymous, machine and delegated execution. Require current membership,
-`projects:read` and `environments:read` on the exact organization, project
-and attached environment for every server operation. Resolve stable IDs
-within that scope before using any supplied selector. Sources and saved
-queries remain organization resources. Only the project's approved bindings
-for this environment can select them.
+A finance operator can explain a change from approved transaction lines
+without browsing the ledger, running SQL or opening the pipeline. An author
+can bind fields without permission to see their values. An administrator
+assigns access independently of Git review and publication.
 
-These are cumulative checks against the [Core permissions](../service/authorization/operations.csv).
-The rows describe operations, not new built-in roles. Deny by default.
+Use a signed-in member's session or scoped personal access token. Exclude
+anonymous, machine and delegated execution. Require active membership and
+resolve the organization, project, attached environment and target from
+persisted identities on the server. Reject mismatched parents even when
+the caller can access both separately.
 
-| Operation | Additional requirements |
+Extend [Core authorization](../service/authorization/operations.csv) and
+[scoped grants](../docs-public/api/authorization-migration.md) in #785
+and #1025. These decisions are requirements for new operations. Existing
+project, environment and pipeline update rights alone cannot authorize them.
+Register each operation, principal, target and action before exposure.
+Deny by default. Keep the primary role and additional grants additive.
+Check wildcard behavior on upgrade and explain which grants survive revocation.
+
+| Operation | Required current authority |
 | --- | --- |
-| Discover or open | Active publication in scope. Return the public-to-members layout, safe labels and filter types only. |
-| Start template, edit, validate | `projects:update`. Opening Git content also needs repository read authority. Validate references with the binding checks below. |
-| Discover or bind dependencies | `datasources:read` and `queries:read` for each selected source and saved operation. For capture declarations also require `pipelines:read` on the producer. |
-| Preview | Edit and binding checks plus the corresponding data checks below, against the validated draft instead of an active page. |
-| Propose Git save | Edit and binding checks plus `datasources:read` on the repository source and exact [Git write authority](PROPOSAL_AUTHORITY.md). |
-| Publish or roll back | `projects:update`, `environments:update`, environment protection approval, repository read, reviewed commit and all binding checks. |
-| Unpublish | Same project, environment and protection checks as publish. Allow removal even if a dependency vanished. |
-| Apply or refresh live | Open plus `datasources:read` and `queries:execute` for the bound reporting source and named read. |
-| List or read captures | Open plus `pipelines:read` for the producing pipeline and attempt, `datasources:read` for every contributing source and destination, and `queries:execute` on contributing **read** operations. Require current access to the exact declared output through the active binding. Never require executing a sink. |
-| Compare | Historical checks for each selected result independently. |
-| Inspect evidence or definitions | Apply the linked operation's own checks. Run detail includes pipeline, trigger history and source checks. SQL requires `queries:read`. Git definitions require edit and repository read. |
-| Export | Repeat every applicable data check and require explicit CSV enablement for the table and each column in the active revision. Default off. |
+| Discover or open | View this application in this environment and an active publication. Return only permitted presentation and context. |
+| Create or edit | Create in the project or update the specific application. Require project read and, for Git content, repository read on the exact revision and path. |
+| Discover or bind | Author access and approved field metadata for each binding. For a saved query require `queries:read` and `datasources:read`. For an approved output expose only its declared schema. |
+| Preview | Author, binding and preview rights in the selected environment plus the corresponding data checks below. Substitute the validated draft for the active page. |
+| Propose Git save | Author and binding checks, proposal permission and exact [Git write authority](PROPOSAL_AUTHORITY.md) for all affected paths. |
+| Publish or roll back | Publish in the target environment, project and environment read, protection approval, access to the reviewed revision and current binding checks. |
+| Unpublish | Same publication and protection authority. Allow removal even if a dependency vanished. |
+| Apply or refresh live | View and use the application plus `datasources:read` and `queries:execute` for the bound source and approved query. SQL visibility separately requires `queries:read`. |
+| List or read captures | View and use plus the applicable output policy below for each attempt, result and requested projection. |
+| Inspect evidence | Check the linked operation independently. Run detail includes pipeline, trigger history and source checks. Git definitions require author and repository read. |
+| Export | Separate export grant, all applicable data checks and an explicit allowlist for the table and each column in the active revision. Default off. |
 
-Export is a separate server decision. In v1 all authorized readers of an
-export-enabled table can export its allowed columns. Git writers acquire
-no business reads. Publication requires no query execution. A viewer with
-execution alone receives neither SQL nor hidden schema or repository details.
+**My applications** (#1027) and direct links must work with an empty primary
+role and only the relevant scoped grants. Never require general project,
+environment or run listings to reach a permitted report. Filter before
+counting. Opening a page fetches no business rows.
 
-Enforce these rules at HTTP entry, again before dispatch or queued work,
-and before returning data. Filter lists before counting. Apply the same
-rules to direct IDs, links, preview, refresh and downloads. Keep credentials
-on the server. Never use an author's privileges as fallback.
+### Two ways to authorize captured data
+
+1. **Ordinary capture.** Require `pipelines:read` on the producer and attempt,
+   `datasources:read` on contributing sources and destinations, and
+   `queries:execute` on contributing read operations. Never execute a sink.
+2. **Approved reporting output.** A data owner with explicit approval
+   authority and access to the underlying data may authorize independent
+   distribution. Record and audit an immutable policy for one producer,
+   environment, output identity and revision. Pin allowed rows, columns,
+   filters, aggregates, grain and units. An administrator grants access
+   to that output. Check it on each selected attempt. This gives no
+   upstream permissions. Keep the policy and assignments outside the app.
+
+Require the active binding to select the exact policy. Never switch modes
+on denial. Reject unknown lineage, a replaced source or an invalid binding.
+For approved outputs, losing unrelated viewer SQL rights leaves the report
+available. Withdrawing approval or the required grant blocks future reads.
+A layout change can retain approval. New columns, wider scope or a changed
+metric need fresh approval before use.
+
+Enforce summary and detail separately on the server. Restrict parameters
+and grouping to approved choices that cannot isolate unauthorized records.
+Start with fixed projections. A filter cannot enforce the viewer's territory.
+Return only approved aggregates to a totals-only client. Never send hidden
+lines, SQL or links. Independently authorize minimal attempt status so a
+failed attempt can be selected without a result ID or diagnostic access.
+Otherwise omit it.
+
+Recheck at HTTP entry, before dispatch or queued work and before release,
+including downloads. Clear affected client state on access loss. Keep
+credentials on the server. Never borrow the publisher's rights.
 
 | Synthetic request with all other checks passing | Expected outcome |
 | --- | --- |
-| Member of A opens A/test, lacks source read | Shell only. Deny Apply and CSV before dispatch. |
+| Live viewer opens A/test without source read | Shell only. Deny Apply and CSV before dispatch. |
 | A/test reader supplies B/test or A/prod result, even with separate access there | Reject scope mismatch. No rows, existence hint or source call. |
 | Same slugs in another organization | Indistinguishable from unknown resource. No discovery, proposal, read or export. |
-| Project access revoked after loading | Hide page and history, discard late responses and refuse old export handles. |
-| From source revoked after capture, To still permitted | Omit From from discovery. Generic unavailable selection, no pair data or CSV. Allow To via a separate authorized single read. |
+| Application access revoked after loading | Hide page and history, discard late responses and refuse old export handles. |
+| Required From grant revoked after capture, To still permitted | Omit From from discovery. Generic unavailable selection, no pair data or CSV. Allow To via a separate authorized single read. |
 | Both results allowed, trigger history denied | Compare values. Omit run detail and unauthorized evidence links. |
 | Git grant revoked after preview | Refuse save, retain local edits, leave active page unchanged. |
+| Finance member has summary only | Return approved totals. No detail payload, source access, run links or export. |
+| Remove export alone | Deny the download. Keep permitted reads. |
+| Author can edit, bind metadata and propose only | Allow validation and proposal. Deny business preview and publication. |
+
+## One manifest, one application
+
+Discover one `application.yaml`, `application.yml` or `application.json`
+per application directory under the configured project root (default
+`applications/`). Allow grouping directories such as `finance/` above
+application roots. Reject overlapping application roots and overlap with
+pipeline and contract scan directories. Git and CLI directory discovery
+use identical rules. Explicit local validation can take a manifest file.
+
+The builder starts with separate dataset, metric and page files. Small
+applications may keep every section inline. Here is a proposed manifest
+for a report that needs no pipeline.
+
+```yaml
+api_version: v1
+metadata:
+  slug: daily-sales
+  name: Daily sales
+datasets:
+  - file: datasets.yaml
+metrics:
+  - file: metrics.yaml
+pages:
+  - file: pages/overview.yaml
+```
+
+The following excerpts illustrate file boundaries. A dataset file contains the corresponding list under `datasets`. Metric
+files follow the same rule for `metrics`. A page file holds one page object
+with metadata, components, layout and optional interactions. For each
+section choose inline entries or explicit file entries. Resolve one level
+in declaration order. Require exactly one page in v1.
+
+```yaml
+datasets:
+  - kind: query
+    slug: sales
+    query:
+      data_source_ref: reporting
+      operation_type: sql
+      operation_ref: daily-sales
+```
+
+Use the [Pipeline Builder's specification and graph pattern](../frontend/pipelinebuilder/state.go).
+Use `metadata.slug`, `name`, ordered declarations, stable slugs, a `kind`
+and its matching typed block. Reference other elements by slug. Do not copy
+pipeline execution, arbitrary inline operations or sink behavior.
+
+- Read bounded regular files from one repository and commit. Reject
+  duplicate manifests, duplicate identities, missing or repeated files,
+  traversal, symlinks, remote includes, nested includes and cross-app
+  references. Ignore unreferenced files. Enforce file count, total size
+  and depth limits before expansion. Apply the same rules in preview.
+- Compile into one canonical definition. Retain the source map for errors
+  and edits. Record each relative path and byte digest alongside the
+  normalized definition digest. A path or whitespace change can alter
+  provenance without changing metric compatibility.
+- Resolve a unique project slug to a persisted application ID. A verified
+  move of the same application preserves URLs, grants and history. Recheck
+  path authority. Never transfer grants to a recreated slug. Removing a
+  manifest does not unpublish an active snapshot. Retirement is explicit.
+
+## Data and interactions
+
+Components bind to named datasets. A dataset declares what one row means,
+stable keys, typed inputs, fields, nullability, units and its approved origin.
+Start with a saved PostgreSQL read over a bound data source or captured
+outputs from one result set per attempt. A source may supply an approved
+table or view through that named read. A connection alone never authorizes
+browsing. Keep source-specific details out of components. Reject unsupported
+direct reads and mixed live and historical observations. Allow static
+labels and categorical choices without embedding business rows.
+
+A metric names a field or an approved aggregation. Support sum, count,
+distinct count and conditional count with typed predicates. Declare
+grouping, contributing keys, exact units, scale and missing-value policy.
+Require compatible grain and currency. Count actual matches. An empty
+count can be zero, but a sum with no known inputs is null. A missing
+report has no business totals. Never substitute zero for unknown values.
+Pin the business definition separately from layout and formatting.
+
+Derive the dependency graph from typed references. Show **Uses**, **Used by**
+and **On selection** in the inspector. A filter must target a declared input.
+A metric can select its contributing lines and a chart category can narrow a
+table. A row can expand authorized detail or link to separately authorized
+evidence. Allow only declared local interactions and typed formatting
+conditions. No JavaScript, scripting language, arbitrary expressions or
+automatic query chains. Keep static explanatory text independent. Permit typed conditional styling
+such as highlighting a known difference when it is nonzero.
+
+Track pending filters, the applied observation and local selection separately.
+Label the selected subset without changing the applied totals. Clear restores
+the table. Local sorting, search and paging operate on already authorized
+rows. A new observation clears selection. Any additional read needs explicit
+submission and current access. Disable CSV while a local subset is selected
+and label the action **Export applied table**.
 
 ## From draft to active revision
 
@@ -66,11 +199,17 @@ on the server. Never use an author's privileges as fallback.
    Add, configure, move, resize and remove with visible focus and keyboard
    buttons or numeric position and size fields. Preserve focus in compact
    layouts. Offer undo, redo and a discard warning. No editing gesture reads
-   business data. Viewers can adjust filters, swap selections, apply,
+   business data. Reuse Pipeline Builder field mapping, exact contract
+   selection, diagnostics and conflict handling where applicable. Keep the
+   dedicated page canvas and persist its layout. Derive graph edges and
+   keep editing context outside Git. Show clearly labeled synthetic samples
+   without running a source. Viewers can adjust filters, swap selections, apply,
    inspect and export within their grants. They cannot change bindings.
 3. CLI and editor use the same deterministic schema and server validation
    without executing reads. Check bounds, collisions, references, filter
-   targets, paired attempts and known field types. Report component ID and
+   targets, paired attempts and known field types. Permit incomplete drafts.
+   Block publication on broken links, cycles, ambiguous keys or unused
+   reads. Show affected consumers before a removal. Report component ID and
    field without suggesting hidden names. Open unknown versions or unsupported
    fields read-only and block save. Preserve IDs, meaningful order and
    typed bindings through normalized serialization. Reopening and saving
@@ -79,11 +218,17 @@ on the server. Never use an author's privileges as fallback.
    Bind responses to the draft digest. Discard outdated responses and
    preserve edits on failure. Show normalized diff, repository, path, branch
    and base commit. Confirm before writing a proposal against that base.
-   Exclude preview rows, secrets and editor state. On conflict or rejection
+   Preserve file ownership, source format and unchanged bytes. Check every
+   path and required input at the expected head. Commit the complete change
+   set atomically in one proposal (#1026). Never infer deletions. Reconcile
+   interrupted pushes before retry. Exclude preview rows, secrets and editor state.
+   On conflict or rejection
    retain the draft for deliberate reload or reconciliation. Never force push.
 5. Review through the repository's protected workflow. Save, merge and
    preview leave the page unchanged. Publish explicitly from an exact reviewed
-   commit merged into the configured branch. Verify review and ancestry,
+   commit merged into the configured branch. Show layout, data, meaning,
+   access and historical compatibility changes before confirmation.
+   Verify review and ancestry,
    validate again and reject unverifiable approval or missing bindings.
    Freeze repository ID, path, commit, normalized definition and digest,
    schema version, logical and resolved binding IDs, query revision and
@@ -98,13 +243,18 @@ on the server. Never use an author's privileges as fallback.
 
 At first exposure (#787), default the Applications control off across UI,
 CLI and direct routes including the builder. Keep migrations and authorization
-independent. Neither optional integration (#1007 or #1012) is required.
+independent. Before retiring that gate in #795, decide whether to support a
+permanent installation opt-out. Preserve explicit disablement until the
+upgrade policy is agreed. While off, block proposals, reads and downloads,
+including queued dispatch. Preserve snapshots, ordinary pipelines and
+expiry cleanup. Capture remains a separate opt-in.
+Neither optional integration (#1007 or #1012) is required.
 
 ## One explicit read
 
 Open without fetching rows. Apply or Refresh submits only declared values
 and expected publication generation. Validate dates in the declared timezone
-(inclusive, at most 31 days), categories against the allowed set, batch ID
+(inclusive, 31 days by default), categories against the allowed set, batch ID
 against its type and run selectors against authorized attempts. Keep pending
 filters separate. Resolve the active snapshot, current environment binding,
 source identity, provider authority and credentials on the server. Allow
@@ -121,12 +271,14 @@ transaction. Admit only a parsed, allowlisted single read. Reject unknown
 constructs, modifying CTEs, locks, side effects and other adapters before
 dispatch. If isolation cannot be established, refuse the read.
 
-Use one statement snapshot and a total order ending in a unique key.
+For live reads, use one statement snapshot and a total order ending in a unique key.
 Derive every widget from the same complete result. Cap each request at
 10 seconds, 1,000 input rows and 1 MiB of UTF-8 JSON row arrays combined
 across selected outputs and sides. Bound the encoded response to 1 MiB too.
+These are defaults. Allow explicit
+per-read budgets within installation ceilings and stricter execution limits.
 Detect overflow before release, including a possible extra row. Cancel and
-discard on timeout, shape mismatch or overflow. Never page, silently truncate
+discard on timeout, shape mismatch or overflow. Never fetch continuation pages, silently truncate
 or compute totals from a prefix. Narrow the filter and explicitly retry
 (see [batch consistency](../docs-public/connectors/streaming.md#read-postgresql-or-mysql-rows-in-batches)).
 
@@ -156,13 +308,17 @@ lineage can establish execution facts but cannot reconstruct overwritten
 rows. Keep business rows out of diagnostics and Git. Only expose attribution
 through a verified immutable capture and independent evidence checks.
 
-Capture defaults off. First support a PostgreSQL reporting sink with explicit
+Capture defaults off. Keep the Applications page read-only.
+Pipeline writes occur under their own execution authority. First support a PostgreSQL reporting sink with explicit
 keyed writes and a durable receipt in the same destination transaction.
 Declare required output keys, projected columns and types, nullability,
 unique row keys, grain, units and caps per result set. Reject unsupported
 writers, ambiguous keys and undeclared columns in the projection. Bound
 the whole set to 500 rows and 512 KiB, or lower declared limits, so two
-sets fit the read input budget.
+sets fit the default read input budget. Check actual combined limits too.
+Prepare final rows before dispatch. For aggregated writes, prepare the
+grouped projection first. A three-line input is insufficient evidence of
+a single committed total. Reject writers that cannot verify this mapping.
 
 1. Stage the exact projected write payload privately and durably before
    dispatch. Require deterministic writes with matching returned keys and
@@ -172,7 +328,9 @@ sets fit the read input budget.
    operation digest separately. Store the source and binding identities
    needed for future authorization. Verify returned rows before commit.
 2. Commit each output and its unique receipt together. Serialize retries on
-   that key. Identical confirmed writes reuse the receipt. Conflicts fail
+   that key. Bind recovery to the [original effect identity](PIPELINE_SINK_RECOVERY.md)
+   as well as recording the recovering attempt. Never claim a prior effect
+   as a fresh write. Identical confirmed writes reuse the receipt. Conflicts fail
    closed. After a crash reconcile staging with committed receipts. Retry
    only after proving absence under the same lock and while the attempt
    remains valid. Unknown commit status blocks replay and publication.
@@ -183,7 +341,9 @@ sets fit the read input budget.
    have distinct IDs even for identical bytes. Failed runs, missing staging
    or incomplete confirmations yield no readable set. Destination commits
    can survive failure. There is no distributed transaction.
-4. Expire rows seven days after capture. Allow earlier explicit deletion by
+4. Set the lifetime at capture under an installation ceiling. Default to
+   seven days. Require a longer policy for monthly comparisons. Display
+   expiry before selection. Allow earlier explicit deletion by
    a scoped member with `projects:update`, `environments:update`, `pipelines:update`
    and protection approval. Revoke reads immediately on deletion,
    expiry or parent removal. Purge rows and replicas under Core control
@@ -229,7 +389,9 @@ A is baseline. B adds 100 cents to each linked ledger amount, giving
 a new attempt. Successful attempts keep net and unmatched gross unchanged.
 After D overwrites the destination, B must still show its own rows.
 Expected matched difference deltas in cents follow. A dash means failed
-input, never zero.
+input, never zero. Selecting A to B shows two changes of −€1 each.
+With no ledger matches, net is still €106.50 and matched difference is
+null. Empty input yields no totals row. A failed read yields no result.
 
 | From / To | A | B | C | D |
 | --- | ---: | ---: | ---: | ---: |
@@ -262,3 +424,9 @@ refresh M2 for June 2 to see €1, one transaction and 1/1 coverage.
 Select both machines and both days at North and apply again. Expect
 €9.50, four transactions and 4/4 coverage. Reimporting the same receipt
 changes nothing. Selecting an unscheduled period gives an empty result.
+
+In a separate fixture split M1's June 1 revenue into €4 coffee and €2 tea.
+Keep two transactions. Revenue stays €8.50. Count distinct scheduled
+machine-days for coverage (3/4). Counting product rows gives 4/5.
+At 33 machines over 31 days even one row per day exceeds the default
+1,000-row cap. Reject the whole read or use a reviewed aggregate.
