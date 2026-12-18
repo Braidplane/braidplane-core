@@ -195,8 +195,17 @@ cannot establish that two programs form a combined derivative work.
 
 ### Alpine and PostgreSQL
 
-The installed databases agreed with the 60 non-virtual package versions
-and license declarations in their recipes. The AMD64 BusyBox APK matched
+The 60 non-virtual package versions and declarations matched their
+Alpine recipes. A recipe can cover several outputs. The ledger preserves
+the scanner field and uses library-specific terms where the source
+distinguishes them. For Alpine packaging files, keys, release identifiers
+and krb5-conf the basis is the distribution's own package record.
+I checked the SHA-512 sums for 38 upstream archives against the recipes,
+including the separately reviewed mailcap, XZ and tzdata inputs.
+The [Alpine archive mirror](https://distfiles.alpinelinux.org/distfiles/v3.24/)
+uses the filenames in the recipes.
+
+The AMD64 BusyBox APK matched
 the pinned recipe checksum and aports commit 6422f83c. The ARM64 build
 creates a local packaging commit (a49f76c2) from the same
 [BusyBox recipe](https://github.com/alpinelinux/aports/tree/6422f83c4def36e87e1f3dab6033284a72f85dae/main/busybox).
@@ -214,7 +223,26 @@ Record source delivery separately from GPL-2.0 eligibility.
   [2026f timezone archive](https://data.iana.org/time-zones/releases/tzdata2026f.tar.gz)
   also matched its recipe hash. Its dedication excludes three BSD source
   files, distinct from the installed zone data.
-* ICU and OLDAP-2.8 are OSI listings. Cyrus SASL adds attribution and advertising
+* The GCC 15.2.0 recipe selects libgcc_s.so and libstdc++.so for the
+  PostgreSQL images. The [libgcc](https://github.com/gcc-mirror/gcc/blob/releases/gcc-15.2.0/libgcc/libgcc2.c)
+  and [libstdc++](https://github.com/gcc-mirror/gcc/blob/releases/gcc-15.2.0/libstdc%2B%2B-v3/src/c%2B%2B11/string-inst.cc)
+  sources specify GPL-3.0-or-later with the GCC Runtime Library Exception 3.1.
+* [ICU 78.1](https://github.com/unicode-org/icu/blob/release-78.1/LICENSE)
+  uses Unicode-3.0. Preserve the older ICU notice, BSD dictionary terms,
+  data acknowledgements, timezone dedication and MIT JSON terms where
+  applicable. The generic ICU field misses this split.
+* [LZ4 1.10.0](https://github.com/lz4/lz4/blob/v1.10.0/LICENSE) assigns
+  BSD-2-Clause to lib and GPL terms to the utilities. The PostgreSQL
+  images contain the library. Likewise keyutils.c in keyutils 1.6.3
+  specifies LGPL-2.0-or-later. The [e2fsprogs 1.47.4 notice](https://github.com/tytso/e2fsprogs/blob/v1.47.4/NOTICE)
+  separates lib/et (libcom_err) under MIT-style SIPB terms.
+* The krb5 1.22.4 NOTICE starts with BSD-2-Clause and retains contributor
+  notices. MIT in the recipe alone does not identify those terms.
+  libpsl includes Chromium's BSD lookup code. musl retains BSD regex
+  and architecture-specific notices. libxslt and libexslt each have
+  a permissive MIT-style grant in the upstream Copyright file.
+  Alpine's certdata.txt identifies MPL-2.0 separately from the packaging tools.
+* OLDAP-2.8 is OSI listed. Cyrus SASL adds attribution and advertising
   conditions. The [LLVM exception](https://github.com/llvm/llvm-project/blob/llvmorg-21.1.8/llvm/LICENSE.TXT)
   adds permissions to Apache-2.0. Preserve that exception with LLVM code.
 * All 60 PostgreSQL extension control files on each platform matched the
