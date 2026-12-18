@@ -2,10 +2,13 @@
 
 Design handoff for [#1020](https://github.com/Braidplane/braidplane-core/issues/1020)
 under [#782](https://github.com/Braidplane/braidplane-core/issues/782).
-These are proposed interactions for one read-only page. The examples use
-synthetic data. The prototype simulated reads, permissions and Git actions.
-Its scenario and access switches are review aids. In Core, use the signed-in
-member’s actual permissions. No editor or viewer ships with this document.
+The screenshots show the initial design direction for a single-page,
+read-only application. The prototype uses synthetic data and simulates
+reads, permissions and Git actions. Its navigation across roles and its
+scenario switches are review aids. Core must use the signed-in member’s
+actual permissions. These screens illustrate proposed behavior.
+
+![Settlement Review canvas with Matched difference selected between the component library and its field and layout controls.](images/applications/canvas.png)
 
 ## Where the editor belongs
 
@@ -125,15 +128,20 @@ alone must issue no business reads.
    Explain that rollback restores the page definition. Live sales can
    still change and captured results can expire.
 
+![Git review for a label change. Only pages/overview.yaml changes and revision 4 stays active.](images/applications/git.png)
+
 ## Find a report · [#1027](https://github.com/Braidplane/braidplane-core/issues/1027)
 
 A finance member with only application access opens **My applications**
 from the sidebar or compact menu. Filter before search, counts and paging.
-Show just Settlement Review and its permitted context, even when project
-and environment lists are unavailable. Show “No applications available”
+The example shows a member who can open both reports. With access only
+to Settlement Review, show just that report and its permitted context,
+even when project and environment lists are unavailable. Show “No applications available”
 when none qualify. The list and stable link open the same authorized
 publication without reading rows. Never switch environments on denial.
 Keep that link through a verified move or rollback.
+
+![My applications lists Settlement Review and Vending sales for a member with access to both.](images/applications/reports.png)
 
 ## Published view · [#789](https://github.com/Braidplane/braidplane-core/issues/789)
 
@@ -178,32 +186,39 @@ observation clears selection. Require an explicit action for any extra read.
 
 ### Two checks for the same renderer
 
-- **[Settlement Review](https://github.com/Braidplane/braidplane-core/issues/792)**.
-  Apply [batch-001](../scripts/installation/settlement/expected.json).
-  Expect €106.50 net and €3.50 fees. Chart two captures and one refund.
-  Expand the refund to see −€15 reported against −€20 in the ledger,
-  a +€5 difference. The €25 capture lacks a ledger entry. Show its
-  difference as missing. With [comparison controls](https://github.com/Braidplane/braidplane-core/issues/1006),
-  choose baseline A then B with each linked ledger amount €1 higher.
-  Matched difference falls from €5 to €3. Select the −€2 change.
-  The matched capture moves from €0 to −€1 and the refund from +€5
-  to +€4. Each contributes −€1. Clear and select unmatched gross to
-  isolate the €25 capture. Swap attempts and apply to see +€2. An added or
-  removed row has a missing side and no row delta.
-  With all ledger matches absent, keep €106.50 net and show matched
-  difference as unavailable. Empty input shows no events. A failed
-  ledger read shows an error and no delta.
+#### [Settlement Review](https://github.com/Braidplane/braidplane-core/issues/792)
 
-- **[Vending sales](https://github.com/Braidplane/braidplane-core/issues/793)**. Apply North for June 1–2, 2026 UTC. On June 1 M1
-  reports two coffees totaling €6 and M2 one tea at €2.50. Chart revenue
-  by product. The June 2 table shows M1's explicit €0.00 and M2's
-  “No report”. Show €8.50, three sales and 3/4 machine-days reported.
-  In a second sample split M1's June 1 sales into €4 coffee and €2 tea.
-  Select Tea to see two rows. Revenue stays €8.50 and coverage stays
-  3/4 because each scheduled machine-day counts once. Clear the selection.
-  Apply M2 alone on June 2 for missing totals and 0/1 coverage.
-  After a late €1 tea report, refresh for €1 and 1/1. Apply both days
-  and machines again for €9.50 and 4/4 coverage.
+Apply [batch-001](../scripts/installation/settlement/expected.json).
+Expect €106.50 net and €3.50 fees. Chart two captures and one refund.
+Expand the refund to see −€15 reported against −€20 in the ledger,
+a +€5 difference. The €25 capture lacks a ledger entry. Show its
+difference as missing. With [comparison controls](https://github.com/Braidplane/braidplane-core/issues/1006),
+choose baseline A then B with each linked ledger amount €1 higher.
+Matched difference falls from €5 to €3. Select the −€2 change.
+The matched capture moves from €0 to −€1 and the refund from +€5
+to +€4. Each contributes −€1. Clear and select unmatched gross to
+isolate the €25 capture. Swap attempts and apply to see +€2. An added or
+removed row has a missing side and no row delta.
+With all ledger matches absent, keep €106.50 net and show matched
+difference as unavailable. Empty input shows no events. A failed
+ledger read shows an error and no delta.
+
+![Selecting the −€2 change narrows the events table to a capture and a refund, each contributing −€1.](images/applications/comparison.png)
+
+#### [Vending sales](https://github.com/Braidplane/braidplane-core/issues/793)
+
+Apply North for June 1–2, 2026 UTC. On June 1 M1
+reports two coffees totaling €6 and M2 one tea at €2.50. Chart revenue
+by product. The June 2 table shows M1's explicit €0.00 and M2's
+“No report”. Show €8.50, three sales and 3/4 machine-days reported.
+In a second sample split M1's June 1 sales into €4 coffee and €2 tea.
+Select Tea to see two rows. Revenue stays €8.50 and coverage stays
+3/4 because each scheduled machine-day counts once. Clear the selection.
+Apply M2 alone on June 2 for missing totals and 0/1 coverage.
+After a late €1 tea report, refresh for €1 and 1/1. Apply both days
+and machines again for €9.50 and 4/4 coverage.
+
+![North has reports for three of four machine-days. On June 2 M1 reports €0.00 and M2 has no report.](images/applications/vending.png)
 
 ## Continue from an MCP client
 
@@ -233,6 +248,8 @@ next action. Move focus to the destination heading when the link opens.
    3/4 coverage. Only permitted detail identifies M1’s zero and M2’s
    missing report on June 2.
 
+![Mia shared the €5 and €3 totals and the −€2 change. Only her Core browser shows the two contributing rows.](images/applications/disclosure.png)
+
 **Export applied table** requires CSV permission independently of disclosure.
 Return a receipt and a first-party download path to the client. Show the
 member, applied filters, ordered pair if applicable, generation, columns
@@ -248,6 +265,8 @@ base. Show the draft identity, unchanged manifest and datasets, metric
 formatting and page edits. Flag binding or compatibility changes.
 **Open canvas** resumes the same definition. **Review changes** returns to the
 diff. Block an incomplete bundle before editing or submission.
+
+![The author reviews metric formatting and page edits in one proposal. The manifest and datasets remain unchanged.](images/applications/proposal.png)
 
 If the base changed, **Reapply** keeps the newer page description and
 reapplies the layout edits for review. A metadata-only author with proposal
@@ -274,6 +293,8 @@ safe status to the client.
   **Assign role**. Summary access excludes rows, exports, evidence and
   authoring. If the role now includes detail, invalidate the request.
   Grants stay outside Git.
+
+![Ava reviews Mia’s proposed summary access in dev. The client still awaits a decision.](images/applications/assignment.png)
 
 ### Resume safely
 
