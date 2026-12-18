@@ -207,51 +207,89 @@ observation clears selection. Require an explicit action for any extra read.
 
 ## Continue from an MCP client
 
-These proposed browser steps extend the reviewed prototype. Follow
-[#263](https://github.com/Braidplane/braidplane-core/issues/263) for exact
-links and **Copy agent context**. Copy only the Core URL, permitted resource
-IDs, project, environment and revision. Leave out rows, credentials and chat
-history. A link or chat reply grants nothing, runs no query and approves
-no change. Check access independently in each session.
+The reviewed prototype places the MCP client beside signed-in Core and
+stacks them on compact screens. Compare **Client received** with the
+browser after each action. The side-by-side display and scenario picker
+are review aids. In Core, show the signed-in member, destination and
+next action. Move focus to the destination heading when the link opens.
 
-### Finance member · [#1029](https://github.com/Braidplane/braidplane-core/issues/1029)
+### Compare and share · [#1029](https://github.com/Braidplane/braidplane-core/issues/1029)
 
-1. **Open comparison** takes the member to Settlement Review in the exact
-   environment and publication. Show batch-001 and attempts A → B as
-   pending. Recheck both attempts. Wait for **Apply** before showing values.
-2. Before disclosing results, name the client and list the requested fields.
-   For **Share totals**, show matched difference for A, B and the delta.
-   A summary-only member can share €5, €3 and −€2. Exclude both transaction
-   lines from text and structured output. Detail needs its own permission
-   and disclosure consent. If the result exceeds the client limit, offer
-   narrower filters or **Open comparison** without sending partial values.
-3. **Export applied table** requires separate CSV access. Give the client
-   a receipt and a Core download link. In the signed-in browser, show the
-   applied scope and recheck access and result identity at **Download**.
-   Keep file bytes and credentials out of chat. If the receipt expires or
-   the result changes, require refresh and a new export request.
+1. **Open comparison** takes Mia to Settlement Review in Payments / dev,
+   revision 4. Check access to batch-001 and both attempts A → B.
+   Show **No data loaded** until **Apply**. The client still has no values
+   after Mia reads the report in Core.
+2. **Share totals** names the client, applied observation and requested
+   fields. **Cancel** sends nothing. **Share once** sends €5 for A, €3
+   for B and the −€2 change with observation time. For summary-only
+   access, omit transaction rows from both text and structured results.
+3. **Share detail** needs its own permission and consent. Show the two
+   linked event IDs and their −€1 contributions in the client. Keep
+   evidence links and CSV separate. If the projection exceeds the limit,
+   return `MCP_RESULT_TOO_LARGE` without partial values. Offer totals,
+   narrower filters or the exact browser view.
+4. Repeat with **Open report** for North on June 1–2. Apply the saved
+   read without a pipeline. Sharing totals gives €8.50, three sales and
+   3/4 coverage. Only permitted detail identifies M1’s zero and M2’s
+   missing report on June 2.
 
-### Author, publisher and administrator · [#1030](https://github.com/Braidplane/braidplane-core/issues/1030)
+**Export applied table** requires CSV permission independently of disclosure.
+Return a receipt and a first-party download path to the client. Show the
+member, applied filters, ordered pair if applicable, generation, columns
+and row count in Core. At **Download**, recheck the session, permission
+and exact result. Keep file bytes and credentials out of chat. If the
+receipt expires or the result changes, require **Refresh** and a new export.
+Denial of CSV alone leaves authorized reads intact.
 
-- **Continue proposal** opens the same canvas at the expected Git base.
-  Show the complete manifest, changed paths, binding changes and review
-  status. Block incomplete bundles. Resolve stale files through **Reapply**.
-  Keep one proposal and provider review. Preview requires permission and
-  disclosure consent for the exact draft before returning rows to the client.
-- **Review publication** shows the initiating client, actor, scope, target
-  environment, current generation, reviewed commit, exact change and expiry.
-  Require a fresh authorization check and one-time confirmation in Core.
-- **Review assignment** brings the same signed-in administrator to the
-  prepared assignment. Show the recipient, role, application, environment
-  and effective access. Offer **Assign role** and **Decline**. Keep grants
-  out of Git and return only safe completion status to the client.
+### Continue a proposal · [#1030](https://github.com/Braidplane/braidplane-core/issues/1030)
 
-On denial, clear affected data and stop pending work. For a changed target
-or expired confirmation, explain what changed and require a fresh request.
-Never substitute another publication or environment. On a lost reply,
-look up the original operation and reconcile its outcome before retrying.
-Recheck authority before dispatch and release. Disabling MCP alone leaves
-the ordinary browser workflow available.
+**Continue proposal** opens the four-file comparison at the expected Git
+base. Show the draft identity, unchanged manifest and datasets, metric
+formatting and page edits. Flag binding or compatibility changes.
+**Open canvas** resumes the same definition. **Review changes** returns to the
+diff. Block an incomplete bundle before editing or submission.
+
+If the base changed, **Reapply** keeps the newer page description and
+reapplies the layout edits for review. A metadata-only author with proposal
+rights can validate and submit without reading rows or publishing.
+For an authorized preview, name the exact draft and fields before asking
+to share net and fees once. Any edit requires a new decision.
+
+**Submit proposal** sends one atomic change. Return the proposal ID and
+review status. Leave review and merge with the Git provider. If the grant
+is revoked while queued, stop before the push.
+
+### Confirm a protected action
+
+Show the initiating client, signed-in actor, original grant, request ID,
+scope, exact change and expiry. Offer **Decline** before **Confirm once**.
+Core rechecks authority and consumes each confirmation once. Return only
+safe status to the client.
+
+- **Review publication** shows the reviewed, merged commit and target.
+  For example, publish `71cd03` to Payments / dev from generation 4 to 5.
+  If generation 4 is no longer active, require a fresh review.
+- **Review assignment** brings the same administrator to Mia’s prepared
+  role for Settlement Review in dev. List the effective access before
+  **Assign role**. Summary access excludes rows, exports, evidence and
+  authoring. If the role now includes detail, invalidate the request.
+  Grants stay outside Git.
+
+### Resume safely
+
+Follow [#263](https://github.com/Braidplane/braidplane-core/issues/263)
+for **Copy agent context**. Copy only the Core URL and permitted identifiers
+for the exact destination, revision and selection. Exclude report values,
+credentials and chat history. In a fresh session recheck access and wait
+for an explicit read. A link or chat reply grants nothing and approves
+no change.
+
+On expiry or a changed target, explain why a new request is needed.
+Never substitute another environment or replace an expired capture with
+live data. On access loss clear affected data and stop pending work.
+After a lost reply, **Check operation status** looks up the original
+request before any retry. Reopening a closed request cannot repeat it.
+Disabling MCP alone leaves the ordinary browser workflow available.
 
 ## Contract and rollout
 
