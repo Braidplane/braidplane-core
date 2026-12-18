@@ -287,17 +287,22 @@ bounds. If an observation cannot fit, return `MCP_RESULT_TOO_LARGE` without
 partial values. Offer narrower filters or a link to the exact authorized
 view. Opening a link grants nothing and runs nothing.
 
-Keep Git review with the provider. For protected human actions, bind
-first-party confirmation to the actor, client, operation, target, change
-digest and expiry. Reauthorize and consume once. Return safe status to the
-client. A tool argument cannot approve a change. For example, when grant
-creation requires a session, let the administrator inspect and complete
-that exact assignment in Core. Never accept a session or token as tool input.
+Keep Git review with the provider. Bind protected confirmations to the
+actor, client, original grant, scope, operation, target, change digest and
+expiry. Require independent first-party authorization and consume once.
+A tool argument cannot approve a change. Return safe status to the client.
 
-Bind queued work to the original grant and credential. Recheck before each
-external call, retry and result release. Reconcile lost replies by durable
-operation identity bound to actor, client, scope, target and arguments.
-Reject changed arguments. Keep rows and credentials out of audit records.
+For example, Core restricts `createRoleGrant` to a session or personal
+access token. Let MCP prepare the assignment for the same administrator
+to review and complete in a signed-in Core browser. Never accept a session
+or token as tool input. A delegated member can call `revoke_role_grant`
+with organization-wide `roles:update` and write consent for that operation.
+
+Recheck the original grant, credential, scope and current permissions at
+confirmation, queue claim, each external call, retry and result release,
+including downloads. Reconcile lost replies by durable operation identity
+bound to actor, client, scope, target and arguments. Reject changed arguments.
+Keep rows and credentials out of audit records.
 
 In #794, run both examples through both supported protocol revisions.
 A totals-only member can compare approved totals for A and B without
