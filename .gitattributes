@@ -6,3 +6,4 @@ postgres/migrations/manifest.sha256 -text
 
 # Generated legal inventory preserves upstream whitespace and line endings.
 THIRD_PARTY_NOTICES.txt -text -whitespace
+scripts/installation/postgresql.COPYRIGHT -text
