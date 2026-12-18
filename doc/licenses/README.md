@@ -5,15 +5,15 @@ Both v0.7.0 candidate decisions remain open. The [artwork review](#vendor-artwor
 identifies a separate rights question for the frontend.
 [Server notice delivery](https://github.com/Braidplane/braidplane-core/issues/949)
 and [component eligibility](https://github.com/Braidplane/braidplane-core/issues/950)
-have separate acceptance criteria. The [rc.53 assessment](OSPS_RC53.md) still applies to that release.
+have separate acceptance criteria. The [rc.53 assessment](../OSPS_RC53.md) still applies to that release.
 
 ## Server notice
 
 The [PostgreSQL 18.7 COPYRIGHT](https://github.com/postgres/postgres/blob/f5c41f6681c910b3f69951bf6fb97c6d74605d25/COPYRIGHT)
 has SHA-256 `3d6af92ff8a4c2cdf69afb1cf44edea727922f5cd0cf8b5f72b11cdecac8fdfd`.
-The [installer packager](../scripts/installation/package.py) checks the
-[server file](../scripts/installation/postgresql.COPYRIGHT) before writing
-either archive. The [image build](../docker/installer-images.Dockerfile)
+The [installer packager](../../scripts/installation/package.py) checks the
+[server file](../../scripts/installation/postgresql.COPYRIGHT) before writing
+either archive. The [image build](../../docker/installer-images.Dockerfile)
 checks both the server executable's version and the copied bytes.
 Update both checks against upstream when changing the server.
 Neither the psql client nor the pgerrcode data notice supplies this file.
@@ -34,7 +34,7 @@ Expected paths on Linux AMD64 and ARM64 follow. Image paths start at
 and [ARM64](https://github.com/Braidplane/braidplane-core/releases/tag/v0.6.0-linux-arm64)
 retain v0.6.0-rc.75 from
 [fc03bd7c](https://github.com/Braidplane/braidplane-core/tree/fc03bd7c1620d973d0f7302caafb0105915ee5d5).
-The [attestation verifier](../scripts/verify_core_attestation.py) matched
+The [attestation verifier](../../scripts/verify_core_attestation.py) matched
 the two downloaded archive hashes to provenance and all twelve image digests
 to signed SPDX subjects from runs
 [50107783699](https://github.com/Braidplane/braidplane-core/actions/runs/50107783699)
@@ -128,7 +128,7 @@ source of the matched bytes. Binary names distinguish programs within an image.
 The two xeipuuv modules use LICENSE-APACHE-2.0.txt. Both Go versions
 ([1.24.6](https://github.com/golang/go/blob/go1.24.6/LICENSE) and
 [1.26.12](https://github.com/golang/go/blob/go1.26.12/LICENSE)) share the same
-BSD-3-Clause text. The UNKNOWN Core rows identify the [first-party module](../LICENSE).
+BSD-3-Clause text. The UNKNOWN Core rows identify the [first-party module](../../LICENSE).
 Core module versions matched the tagged THIRD_PARTY_NOTICES.txt.
 Only the AMD64 backend lists cpuid/v2 v2.2.11. Both Edge images use v2.4.0.
 
@@ -153,7 +153,7 @@ under Apache-2.0.
 The nested list includes source-only tools and tests for comparison.
 The Windows Wintun binary and quic-go project logo are outside the selected
 Linux payloads. Their separate licenses do not apply to the Go packages by
-association. The ten distributed MPL source ZIPs matched [MPL_SOURCES.sha256](../MPL_SOURCES.sha256)
+association. The ten distributed MPL source ZIPs matched [MPL_SOURCES.sha256](../../MPL_SOURCES.sha256)
 in all eight Core images, as did the five root notice and source records
 listed above. The River shared archive also includes an MIT Levenshtein implementation.
 
@@ -179,8 +179,8 @@ is required. The libgcrypt record includes separate OCB patent terms.
 
 Git's GPL-2.0 record also covers BSD reftable, LGPL xdiff, EDL histogram,
 MIT sha1dc and zlib code. For OpenSSH, preserve origin and name conditions
-on modified versions. The [OpenSSH patch](../docker/openssh-client-rekey.patch)
-changes sshconnect2.c. The [libtasn1 patch](../docker/libtasn1-cve-2025-13151.patch)
+on modified versions. The [OpenSSH patch](../../docker/openssh-client-rekey.patch)
+changes sshconnect2.c. The [libtasn1 patch](../../docker/libtasn1-cve-2025-13151.patch)
 changes the LGPL library. Expat retains MIT. Both backend images include
 source artifacts for all three under `/usr/share/licenses/braidplane/sources/runtime/`.
 
@@ -264,9 +264,9 @@ layer replacements. A match establishes byte presence. Identical inputs can
 share one match. This check cannot identify every transformed or compressed
 input, or prove that a code path runs.
 
-* Both backend programs contain the [MIT password list derivative](../pkg/passwordpolicy/DATA_SOURCE.txt)
+* Both backend programs contain the [MIT password list derivative](../../pkg/passwordpolicy/DATA_SOURCE.txt)
   from zxcvbn 4.4.2. The server contains the Core API schema.
-  The server and frontend contain the [Apache ODCS 3.2.0 schema](../pkg/odcs/schema/README.md).
+  The server and frontend contain the [Apache ODCS 3.2.0 schema](../../pkg/odcs/schema/README.md).
 * All five Core application binaries contain 19 matched meta-schema files
   from jsonschema/v6 v6.0.3. Keep the Apache package grant and
   [JSON Schema's BSD and Academic Free License texts](https://github.com/json-schema-org/json-schema-spec/blob/aa9b2d32fc1a346fd20a2bb642408b9cc384dc81/LICENSE)
@@ -325,20 +325,20 @@ licenses (MIT and 0BSD respectively).
 
 All 23 generic SVGs matched lucide-static 1.23.0 after removing comments,
 local titles and whitespace. Keep the ISC notice and the Feather MIT
-attributions for database and terminal. The 21 [app exports](../brand/icons/app/README.md)
+attributions for database and terminal. The 21 [app exports](../../brand/icons/app/README.md)
 have Apache-2.0 permission with trademark rights reserved.
 
 ### Vendor artwork
 
-All nine connector artwork hashes matched the [vendor records](../brand/icons/data-sources/vendors/metadata.json).
-The [existing decision](../brand/icons/data-sources/RELEASE_REVIEW.md)
+All nine connector artwork hashes matched the [vendor records](../../brand/icons/data-sources/vendors/metadata.json).
+The [existing decision](../../brand/icons/data-sources/RELEASE_REVIEW.md)
 authorizes provisional retention of seven marks. A trademark use policy
 does not by itself grant everyone permission to modify and redistribute
 artwork. Simple Icons' CC0 dedication cannot settle those underlying rights.
 
 | Files | Source decision for both frontend digests |
 | --- | --- |
-| Git | Keep Jason Long's [CC BY 3.0](../brand/icons/data-sources/licenses/git-CC-BY-3.0.txt) attribution. It permits sharing and adaptation. Observe the [mark policy](https://git-scm.com/about/trademark). |
+| Git | Keep Jason Long's [CC BY 3.0](../../brand/icons/data-sources/licenses/git-CC-BY-3.0.txt) attribution. It permits sharing and adaptation. Observe the [mark policy](https://git-scm.com/about/trademark). |
 | MongoDB and Google Drive | Official files. [MongoDB standards](https://www.mongodb.com/legal/trademark-usage-guidelines) and [Drive guidance](https://developers.google.com/workspace/drive/api/guides/branding) describe identification uses. Drive allows integration identification without preapproval subject to its conditions. Neither establishes unrestricted downstream artwork rights. |
 | GitHub and MySQL | [GitHub](https://brand.github.com/foundations/logo) restricts artwork and modification. [MySQL's conditions](https://www.mysql.com/about/legal/trademark.html) describe particular badges. Neither resolves this distributed file's rights. |
 | HubSpot and PostgreSQL | [HubSpot developer terms](https://legal.hubspot.com/hs-developer-terms) depend on the solution and supplied asset. The [PostgreSQL policy](https://www.postgresql.org/about/policies/trademarks/) specifies permitted treatments. A database server license cannot settle logo rights. |
@@ -361,4 +361,4 @@ Compare the final recipient paths above with the upstream notice for the
 actual server version. Record the reviewer, date and separate results for
 each artifact under [#949](https://github.com/Braidplane/braidplane-core/issues/949)
 and [#950](https://github.com/Braidplane/braidplane-core/issues/950).
-Apply the [release rights checklist](RELEASE_RIGHTS.md) to the final payloads.
+Apply the [release rights checklist](../RELEASE_RIGHTS.md) to the final payloads.

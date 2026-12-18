@@ -54,8 +54,8 @@ Public user guides live under `docs-public/` with separate MkDocs navigation.
 - [Community core validation](QUALITY_GATES.md)
 - [WCAG 2.2 AA release verification](WCAG_22_AA.md)
 - [Community release rights and notice delivery](RELEASE_RIGHTS.md)
-- [Distribution license review for v0.7.0](DISTRIBUTION_LICENSES.md)
 - [Pinned resource scopes and dynamic selectors](RESOURCE_SCOPES.md)
 - [Local HTTP timestamp ingestion](examples/http-timestamp-watermark/README.md)
 
 - [Pipeline worker recovery](PIPELINE_WORKER_RECOVERY.md)
+- [Distribution license review for v0.7.0](licenses/README.md)
