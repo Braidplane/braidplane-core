@@ -1,0 +1,373 @@
+artifact	path or embedded source	SHA256	source terms or review section
+amd64/backend	libsf_mini_core_linux_amd64_glibc.so	2242aaa0949a2afdba1ea825c71cfe3e867ee1644e9b3c77568cd23b7d3f2fa5	MiniCore
+amd64/backend	libsf_mini_core_linux_amd64_musl.so	5e5f5f3d54ca7552c052dcc26479d46a0f9cb06f388c19874fd1a5960dbff035	MiniCore
+amd64/postgres	usr/local/bin/gosu	b1892636c281590f34bc63c1118f058cd9de66c4ea463772e3909672d8b302ac	Apache-2.0
+arm64/backend	libsf_mini_core_linux_arm64_glibc.so	6dbd623c6eb1e7149dd0bbd47bece80f7c1ffd3e3c8f8bc101a1e25ec958a93a	MiniCore
+arm64/backend	libsf_mini_core_linux_arm64_musl.so	38e10753f46f430c961a80ac16c3b24fd1867eeee2e48e5023d5bd7da9a30f52	MiniCore
+arm64/postgres	usr/local/bin/gosu	c216cb762520edb5ab0acb21cb9bc4bcc5f1544d365e8952a21514f04ea233ee	Apache-2.0
+backend	api-schema/schema.yml	95fb9962a44e6d2ae99633b87df84c39cd25fcbafbf87ab67de04d990ffce065	Apache-2.0
+backend	etc/braidplane/config.toml	3efbd0fc5e948dccc7c5bc4e133be1180e7e7826fcf15f2a38e295df947e83b4	Apache-2.0
+backend	etc/ssl/certs/ca-certificates.crt	e9c7b63ee2623386e9b0a3ee32f499d01a8ea23dc83b8383ddff9f8e749543b7	CA bundle
+backend	pkg/passwordpolicy/common-passwords.sha256	57e6fd37520a71d4eaf6b30cce723bd9c1e5793c5d7ac5146b588ca2885463bb	MIT
+backend	usr/local/libexec/braidplane/git-ssh-askpass	32c14903ea7489513c00e3b8c8e47b87fa78b36391898e2a4d0d4698868e0ecd	Apache-2.0
+backend	usr/share/zoneinfo/tzdata.zi	1708f2c388c5b602defbc56eba3237a9615f8cd28dbbf2f58d7534ff434af5a6	IANA public domain
+backend,frontend	pkg/odcs/schema/odcs-v3.2.0.json	edb41f33ec46e84780e99872ab2bd67f074959d2bf3e9c9fc54e61f8982b0d93	Apache-2.0
+braidplane,braidplane-admin,braidplane-frontend,braidplane-migrate,braidplane-server	github.com/santhosh-tekuri/jsonschema/v6@v6.0.3/metaschemas/draft-04/schema	5e4a46b433800681b8da4911df61cd72212d5bce2839e1c772e2b99a89fbbf09	Embedded module data
+braidplane,braidplane-admin,braidplane-frontend,braidplane-migrate,braidplane-server	github.com/santhosh-tekuri/jsonschema/v6@v6.0.3/metaschemas/draft-06/schema	bf7460259b94e8291eaeec1b077f98caff3d16df17ee2a99208f74f1412c4932	Embedded module data
+braidplane,braidplane-admin,braidplane-frontend,braidplane-migrate,braidplane-server	github.com/santhosh-tekuri/jsonschema/v6@v6.0.3/metaschemas/draft-07/schema	943da3dc9a29dbfbd325aec2ca01cfd6304a1cd53fde2c9775bcca6523f6410e	Embedded module data
+braidplane,braidplane-admin,braidplane-frontend,braidplane-migrate,braidplane-server	github.com/santhosh-tekuri/jsonschema/v6@v6.0.3/metaschemas/draft/2019-09/meta/applicator	c18c9d8880297184560f6d82a2fc035211630474d1b2547feaccf221b9786211	Embedded module data
+braidplane,braidplane-admin,braidplane-frontend,braidplane-migrate,braidplane-server	github.com/santhosh-tekuri/jsonschema/v6@v6.0.3/metaschemas/draft/2019-09/meta/content	03d8e25955252927e34016e03f51297475ace9de4551839d1b54c9f5736ff6d6	Embedded module data
+braidplane,braidplane-admin,braidplane-frontend,braidplane-migrate,braidplane-server	github.com/santhosh-tekuri/jsonschema/v6@v6.0.3/metaschemas/draft/2019-09/meta/core	a3dfd7891bc6ec4a0147289bc99de4cec2a84ff542b2edfac6de95f402907503	Embedded module data
+braidplane,braidplane-admin,braidplane-frontend,braidplane-migrate,braidplane-server	github.com/santhosh-tekuri/jsonschema/v6@v6.0.3/metaschemas/draft/2019-09/meta/format	708bad3c6cee27e8c0d5cbf26e41eef6f1c56fec5f91b0eaa471ef2fc521d463	Embedded module data
+braidplane,braidplane-admin,braidplane-frontend,braidplane-migrate,braidplane-server	github.com/santhosh-tekuri/jsonschema/v6@v6.0.3/metaschemas/draft/2019-09/meta/meta-data	a72a0fbc2272d9effcc71a159f9c92f0ef4417c0f1677f515767de77b5238a0a	Embedded module data
+braidplane,braidplane-admin,braidplane-frontend,braidplane-migrate,braidplane-server	github.com/santhosh-tekuri/jsonschema/v6@v6.0.3/metaschemas/draft/2019-09/meta/validation	e1a3128accd99efc4cc198545479eae1548ce303a96810c1a0a28f022f0489a2	Embedded module data
+braidplane,braidplane-admin,braidplane-frontend,braidplane-migrate,braidplane-server	github.com/santhosh-tekuri/jsonschema/v6@v6.0.3/metaschemas/draft/2019-09/schema	9591bb2cf00ab32193870cb6a2ca4c32ae89e254af154f4e971c61a6ee82da03	Embedded module data
+braidplane,braidplane-admin,braidplane-frontend,braidplane-migrate,braidplane-server	github.com/santhosh-tekuri/jsonschema/v6@v6.0.3/metaschemas/draft/2020-12/meta/applicator	3b4baccc121371207bcb2d3137b9b93a251b2029df85ecda0ca625ecd1ab9b30	Embedded module data
+braidplane,braidplane-admin,braidplane-frontend,braidplane-migrate,braidplane-server	github.com/santhosh-tekuri/jsonschema/v6@v6.0.3/metaschemas/draft/2020-12/meta/content	3be161f2e963fbb8f09a756cc3b02adbe5375fe71020b959213e2b58e92f5886	Embedded module data
+braidplane,braidplane-admin,braidplane-frontend,braidplane-migrate,braidplane-server	github.com/santhosh-tekuri/jsonschema/v6@v6.0.3/metaschemas/draft/2020-12/meta/core	ea945e11e766783c05ef2bda8958ef2b64746430b6b7475c1915babbd6c01264	Embedded module data
+braidplane,braidplane-admin,braidplane-frontend,braidplane-migrate,braidplane-server	github.com/santhosh-tekuri/jsonschema/v6@v6.0.3/metaschemas/draft/2020-12/meta/format-annotation	59cb0d1d59c430d5d691f4712dc2b4d09ba6dafcb90f7ce14b8f11b07340a6c6	Embedded module data
+braidplane,braidplane-admin,braidplane-frontend,braidplane-migrate,braidplane-server	github.com/santhosh-tekuri/jsonschema/v6@v6.0.3/metaschemas/draft/2020-12/meta/format-assertion	4c45dfbf72b09ec8b0cd6c8086c259bd4b1d68b86138d886e8191fc0189270b8	Embedded module data
+braidplane,braidplane-admin,braidplane-frontend,braidplane-migrate,braidplane-server	github.com/santhosh-tekuri/jsonschema/v6@v6.0.3/metaschemas/draft/2020-12/meta/meta-data	e070588fd8fac3a0b4bed1dbe1f576ccdb2e32ade3b46bd590150d0b15506859	Embedded module data
+braidplane,braidplane-admin,braidplane-frontend,braidplane-migrate,braidplane-server	github.com/santhosh-tekuri/jsonschema/v6@v6.0.3/metaschemas/draft/2020-12/meta/unevaluated	cd2e94b6154c7ab9ee90f8bfa8d8addf9f6ae75a58fc090099605401303653cb	Embedded module data
+braidplane,braidplane-admin,braidplane-frontend,braidplane-migrate,braidplane-server	github.com/santhosh-tekuri/jsonschema/v6@v6.0.3/metaschemas/draft/2020-12/meta/validation	000831f2fffd6927b25f9d601e6f0cc6bc8d51ed6c967d63c1449d1f76f8568a	Embedded module data
+braidplane,braidplane-admin,braidplane-frontend,braidplane-migrate,braidplane-server	github.com/santhosh-tekuri/jsonschema/v6@v6.0.3/metaschemas/draft/2020-12/schema	0080fa14a942b09f436c55257d1e379c5cb2551f732e678fa06e8009fb7c2582	Embedded module data
+braidplane,braidplane-admin,braidplane-frontend,braidplane-migrate,braidplane-server,caddy	google.golang.org/protobuf@v1.36.12/internal/editiondefaults/editions_defaults.binpb	c8bd969801485d57816eb37d140cbde0c610f4aff09421ec9a4f39fb52f18c11	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities.json	022ddd7fd592534ee931a5c37e3082fd8dca7d340d686745ba9d75b431564a4c	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.17.0.json	947daccc10905d4c4d5eb4789c9f55926fc66e1ba467ef1b1e91ddec3a5a03cd	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.17.1.json	947daccc10905d4c4d5eb4789c9f55926fc66e1ba467ef1b1e91ddec3a5a03cd	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.17.2.json	3ef3fa0ca1f321e582dcff49bac81201e0b7ae0e3ceb13c1b0635dec84240250	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.17.3.json	3ef3fa0ca1f321e582dcff49bac81201e0b7ae0e3ceb13c1b0635dec84240250	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.18.0.json	d33f5ece3b89e9175de6b93f6647c42fb3e78f0cd113408b3b257cd64430d529	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.19.0-rc1.json	04d2a693c7fcc992fb1fa5364f3d916cf6db03234501d2948a6085654951b38c	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.19.0.json	6ef261e35c9aaf5b3e0b6d750bcf55c226d14833dc84a639bfa5487419f41bb1	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.19.1.json	6ef261e35c9aaf5b3e0b6d750bcf55c226d14833dc84a639bfa5487419f41bb1	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.19.2.json	6ef261e35c9aaf5b3e0b6d750bcf55c226d14833dc84a639bfa5487419f41bb1	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.20.0.json	4cc7cfca9a519d6dc09a038005da4b90acb63258c837d40fd89d9bb14eb30ded	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.20.1.json	4cc7cfca9a519d6dc09a038005da4b90acb63258c837d40fd89d9bb14eb30ded	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.20.2.json	4cc7cfca9a519d6dc09a038005da4b90acb63258c837d40fd89d9bb14eb30ded	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.20.3.json	4cc7cfca9a519d6dc09a038005da4b90acb63258c837d40fd89d9bb14eb30ded	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.20.4.json	4cc7cfca9a519d6dc09a038005da4b90acb63258c837d40fd89d9bb14eb30ded	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.20.5.json	4cc7cfca9a519d6dc09a038005da4b90acb63258c837d40fd89d9bb14eb30ded	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.21.0.json	f3cc4db4211e77293a97ade1fbad5b8035d1a7177384eb9ffea1298095712df5	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.21.1.json	f3cc4db4211e77293a97ade1fbad5b8035d1a7177384eb9ffea1298095712df5	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.22.0.json	c155fbee1ba998cce1c59ddfa15755889d7b650fbced7dfc6600ca48122112bc	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.23.0.json	42d520d4809a0a76529d32d23f4a7021979eea2dbac9b437c9ea9deac2d53602	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.23.1.json	42d520d4809a0a76529d32d23f4a7021979eea2dbac9b437c9ea9deac2d53602	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.23.2.json	42d520d4809a0a76529d32d23f4a7021979eea2dbac9b437c9ea9deac2d53602	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.24.0.json	206c22094730ac97e76bc750822b7fdf99e94521620f6b856a1ac37075dd3c86	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.25.0-rc1.json	f3115773146063d63d8391586480dff31fa53470f51c2194cd2c3a0f93bb2617	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.25.0-rc2.json	0bbe86a7f57d8844365167def3526f67e5cc7fab300989f0c037b0fc21cc0b1b	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.25.0-rc3.json	0bbe86a7f57d8844365167def3526f67e5cc7fab300989f0c037b0fc21cc0b1b	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.25.0-rc4.json	0bbe86a7f57d8844365167def3526f67e5cc7fab300989f0c037b0fc21cc0b1b	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.25.0.json	2758931329ff288f7e918eb8cbb347faed2693b8add517943d756107e433dadf	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.25.1.json	2758931329ff288f7e918eb8cbb347faed2693b8add517943d756107e433dadf	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.25.2.json	2758931329ff288f7e918eb8cbb347faed2693b8add517943d756107e433dadf	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.26.0.json	dabc0c2bb376fa8bf0ee45041f93c1e6a454952eab890acfbfdc19b873dcda24	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.27.0.json	c606f76ef2971931c5836d12c469040d7331e9f255e9903f82db8852679e4ccb	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.27.1.json	c606f76ef2971931c5836d12c469040d7331e9f255e9903f82db8852679e4ccb	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.28.0.json	df797135966b01a2d1d8f0da8d9cb88614e9466d08bf469a555daf0e65e2f8ad	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.29.0.json	df797135966b01a2d1d8f0da8d9cb88614e9466d08bf469a555daf0e65e2f8ad	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.29.1.json	df797135966b01a2d1d8f0da8d9cb88614e9466d08bf469a555daf0e65e2f8ad	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.29.2.json	df797135966b01a2d1d8f0da8d9cb88614e9466d08bf469a555daf0e65e2f8ad	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.29.3.json	df797135966b01a2d1d8f0da8d9cb88614e9466d08bf469a555daf0e65e2f8ad	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.29.4.json	df797135966b01a2d1d8f0da8d9cb88614e9466d08bf469a555daf0e65e2f8ad	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.30.0.json	df797135966b01a2d1d8f0da8d9cb88614e9466d08bf469a555daf0e65e2f8ad	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.30.1.json	df797135966b01a2d1d8f0da8d9cb88614e9466d08bf469a555daf0e65e2f8ad	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.30.2.json	df797135966b01a2d1d8f0da8d9cb88614e9466d08bf469a555daf0e65e2f8ad	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.31.0.json	f68bcb564207ddbdb0b87c4ffad7cd54dbab73c3fb02e3bf0b312aa2480ec12f	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.32.0.json	f68bcb564207ddbdb0b87c4ffad7cd54dbab73c3fb02e3bf0b312aa2480ec12f	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.32.1.json	f68bcb564207ddbdb0b87c4ffad7cd54dbab73c3fb02e3bf0b312aa2480ec12f	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.33.0.json	d117e1fc6b1e2c0cafba6579fce3b8152f29c6214838b1fb148de20cf0d04c58	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.33.1.json	d117e1fc6b1e2c0cafba6579fce3b8152f29c6214838b1fb148de20cf0d04c58	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.34.0.json	fb8a4b3b29e1118bd63c2b7fe7b844e8f258d49a17247dbb5532f949d97a6830	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.34.1.json	fb8a4b3b29e1118bd63c2b7fe7b844e8f258d49a17247dbb5532f949d97a6830	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.34.2.json	fb8a4b3b29e1118bd63c2b7fe7b844e8f258d49a17247dbb5532f949d97a6830	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.35.0.json	46ddfbbae68a72f5b0adec74a4900dd9a6a9a30a695d917c40dfff2d24812b1e	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.36.0.json	d4d888b0584e58b628f1ad7a49a07d027b8594c7b352ac517054033dece8d5c1	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.36.1.json	d4d888b0584e58b628f1ad7a49a07d027b8594c7b352ac517054033dece8d5c1	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.37.0.json	3177555cc2e110aa7bdfbda81baa6c1e0fb721607f9d0cc83f1cefd9117c4972	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.37.1.json	3177555cc2e110aa7bdfbda81baa6c1e0fb721607f9d0cc83f1cefd9117c4972	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.37.2.json	3177555cc2e110aa7bdfbda81baa6c1e0fb721607f9d0cc83f1cefd9117c4972	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.38.0.json	c098e213f17525fec3801b24cf347d397aec79fe1ebd1ca556069778f34c722a	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.38.1.json	c098e213f17525fec3801b24cf347d397aec79fe1ebd1ca556069778f34c722a	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.39.0.json	c098e213f17525fec3801b24cf347d397aec79fe1ebd1ca556069778f34c722a	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.40.0.json	68264dc4b85e6cc86a1d8984459857f18fb24620177fbc4b9abc55f05ff032dc	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.41.0.json	fa0e80e5cdb3715d668a42058f226b0e9d2b255563ec2269b77a980815b7b3dc	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.42.0.json	938685d1c859148108f5343a895b892f87a9cb708b3982d5f0e4fa5f74eaf38a	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.42.1.json	938685d1c859148108f5343a895b892f87a9cb708b3982d5f0e4fa5f74eaf38a	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.42.2.json	938685d1c859148108f5343a895b892f87a9cb708b3982d5f0e4fa5f74eaf38a	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.43.0.json	9e1571333aa7581edfcaba0618a229522a22bf315b49933dafff8a587f93994a	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.43.1.json	9e1571333aa7581edfcaba0618a229522a22bf315b49933dafff8a587f93994a	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.44.0.json	0e792591cb4e4955f0aa61f8c95fecb131e7a92ea52e966a81added04899345c	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.45.0.json	54f2c761037375cf9d2e0cbc203c4a2dfe100d198f279ce5ce77ba6f9fd9f4f8	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.46.0.json	f9a9ca4e5f75c157885fe1d4cb9d24381615800f9ac441d89cf2753debddeee7	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.46.1.json	f9a9ca4e5f75c157885fe1d4cb9d24381615800f9ac441d89cf2753debddeee7	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.46.2.json	f9a9ca4e5f75c157885fe1d4cb9d24381615800f9ac441d89cf2753debddeee7	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.46.3.json	f9a9ca4e5f75c157885fe1d4cb9d24381615800f9ac441d89cf2753debddeee7	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.47.0.json	653321443c5a467d1f225db1aaf499a031f645e952080530a462f74f9b4a7e76	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.47.1.json	653321443c5a467d1f225db1aaf499a031f645e952080530a462f74f9b4a7e76	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.47.2.json	653321443c5a467d1f225db1aaf499a031f645e952080530a462f74f9b4a7e76	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.47.3.json	653321443c5a467d1f225db1aaf499a031f645e952080530a462f74f9b4a7e76	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.47.4.json	653321443c5a467d1f225db1aaf499a031f645e952080530a462f74f9b4a7e76	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.48.0.json	df200eace1f1bb1c2dc84e861299be2cc672ecfcff3bddd1c1a71c78739a8ba0	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.49.0.json	df200eace1f1bb1c2dc84e861299be2cc672ecfcff3bddd1c1a71c78739a8ba0	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.49.1.json	df200eace1f1bb1c2dc84e861299be2cc672ecfcff3bddd1c1a71c78739a8ba0	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.49.2.json	df200eace1f1bb1c2dc84e861299be2cc672ecfcff3bddd1c1a71c78739a8ba0	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.50.0.json	91d1d0216047e4153249e3e457182772c69c57e09a76dc0cb969047012fba17b	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.50.1.json	91d1d0216047e4153249e3e457182772c69c57e09a76dc0cb969047012fba17b	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.50.2.json	91d1d0216047e4153249e3e457182772c69c57e09a76dc0cb969047012fba17b	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.51.0.json	91d1d0216047e4153249e3e457182772c69c57e09a76dc0cb969047012fba17b	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.52.0.json	ab6262a08d54063367fcee790a8ee6fd783ae19e8824135618673ac99a006ef6	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.53.0.json	2f91fc361a5799b21e0b92d767cf756ca4754912ce84c5b16234a9bf83a38480	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.53.1.json	2f91fc361a5799b21e0b92d767cf756ca4754912ce84c5b16234a9bf83a38480	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.54.0.json	2f91fc361a5799b21e0b92d767cf756ca4754912ce84c5b16234a9bf83a38480	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.55.0.json	270aebfc8baf295a356608acf36ca8487927fa860450ea22198a1ff314ab40f1	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.56.0.json	042c5c48042593b0a0cf93410bb66b30ff8adf8781e6fefff03b0fcf1f620765	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.57.0.json	3a99b25a99f484b9de2037ef459af50cfa3c2da01219d38ddb049ad0c2384411	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.57.1.json	3a99b25a99f484b9de2037ef459af50cfa3c2da01219d38ddb049ad0c2384411	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.58.0.json	3a99b25a99f484b9de2037ef459af50cfa3c2da01219d38ddb049ad0c2384411	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.59.0.json	c8e827c4186a3f30de7fefa3c2c9d72c8856ee10fd2890b8c41f5e351b6bfaa2	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.60.0.json	c8e827c4186a3f30de7fefa3c2c9d72c8856ee10fd2890b8c41f5e351b6bfaa2	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.61.0.json	c8e827c4186a3f30de7fefa3c2c9d72c8856ee10fd2890b8c41f5e351b6bfaa2	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.62.0.json	c8e827c4186a3f30de7fefa3c2c9d72c8856ee10fd2890b8c41f5e351b6bfaa2	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.62.1.json	c8e827c4186a3f30de7fefa3c2c9d72c8856ee10fd2890b8c41f5e351b6bfaa2	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.63.0.json	4e43bd196f78e2210097e2e3bbce25512ef7783c48922be9e2ac0af8ad2fa7c8	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.64.0.json	fdcc65f878bb42838ea1a63a7904cbf67361f0f536a99a61dff11be33357fe8c	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.64.1.json	fdcc65f878bb42838ea1a63a7904cbf67361f0f536a99a61dff11be33357fe8c	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.65.0.json	fdcc65f878bb42838ea1a63a7904cbf67361f0f536a99a61dff11be33357fe8c	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.66.0.json	fdcc65f878bb42838ea1a63a7904cbf67361f0f536a99a61dff11be33357fe8c	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.67.0.json	cc18c421b22011cf784a31de5ad6b3e56a9c21e0b1c62583ed43f50e8bff5734	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.67.1.json	cc18c421b22011cf784a31de5ad6b3e56a9c21e0b1c62583ed43f50e8bff5734	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.68.0.json	cc18c421b22011cf784a31de5ad6b3e56a9c21e0b1c62583ed43f50e8bff5734	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.69.0.json	cc18c421b22011cf784a31de5ad6b3e56a9c21e0b1c62583ed43f50e8bff5734	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v0.70.0.json	cc18c421b22011cf784a31de5ad6b3e56a9c21e0b1c62583ed43f50e8bff5734	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v1.0.0.json	db207cb45b0a2efaac5643cdff6610fa20a875e8472a026d3819fbb0bb9da2f9	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v1.0.1.json	db207cb45b0a2efaac5643cdff6610fa20a875e8472a026d3819fbb0bb9da2f9	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v1.1.0.json	db207cb45b0a2efaac5643cdff6610fa20a875e8472a026d3819fbb0bb9da2f9	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v1.2.0.json	53334445930e26c8e904481d12b6e4cc79c9e1ce76c6c9b0ac3a5ab03c1dfdb8	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v1.3.0.json	53334445930e26c8e904481d12b6e4cc79c9e1ce76c6c9b0ac3a5ab03c1dfdb8	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v1.4.0.json	53334445930e26c8e904481d12b6e4cc79c9e1ce76c6c9b0ac3a5ab03c1dfdb8	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v1.4.1.json	53334445930e26c8e904481d12b6e4cc79c9e1ce76c6c9b0ac3a5ab03c1dfdb8	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v1.4.2.json	53334445930e26c8e904481d12b6e4cc79c9e1ce76c6c9b0ac3a5ab03c1dfdb8	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v1.5.0.json	53334445930e26c8e904481d12b6e4cc79c9e1ce76c6c9b0ac3a5ab03c1dfdb8	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v1.5.1.json	53334445930e26c8e904481d12b6e4cc79c9e1ce76c6c9b0ac3a5ab03c1dfdb8	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v1.6.0.json	2acb9fedcd1b3e454c9cf434d491e76ac9972709345ee6f2d76f9f545e9974a6	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v1.7.0.json	2acb9fedcd1b3e454c9cf434d491e76ac9972709345ee6f2d76f9f545e9974a6	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v1.8.0.json	022ddd7fd592534ee931a5c37e3082fd8dca7d340d686745ba9d75b431564a4c	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/capabilities/v1.9.0.json	022ddd7fd592534ee931a5c37e3082fd8dca7d340d686745ba9d75b431564a4c	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/internal/compiler/wasm/opa/callgraph.csv	0cc71545d4b200bb451f38e06d5f01e04c91d6b07a32420c8ca984dcf425f79d	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/internal/compiler/wasm/opa/opa.wasm	25def9b91ee1a65405a3c397a772a2c427e897adab04a5b16e8fe7b0c616e9e0	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/v1/ast/version_index.json	d095e6eefb026759d8ed8c074896429e5c05d73315a03fc88ba9866cb33dff1e	Embedded module data
+braidplane-server	github.com/open-policy-agent/opa@v1.9.0/v1/schemas/authorizationPolicy.json	943021d813ba4a1deba3e1b6f15305b1e487d7b68af0e1e061ad318d1d9f4286	Embedded module data
+braidplane-server	github.com/riverqueue/river/riverdriver/riverpgxv5@v0.51.2/migration/main/001_create_river_migration.up.sql	79def9ab1643beee7776c499559ec199a03b5b26036c122dc3ba13ec3d078dc0	Embedded module data
+braidplane-server	github.com/riverqueue/river/riverdriver/riverpgxv5@v0.51.2/migration/main/002_initial_schema.down.sql	8e7e73755b3e9cd1d46f0dffeadd427b86af13cea2f41f3d30af1624329db9b9	Embedded module data
+braidplane-server	github.com/riverqueue/river/riverdriver/riverpgxv5@v0.51.2/migration/main/002_initial_schema.up.sql	8915c00d08ed98625865c705b6fd0bd14c113b7cdd0cb218ee894eca1d32ad03	Embedded module data
+braidplane-server	github.com/riverqueue/river/riverdriver/riverpgxv5@v0.51.2/migration/main/003_river_job_tags_non_null.down.sql	bca44f6f0e926411c9e26e7ce2598bbdb5102b286f380135d9a5bcd96a77cbb8	Embedded module data
+braidplane-server	github.com/riverqueue/river/riverdriver/riverpgxv5@v0.51.2/migration/main/003_river_job_tags_non_null.up.sql	dedb183bb302c005bc72caf2901ff693bbab11413308c5e0567ddffb51e667ef	Embedded module data
+braidplane-server	github.com/riverqueue/river/riverdriver/riverpgxv5@v0.51.2/migration/main/004_pending_and_more.down.sql	91b5ced7b9d707a0de73f5b312596935950b70229f58aa9bf3ca362aa7a408c8	Embedded module data
+braidplane-server	github.com/riverqueue/river/riverdriver/riverpgxv5@v0.51.2/migration/main/004_pending_and_more.up.sql	3f7418b0cf78ede9a9ec730bdfc4389a84e05989531b205fc4ece0d2bb10e390	Embedded module data
+braidplane-server	github.com/riverqueue/river/riverdriver/riverpgxv5@v0.51.2/migration/main/005_migration_unique_client.down.sql	de84dca49a5d618d2a4973b13a69830fbebb0f9635babfa50c6f19577193425b	Embedded module data
+braidplane-server	github.com/riverqueue/river/riverdriver/riverpgxv5@v0.51.2/migration/main/005_migration_unique_client.up.sql	b760f487152c7d92102869d46b8a64dc1e2094d5675e690ffbe52a747eee8431	Embedded module data
+braidplane-server	github.com/riverqueue/river/riverdriver/riverpgxv5@v0.51.2/migration/main/006_bulk_unique.down.sql	726483f6e5aa7dd02cdd974cd7bf716973a8d0a97ba6dbc5dc5304aaf54c7ad7	Embedded module data
+braidplane-server	github.com/riverqueue/river/riverdriver/riverpgxv5@v0.51.2/migration/main/006_bulk_unique.up.sql	3b133f7ce4662d3dc8bd4a57628e0e116a300b2635a79315557aa1369849f0fb	Embedded module data
+braidplane-server	github.com/riverqueue/river/riverdriver/riverpgxv5@v0.51.2/migration/main/007_notification_outbox_sqlite_jsonb_and_sql_cleanup.down.sql	2771765becc5baa0a8af4406cb4d58ea6d3fb0ebdbf72a0c23ccc72da623caeb	Embedded module data
+braidplane-server	github.com/riverqueue/river/riverdriver/riverpgxv5@v0.51.2/migration/main/007_notification_outbox_sqlite_jsonb_and_sql_cleanup.up.sql	af01339fcb1687de1f768a570b6ad1e51d23300082aed60440f6a662a0e39d85	Embedded module data
+braidplane-server	github.com/riverqueue/river/riverdriver/riverpgxv5@v0.51.2/migration/main/008_job_id_autoincrement.down.sql	678b3b02deb2f798c3fda3a73c974fc1fe48c6b88688b94f0f7700132b30626f	Embedded module data
+braidplane-server	github.com/riverqueue/river/riverdriver/riverpgxv5@v0.51.2/migration/main/008_job_id_autoincrement.up.sql	678b3b02deb2f798c3fda3a73c974fc1fe48c6b88688b94f0f7700132b30626f	Embedded module data
+braidplane-server	github.com/vektah/gqlparser/v2@v2.5.30/validator/imported/prelude.graphql	5daefa50ec6d274a3d11493f2320cb5b9f125e988856dd18877f00f15b729273	Embedded module data
+caddy	github.com/caddyserver/caddy/v2@v2.11.9/modules/caddyhttp/fileserver/browse.html	14666b351f0a8afee1516693e83597a8cf2cfc33426367b8d0422edf9e12ed85	Embedded module data
+caddy	github.com/smallstep/certificates@v0.30.2/authority/provisioner/aws_certificates.pem	31d5d04100b570f36d59a316f0d357437f017a877f5435d0a23e31e6c70edb7f	Embedded module data
+caddy	golang.org/x/crypto/x509roots/fallback@v0.0.0-20261030153154-30a33513ff6d/bundle/bundle.der	4808febc8fea255323f1bc9848e0928b204dd82736d63b551b69d3c37ab95e57	Embedded module data
+cli	etc/ssl/certs/ca-certificates.crt	e9c7b63ee2623386e9b0a3ee32f499d01a8ea23dc83b8383ddff9f8e749543b7	CA bundle
+cli	usr/share/zoneinfo/tzdata.zi	1708f2c388c5b602defbc56eba3237a9615f8cd28dbbf2f58d7534ff434af5a6	IANA public domain
+edge	etc/caddy/Caddyfile	66177d46fa761acb07208065db9b0274cb1b12c02ac43b9bfc9857b698b1ccfe	Apache-2.0
+edge	etc/mailcap	9e701bfd119a566cd01950a1fa4049e3d0caf8cad684228ff04afb232aa911b8	Red Hat public domain
+edge	etc/mime.types	6d89583307fd2941a32039b9d8f392195c6e9a2fc89c681e693a06a714b3a23d	Red Hat public domain
+edge	etc/ssl/certs/ca-certificates.crt	5961c0a3c65459931c023e0075c09733f09aea4ca439cb85bc4a08bb4f3f568b	CA bundle
+edge	usr/share/caddy/index.html	70a45d667679109cd6b25502554597f21536ee995ada0549251167bd171533b9	Apache-2.0
+frontend	app/brand/icons/app/LICENSE	cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30	Core documentation and notices
+frontend	app/brand/icons/app/README.md	6a59cf1c0bb54b9c54ddbaf3fc61cf391d38800fbfcc482d033670449dabfd75	Core documentation and notices
+frontend	app/brand/icons/app/apple-touch-icon-transparent.png	06b9ebb22b69c6cd51cec1bd06d53cf50d3d3a3b21d46d1dc61e15366bcb958b	Apache-2.0 with trademark reservation
+frontend	app/brand/icons/app/apple-touch-icon.png	1facc976f022c094b3622d2063ebf5d20c1be3c167abfa8af738a37d4d67438f	Apache-2.0 with trademark reservation
+frontend	app/brand/icons/app/favicon-16-transparent.png	b55d9f66718137215adf2d29755dc549e23a4fb5c8ebf78329dd5f909735b437	Apache-2.0 with trademark reservation
+frontend	app/brand/icons/app/favicon-16.png	6f8af4f7545b0f02d789852e36910f3fb3d9e777c6e8d761aaad46866f152a00	Apache-2.0 with trademark reservation
+frontend	app/brand/icons/app/favicon-32-transparent.png	e81cc8303f1ce450b78e51ab79a159c5e4c9799d5f672e698faa6c87592d70f9	Apache-2.0 with trademark reservation
+frontend	app/brand/icons/app/favicon-32.png	237a5f915a0fb42a620412014071f42945e83c504d7b36287deabb97c2d53d91	Apache-2.0 with trademark reservation
+frontend	app/brand/icons/app/favicon-48-transparent.png	a433e7d5ba84e48090709b6e3660ae865c37f19add9a8b2e32e49f153856d026	Apache-2.0 with trademark reservation
+frontend	app/brand/icons/app/favicon-48.png	e8735eec52d06551fd0b9eb3adbf2cf4e484b4c13355c8c738cd0fe9ddb8dbc3	Apache-2.0 with trademark reservation
+frontend	app/brand/icons/app/favicon.ico	47b024762c685f814c7075e80fef4f18d572fba3504fd72ea684fcea21fad9a0	Apache-2.0 with trademark reservation
+frontend	app/brand/icons/app/logo-1024-transparent.png	1ed25961585602ef578b65600e6396efbd7c1d65545119588ffa01e055fa3289	Apache-2.0 with trademark reservation
+frontend	app/brand/icons/app/logo-1024.png	ac4a902427e0b22fdb6d076f6d4ceac2285ae416001eb9ff42fb66f72a5fc4ed	Apache-2.0 with trademark reservation
+frontend	app/brand/icons/app/logo-128-transparent.png	1f8f52cb1aa542fd3049449d4b0485ccb6674e1ee768c5e0f4e82106289aa01c	Apache-2.0 with trademark reservation
+frontend	app/brand/icons/app/logo-128.png	f3223514203e07a0101fd4dfc4d6c3fc8cf5e7395eda9d54e8a567aac5d06419	Apache-2.0 with trademark reservation
+frontend	app/brand/icons/app/logo-192-transparent.png	8d694b511e0b8277fbc9e8543f43f10373ab6966fdfd942e267454f20a9682f6	Apache-2.0 with trademark reservation
+frontend	app/brand/icons/app/logo-192.png	a76560c02bbb21c128cef355aaddc01b672f70636666c051bb86d996714beacb	Apache-2.0 with trademark reservation
+frontend	app/brand/icons/app/logo-256-transparent.png	11b37c867a5e9203630c92875d3b1eb5607c1801cdc42be3e5d38856cfc1fa4e	Apache-2.0 with trademark reservation
+frontend	app/brand/icons/app/logo-256.png	08aeba080c024f2a0fe630ba7946b15564390658dd21a4d5fe252865dbe3f3e9	Apache-2.0 with trademark reservation
+frontend	app/brand/icons/app/logo-512-transparent.png	1d2a09923eab0f1c6b3d9e61323bbe735e376f0111db82f98b4db77b20fd19dd	Apache-2.0 with trademark reservation
+frontend	app/brand/icons/app/logo-512.png	8ff85da08c7d4220881639a2f3dbe52c2ce9bfc1a0e8ab63a56d4be1cb314868	Apache-2.0 with trademark reservation
+frontend	app/brand/icons/app/logo-64-transparent.png	1f2e281a87c591bab7fddefaf7d971b6ee824c478a6a489e7f13c559a349bb15	Apache-2.0 with trademark reservation
+frontend	app/brand/icons/app/logo-64.png	3db873bde8f85812938da78fe2c2dc0d75171467053f11cff25cb85dcd8abb24	Apache-2.0 with trademark reservation
+frontend	app/brand/icons/data-sources/README.md	efd52049393bb68a068ca2e254ba5941529c03f56a199aae97dd23be2b90c8d6	Core documentation and notices
+frontend	app/brand/icons/data-sources/RELEASE_REVIEW.md	4518fc7344929eb373d68856ad8a1ba9bb28725436970a043eb8cdce19d6c9f5	Core documentation and notices
+frontend	app/brand/icons/data-sources/generic/cloud-storage.svg	e68e9d84cdf3c6ad1858d97f2a8257f0fc384249e5f2f43261d96d2f1a7e6bcf	ISC
+frontend	app/brand/icons/data-sources/generic/csv.svg	40aeb9bf427c5b107c8e6e14add4b1371a3ab1abb29ebc55ede762be21ba2f08	ISC
+frontend	app/brand/icons/data-sources/generic/database.svg	0d8c46c020428760095a414bd22fa2fd191887010ac8cd5adf3da2d2907a1cad	ISC + MIT
+frontend	app/brand/icons/data-sources/generic/directory.svg	24542268a1dd2ce63ee1bd98e8a29aa9cd2ece61429df07d877e8a09b0c51d73	ISC
+frontend	app/brand/icons/data-sources/generic/email.svg	e17ab8236ccb26474772b081fb4e17ec856ec3796df1d614cfff948ca8bdaf71	ISC
+frontend	app/brand/icons/data-sources/generic/environment.svg	4034653ba2ab2d9a23359b948d301a96c830a174a3b15262413f317d6aaca19a	ISC
+frontend	app/brand/icons/data-sources/generic/file.svg	2398c69705e41955a6e77b40cf526f45db43d76ed548536c1d35354713b36229	ISC
+frontend	app/brand/icons/data-sources/generic/ftp.svg	902e9a2a88d5b1c407053236da920b4df17ad243b5dff8fc31ff810b7d1298d8	ISC
+frontend	app/brand/icons/data-sources/generic/http.svg	4e2eb498195c993017f46c577025b765a550f84fedc5f7fd798da2cfeea713ac	ISC
+frontend	app/brand/icons/data-sources/generic/json.svg	3235ccea8c2fae3688e1b5bb18560fe82932001390bd5621510058da7ae4b950	ISC
+frontend	app/brand/icons/data-sources/generic/local-fs.svg	c7828c6c00186a9e5e7260a417bab6e23c1956460c424f69ee75f50766c19fab	ISC
+frontend	app/brand/icons/data-sources/generic/metadata.json	c7ecf8b86da27e2c2b15eb3f1cc7d6dd0e0d8894487f1ccfed55ec5314edba9f	ISC
+frontend	app/brand/icons/data-sources/generic/observability.svg	3ca2cea021a497c63dfb412e615609b7124eb07276cc6c843992a981066aea87	ISC
+frontend	app/brand/icons/data-sources/generic/pipeline.svg	00bc1e2f841f9e5561228f7f0d9d27c83db4a2b2657c72974585e465451db765	ISC
+frontend	app/brand/icons/data-sources/generic/replay.svg	c935b500259abe0d65f38d5b2266913711a22a79a572ae33156f70ac4f80b6f0	ISC
+frontend	app/brand/icons/data-sources/generic/rest-api.svg	2efd217b4552cd058a51facacd9b3f360aed453f39c7b8d97f9809e3947f9cf2	ISC
+frontend	app/brand/icons/data-sources/generic/scheduler.svg	4714cc3d3cac459ede637ef2639276fa3aae6e131fb3ffe8c329ef4393b29045	ISC
+frontend	app/brand/icons/data-sources/generic/secrets.svg	12af5d2078a41a3861f27ad0e302f4c253cf14a8a953d38306cafd365e9e520e	ISC
+frontend	app/brand/icons/data-sources/generic/sftp.svg	c0bba4d0d8eccaed636a9017ce2745581dca6cc12295c532d319b290037a3cee	ISC
+frontend	app/brand/icons/data-sources/generic/terminal.svg	08eda26aed11a39a1becd9849f1815744bec4ee0ed82d4545be29944981e6d07	ISC + MIT
+frontend	app/brand/icons/data-sources/generic/transform.svg	7eaf5499329f8f9adcdee215fa788a9f7cc98ddab3cf3018b283ed5c43b723fc	ISC
+frontend	app/brand/icons/data-sources/generic/typed-contract.svg	77f74be46e618ab1e52c7a14d268b9cf6a607c53770747fa420bb0970922a5e1	ISC
+frontend	app/brand/icons/data-sources/generic/webhook.svg	010476ec4bc7d03dbe0b2c4f2c6b918503f3c7005f9497218b23d7020219edaa	ISC
+frontend	app/brand/icons/data-sources/generic/xml.svg	7d664a6cc5dddf68416eb4aceb0c022261e4227853973312636ed70696af836e	ISC
+frontend	app/brand/icons/data-sources/licenses/git-CC-BY-3.0.txt	e6bc9e9c474700b708f568bac9e5a8a9bcb2b1dad53442f5ba449fcb848b8e76	Core documentation and notices
+frontend	app/brand/icons/data-sources/licenses/lucide-LICENSE	b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57	Core documentation and notices
+frontend	app/brand/icons/data-sources/licenses/simple-icons-CC0-LICENSE.md	9046848b63a5c92bff14e4accca80bd987e0623b74adf9226ce5198d312b79d5	Core documentation and notices
+frontend	app/brand/icons/data-sources/licenses/simple-icons-DISCLAIMER.md	f921095158b73e61e675ff99b327930fa95ad6f4cf667d414ffe8ae585205724	Core documentation and notices
+frontend	app/brand/icons/data-sources/licenses/vendor-NOTICE.txt	47127dcd96bfe1f98d2f88795b761efc3fcfb7f3a2a8a57ee3cde57bb4241294	Core documentation and notices
+frontend	app/brand/icons/data-sources/preview.html	5b325fd68d5a6abb2ffde96952eb7f770ced060b5e41681b8148df803f536f90	Core documentation and notices
+frontend	app/brand/icons/data-sources/vendors/brand/git.svg	1080a5430edb6278dc03e4b04efc16c8bed5b943408d648ad721a28836814220	CC-BY-3.0
+frontend	app/brand/icons/data-sources/vendors/brand/github.svg	61aa5d849dc6cfbe7b3a7a6ab13a1c01f5d17b655d7970fd5197b0a92d7afdba	Vendor artwork
+frontend	app/brand/icons/data-sources/vendors/brand/google-bigquery.svg	fae325eb5a07d6b2a9aa8ceb2713067766bf88171db006111107f5074b9ad0f5	Vendor artwork
+frontend	app/brand/icons/data-sources/vendors/brand/google-drive.png	39e2c15449e7fa75ebe3a29f3f99e2e9ee11b5ef36aebf4dda3d30e484635495	Vendor artwork
+frontend	app/brand/icons/data-sources/vendors/brand/hubspot.svg	504b5d9947e669327c178673d11a041a76a1c538199ed6aecb6e795e1225d1a5	Vendor artwork
+frontend	app/brand/icons/data-sources/vendors/brand/mongodb.png	4db424ea74950fc0c134befd71f56d95559b51f53967976141ef19c02214c186	Vendor artwork
+frontend	app/brand/icons/data-sources/vendors/brand/mysql.svg	60622620f3d8039fceb991563a4a1a67e368b0ba5766beffa9382e0ff8099f06	Vendor artwork
+frontend	app/brand/icons/data-sources/vendors/brand/postgres.svg	90cc94ce4bf07ff9b43289bdf546177b8032f3d7b1b33a1b30e324bc61d5cd6e	Vendor artwork
+frontend	app/brand/icons/data-sources/vendors/brand/snowflake.svg	d382c8e68fa33f38facade656f1e348cc910597240e2f98a510e6fb0a649a468	Vendor artwork
+frontend	app/brand/icons/data-sources/vendors/metadata.json	e1c8437d58f78e94968c3054692802e401b5ce3f1f1c90b99cea211861e2bae6	Core documentation and notices
+frontend	app/frontend/assets/css/app-custom.css	a9dc8df552ffc7cf7cda5ac9ec0de81cc5a6913f2970adf94a34a263ad6cec9d	Apache-2.0
+frontend	app/frontend/assets/css/app.css	851b163115c7001da5335bb591ad9cc39bc9216ce206caefb11931b114659a33	Core + MIT styles
+frontend	app/frontend/assets/css/app.tailwind.css	3009140778ea920878ca272069181d2b4c988e5132e0bde364dad6e731e192c1	Apache-2.0
+frontend	app/frontend/assets/css/settlement-review.css	77d22c2afea38cadf1214339ba5e641d2e3e9caf4e2953f5919dcf877f64b595	Apache-2.0
+frontend	app/frontend/assets/js/builder_actions.js	c673ee9b925c16cc8b2f889703c8db5b02bba1b188f5c3181166ba6f0bdd42d2	Apache-2.0
+frontend	app/frontend/assets/js/builder_canvas.js	a278cbad6e54cc14cf1a316f17eda255913d644003f3b470042c6460560e9456	Apache-2.0
+frontend	app/frontend/assets/js/builder_canvas_api.js	fec0efa95975d1bfee125f870684b45ab2386874cd466d041551928512eefe3c	Apache-2.0
+frontend	app/frontend/assets/js/builder_canvas_conflicts.js	8fbaf81f35bf9975b6e5a1065167441a40564ee8547ba6134dab276c2d19702b	Apache-2.0
+frontend	app/frontend/assets/js/builder_canvas_init.js	5c678586648a319f9764f4a6d08e78546a36061ecc25eea17d55f5332552b6d0	Apache-2.0
+frontend	app/frontend/assets/js/builder_canvas_interactions.js	2e760637533a6e863c22e349a6b0f159b3388162e63af6e5ea9cc2a7d617bc3d	Apache-2.0
+frontend	app/frontend/assets/js/builder_canvas_rendering.js	5c613127885aeb5da217f969d93617285a1e3f3c40b803806e326d7f9d0e3af3	Apache-2.0
+frontend	app/frontend/assets/js/builder_canvas_serialization.js	fe285dd484fd64fd71cb7e102095f33d7a484dbbc4e98752efff01fb41237c9f	Apache-2.0
+frontend	app/frontend/assets/js/builder_canvas_shared.js	973969748c035e55bd1ebc0d1430e00e99462ae4c59fc4bd23ed5bedb2174c01	Apache-2.0
+frontend	app/frontend/assets/js/builder_canvas_state.js	b7d4c0982053aea335942d1b95f31c526a71164d881e7e20f92154455a145ce2	Apache-2.0
+frontend	app/frontend/assets/js/builder_field_mapping.js	7699a9e611170414911757d6f8142880569058f38ee918d3d7fbc36c3195a52c	Apache-2.0
+frontend	app/frontend/assets/js/playwright_base_url.cjs	c64cc34782f85f32bc5d6cd87cf58bfb422c09c2dfafdfce9be00e3004669c92	Apache-2.0
+frontend	app/frontend/assets/js/query_param_editor.js	6ff1b01867dba7b41b1cfd2886b1350b95d18942b7b8332cc23b9371057fc79e	Apache-2.0
+frontend	app/frontend/assets/js/run-lineage.js	cb861e76ad5b3ac705870205699452c2227c5b1e70cfa81b5549f6001cf84ff9	Apache-2.0
+frontend	app/frontend/assets/js/security.js	b625ae91dbe0ca184299463b8806b52625fbd679e60eea4060e412353af2274f	Apache-2.0
+frontend	app/frontend/assets/js/settlement-review.js	9735615ef0fecbeee86017fde977a886154ce220439087caf060c31bdd33eafa	Apache-2.0
+frontend	app/frontend/assets/js/shell.js	43d0b5ac3a3a50f82129677a2c5d6a043eae6b5ad24646e63b4766fd4ac0bf60	Apache-2.0
+frontend	app/frontend/assets/js/tests/alpha_selection.test.js	77bd3e2c46c4aaf3bc0cc577b1baf84e6f0e5c1cd2684738e83d741a857171c2	Apache-2.0
+frontend	app/frontend/assets/js/tests/browser_measurements.test.js	2d7206de56c1002a9aec0c6f8be349f678596c9610f292a43ca7f4b162354fbe	Apache-2.0
+frontend	app/frontend/assets/js/tests/builder_actions.test.js	3db7696a006eb343ee74d3f716c316642478fd7536d3f0259ba6cb0a08b9e40b	Apache-2.0
+frontend	app/frontend/assets/js/tests/builder_canvas.test.js	40b7c075ddf1663425271d786e0373f5b118a250bc20821348abf890cd037dcb	Apache-2.0
+frontend	app/frontend/assets/js/tests/builder_canvas_api.test.js	38ed9ed569a620dd0d78954425668b56d23045ab86270e9b41daa391fb6132fb	Apache-2.0
+frontend	app/frontend/assets/js/tests/builder_canvas_conflicts.test.js	4db0cb8adbf1597eb1ecbc61e6f0ead50cd6ccd5507daf4ee63a15db9b26be3f	Apache-2.0
+frontend	app/frontend/assets/js/tests/builder_canvas_interactions.test.js	1d6087b5b00cc10e93ddeff1d971825378726bd5963d9873013c3b3c9a95deac	Apache-2.0
+frontend	app/frontend/assets/js/tests/builder_canvas_rendering.test.js	52ceb6bec4e77ff92e8cb701ebdd8b986cdbf09b942326f05193a9d2c08b85aa	Apache-2.0
+frontend	app/frontend/assets/js/tests/builder_canvas_serialization.test.js	c9acbf5ab6579d80179f1daa5d621bf5b3c538882675ee5f278059933e9f965e	Apache-2.0
+frontend	app/frontend/assets/js/tests/builder_canvas_shared.test.js	320038ebdd62d84355895885a86b2aa2a17053dd6074333de9571fd9b48f5f4b	Apache-2.0
+frontend	app/frontend/assets/js/tests/builder_canvas_state.test.js	710939b2c3a877ba87102f3cd0e1534a99b8272c02372f7d85643a5a3d800ec9	Apache-2.0
+frontend	app/frontend/assets/js/tests/builder_field_mapping.test.js	e2bf7c5815742ca503116cec5a4f38f77a4d7dba10ae17eab2040a8a242d1e22	Apache-2.0
+frontend	app/frontend/assets/js/tests/firefox_app_data.test.js	f31fe88d4128b522793cee69b98b6e5d5df452e29912696d6dbcbb31f2d2ca01	Apache-2.0
+frontend	app/frontend/assets/js/tests/htmx_settle.test.js	42a5a2caa6c2fe47515070fe4806c43f8a9d31c3d16de76bc31e88c5e3673d4c	Apache-2.0
+frontend	app/frontend/assets/js/tests/playwright_base_url.test.js	b1f79c345ddae1c6d00d4e5e6c63d2a0b7cbfa09d1c3349c8bf03d550c288fab	Apache-2.0
+frontend	app/frontend/assets/js/tests/query_param_editor.test.js	004dac75b9a51c920fe04d57d9acf3b78e4b41bdce1e12752b8d20aebf9d2553	Apache-2.0
+frontend	app/frontend/assets/js/tests/run_lineage.test.js	ca11d22ee6ac866ab9c25767f02e9e23a3dbf76f50a2f436c561e256479a208b	Apache-2.0
+frontend	app/frontend/assets/js/tests/security.test.js	89cef090d1575bdc25c2c39273ddec752c43c916d6de88f8e9f18792d302192f	Apache-2.0
+frontend	app/frontend/assets/js/tests/settlement-review.test.js	54dab48968ba06ac78398e3baf1a7b286fda14bd810a46d74c57445da1c88d63	Apache-2.0
+frontend	app/frontend/assets/js/tests/shell.test.js	27c2be3415293cf6914b7641acecd35ec9e62a28aeb391822207411ecafbb024	Apache-2.0
+frontend	app/frontend/assets/js/tests/ssr_fixture.test.js	68871680eddd1b8617b240214dbeab6b9980d9cf25e695f0cbe4a4812318ccb4	Apache-2.0
+frontend	app/frontend/assets/js/tests/ui_utils.test.js	31fe06aa5cb9738a587638fe538847703fea52c1c46de0dddb29297698037fd5	Apache-2.0
+frontend	app/frontend/assets/js/tests/workspace_connector.test.js	63cca61075fb8d40f3d9b2bb030ab87c20dbed09e612d4987567120700c52ff0	Apache-2.0
+frontend	app/frontend/assets/js/ui-utils.js	9721b3fa713323e779753617588d41f50d2c5722faf8a79a80897796e6733d0e	Apache-2.0
+frontend	app/frontend/assets/js/workspace_connector.js	a58843a3a6a7fc42349ab7259a025998a2f8ecbf43937cb372393d57f75c188d	Apache-2.0
+frontend	app/frontend/assets/site.webmanifest	b4065f1ae687987a15e23b865b168f000cd6163e8a36ab72d2c4ebb9917324f2	Apache-2.0
+frontend	app/frontend/assets/vendor/LICENSE-daisyui-5.5.19.txt	8709e3ac65c84637c422dc8082b893d9997fce093751c77b2f1983bf29dbf9ea	MIT
+frontend	app/frontend/assets/vendor/LICENSE-htmx-2.0.11.txt	d3d2456f76414f2456104660ebd65aff1c04cd7966b942bdabd63f3cdb316a38	0BSD
+frontend	app/frontend/assets/vendor/daisyui-5.5.19.css	291465d4df984f58d4ae69492502506199d3253096b4c753813e4f5099185a58	MIT
+frontend	app/frontend/assets/vendor/htmx-2.0.11.min.js	d6fdc75f204e6bdefa99b69bf1e6d4ac69b8a364f77929f45c13476b4000f717	0BSD
+frontend	etc/braidplane/config.toml	3efbd0fc5e948dccc7c5bc4e133be1180e7e7826fcf15f2a38e295df947e83b4	Apache-2.0
+frontend	etc/ssl/certs/ca-certificates.crt	e9c7b63ee2623386e9b0a3ee32f499d01a8ea23dc83b8383ddff9f8e749543b7	CA bundle
+frontend	usr/share/zoneinfo/tzdata.zi	1708f2c388c5b602defbc56eba3237a9615f8cd28dbbf2f58d7534ff434af5a6	IANA public domain
+installer	scripts/installation/settlement/settlement-review.css	77d22c2afea38cadf1214339ba5e641d2e3e9caf4e2953f5919dcf877f64b595	Apache-2.0
+installer	scripts/installation/settlement/settlement-review.js	9735615ef0fecbeee86017fde977a886154ce220439087caf060c31bdd33eafa	Apache-2.0
+migrate	etc/ssl/certs/ca-certificates.crt	e9c7b63ee2623386e9b0a3ee32f499d01a8ea23dc83b8383ddff9f8e749543b7	CA bundle
+migrate	usr/share/zoneinfo/tzdata.zi	1708f2c388c5b602defbc56eba3237a9615f8cd28dbbf2f58d7534ff434af5a6	IANA public domain
+postgres	etc/ssl/certs/ca-certificates.crt	5961c0a3c65459931c023e0075c09733f09aea4ca439cb85bc4a08bb4f3f568b	CA bundle
+postgres	usr/local/bin/docker-ensure-initdb.sh	922ade6b23a312e65023349b36e873752b15ff38ae4c0ae461d74451e104f312	MIT
+postgres	usr/local/bin/docker-entrypoint.sh	48647812e68165e2943abe82a1a7cb8364d6e9f8b6b6aefc179868b66a327c46	MIT
+postgres	usr/local/share/postgresql/extension/amcheck.control	c6e17db5929a9022fc93a534f37326e29825594eb4b21e64333a229ab3340923	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/autoinc.control	4fc948f4ae89d47a07589a4c2cb93af211bad46369666322fe0a3d41d6d7d5ff	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/bloom.control	a638be9bb2eac43f8fb73db7d5fc43a170b9112ddbf2034d7d037b34d5deedbf	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/bool_plperl.control	4427c7d1edfcce8103853ba8a9c57f28ef0fd6f76fd01aa286b7963335614b55	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/bool_plperlu.control	1b8806a8cb82734681c84bc5350e1c07a54607b32cf8532e15c40db7618f7817	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/btree_gin.control	ba6ceeda8de05adc0145a152178fc96a84ef7d21b4347af36f8c644542c94bcd	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/btree_gist.control	6225c28596c04fb200885b82347a0d135733ee3ea9ee6642637705041ef1106c	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/citext.control	da2a338a0a3eae999cbff9d70df9f8763fc53f77fcec9dced7b9c63d9ea1f541	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/cube.control	bab0de58b95c1014fa8f2372680653c39b8b7af2fde69393c966112a44dc9a8a	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/dblink.control	000235278aab047a81911dbb285563e4ea5cefbbc1930901560914f28c86237c	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/dict_int.control	7f8fecf5146855a282f1a66ce0902cf78fa0f3a6ab0ac0eb081f83bf8275c206	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/dict_xsyn.control	99ccde7920c8f430fea48e311d5420bc238491d2d9f7e2d38f916ade95a0b9cd	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/earthdistance.control	22fe151b4758eb166ec24400df08df3e9711827d207947f5511f1f476f08a9d4	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/file_fdw.control	2f5964ed7e8d26aeb1a5b78674b891f219cb4d8b63fecc9600aded4315c6de78	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/fuzzystrmatch.control	03cb75eb2e7602c93bae23f6912a9cb6728229c1118434505ff26958829045d4	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/hstore.control	1df9f2b3059cd77e38920dd35235161b3ad336fc71198c66120d120262ad086d	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/hstore_plperl.control	cfba6a09c204d8010b7da4a62efd190f10d895fd2a3fa93894ffc0bc5a1e17f5	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/hstore_plperlu.control	e002350703f6eb8b8dab94bcea938bef8176b9d6d5624478e6eb67d5be297f35	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/hstore_plpython3u.control	3de66771562dae0ce5cc830ce780d9d67883f458e5fece4920ea0183f5d5c4e6	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/insert_username.control	a50a089237d1da5e5d56ace503a601d5e3d759ffb1d3cc5a61c9024eb19a0ddd	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/intagg.control	b0fd3e80a9386f194adebdcdec7a87d3e3be05f2b121b5feedf24c70c3a6590f	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/intarray.control	4639c9ee34acfc0f3a25bcff0c4e6398722f9a6371241b1950a4c1d1b73121c1	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/isn.control	8a590a8f6a5e114c8930386379e20fd53d99ef7eb2a93c21d16e7eb8eca6c518	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/jsonb_plperl.control	d71e1b2bdf89c97e804af1a51d83c2558e84d004067890f58e3bc3d8f7ad1397	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/jsonb_plperlu.control	3921ac857c91d90e72ee32460249b505e08360ff7e233eddd321d76f45ac8248	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/jsonb_plpython3u.control	3de997dc17c74bd808972e3689d80d52fd26336815272242141cb4efacc6c9e3	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/lo.control	5ed64ac0ce65df679e4351b92e28c2efbaffb21b514849b57a0d02089757b079	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/ltree.control	73290b3b95f8045c7081d65f4e1decab49f74b4ac521b59b07622493e717f181	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/ltree_plpython3u.control	881d44740488f0339e89a1b87bbd9b5697a045139dfe6a1568f483127eec33d0	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/moddatetime.control	7c6e860c0570348baa620603566c6bc4d7bb4b3b11a66dd0033493fcb4f1f96e	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/pageinspect.control	28d5a68378bbc39de02239368a7d5066cba21ca52c9edf372479d9b36b61d5cc	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/pg_buffercache.control	f630da4d681b9dd5c06f5773c3f32200220e514d94d5c372bc41373a85f8ff01	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/pg_freespacemap.control	1041b87bfea1fce901d7885406a9f39ef63243f3b36a8637b13cee35581e25b1	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/pg_logicalinspect.control	057f92d253761f7841341d457a5f02b61f5503b388025b2c345e465a1003ebe0	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/pg_prewarm.control	02457f028a8d2b0a861c4a6611318e3a9af92926881fb111d7d39c329da52b08	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/pg_stat_statements.control	83c3e5a4d00b6f3dda8a446adeaf86dba22239a308346de4f3d207db07227736	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/pg_surgery.control	4f213c2f2ae1e53ef463a20d8b3c5dd0e7122c6cb6fd32c1f0b50f0aee627cd6	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/pg_trgm.control	17c2745da2a706e1443ee363ab7424ced871a9a652e86bf55d25d139f43ee27b	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/pg_visibility.control	5265d68f17d85a14d89441b5a800a2689509dab34c05419bbdb1c5081d4cc39e	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/pg_walinspect.control	794e7a688fc60ea2e0dd109f6ce6d5f7a013a2e5e9fc230f9c8d0de645fdec2a	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/pgcrypto.control	5cf6178775bb21bad56de69d123c3d20414e508dc58317bde54178d8b656c902	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/pgrowlocks.control	95be083d42f975d6868a667d2c085accea63e65e235cd65d1697de4e4ea0ff49	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/pgstattuple.control	51ddd02509a3c65c5b07eae95f4f49375cd3d3da56f0357a4c9c12bc5a357941	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/plperl.control	12e5ab2ab6f9d9963482311084b3171087a28b3168f7e1e09ada38df4ba264e3	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/plperlu.control	933c365708883cb25ce9602ae342db7d75e1c0c128fb6825160c7e3cb2b8ce5a	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/plpgsql.control	9457c3f51d6bdfab93f13080d177795a9274c025e378fb613218342e3a3c7b45	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/plpython3u.control	efdfc8503fb9e88e0ecf3c8352ea2fd187ef698e10d67f152b37c7855b9a6114	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/pltcl.control	1a82de220094e85a979335f97e14d3baab8eed8c8d98015c2adc7ba4dd98c30c	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/pltclu.control	f8b2f8f3b14be8d14326913047eb320227f6891f6d303eecf300f0231ac853d4	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/postgres_fdw.control	80b142c8f2fd40b1f5def67ad0af8d9c4c1c0e0d92e034c1b9dead6f1653a8c8	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/refint.control	2c04e91a2d113ec5e6596c5b66cdbdc80dd4e0b9d0d7af9af13116c91e06fe04	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/seg.control	adcb5b70f99424bbdb49e866bfbc21a6d2fbaf78b3e852125fe8df7d7f42c379	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/sslinfo.control	e6a93ff05db1a9947cbb5d2a8477a71c0726f656e934a525f651731193ff717e	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/tablefunc.control	2b679be26461f6014cce2d9af5bab584fe1ab0fc016158bbde6e6e02e58fd89d	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/tcn.control	ffbb70de41a41be97629bb6918e21b442d905d4cf0b3d92ef8f398657674fb06	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/tsm_system_rows.control	3e9077a0ef885ffb4af0de79bd2177bdd5445d9c5269061c1d6f725d2624146f	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/tsm_system_time.control	2ce290064590c7a10cdc59658acca7d5564e8275f10982139242f9a7e88f8779	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/unaccent.control	6845006fd86d373d556ce0ad83b3f1cdfe6f9c35df71a4fe31e3bc23312d8160	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/uuid-ossp.control	eaafef3ac3fbaa16e59986201e15f2944abb841167fb37553700c11b6ba97e5b	PostgreSQL extension metadata
+postgres	usr/local/share/postgresql/extension/xml2.control	162752c3fd735914a52bf616441306f89d2d53c72f5282af7d5784e829308232	PostgreSQL extension metadata

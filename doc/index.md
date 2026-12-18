@@ -58,3 +58,7 @@ Public user guides live under `docs-public/` with separate MkDocs navigation.
 - [Local HTTP timestamp ingestion](examples/http-timestamp-watermark/README.md)
 
 - [Pipeline worker recovery](PIPELINE_WORKER_RECOVERY.md)
+
+---
+
+[Distribution license review for v0.7.0](licenses/README.md)

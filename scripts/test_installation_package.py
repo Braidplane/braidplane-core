@@ -14,6 +14,34 @@ from scripts.test_installation_release import manifest
 
 
 class InstallationPackageTest(unittest.TestCase):
+    def test_server_notice_on_each_platform(self):
+        current = Path(__file__).resolve().parents[1]
+        name = "postgresql.COPYRIGHT"
+        expected = (current / "scripts/installation" / name).read_bytes()
+        for arch in ("amd64", "arm64"):
+            with self.subTest(arch=arch), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                release = root / "release.json"
+                release.write_text(json.dumps(dict(manifest(), platform=f"linux/{arch}")))
+                output = root / "bundle.tar.gz"
+                notice = root / "scripts/installation" / name
+                notice.parent.mkdir(parents=True)
+                with self.assertRaises(FileNotFoundError) as missing:
+                    package(release, output, checkout=root)
+                self.assertEqual(missing.exception.filename, str(notice))
+                notice.write_bytes(expected.replace(b"1996-2026", b"1996-2025"))
+                with self.assertRaisesRegex(ValueError, "server COPYRIGHT"):
+                    package(release, output, checkout=root)
+                self.assertFalse(output.exists())
+                package(release, output)
+                prefix = f"braidplane-{manifest()['version']}-linux-{arch}/"
+                with tarfile.open(output) as bundle:
+                    self.assertEqual(bundle.extractfile(prefix + "scripts/installation/" + name).read(), expected)
+                    checksums = bundle.extractfile(prefix + "SHA256SUMS").read().decode().splitlines()
+                    self.assertIn(f"{hashlib.sha256(expected).hexdigest()}  scripts/installation/{name}", checksums)
+                    for other in ("LICENSE", "NOTICE"):
+                        self.assertEqual(bundle.extractfile(prefix + other).read(), (current / other).read_bytes())
+
     def test_release_notes_and_input_receipt_are_part_of_the_archive_identity(self):
         from scripts.verify_core_release import check_archive_manifest
         with tempfile.TemporaryDirectory() as directory:

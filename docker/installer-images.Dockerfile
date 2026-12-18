@@ -77,3 +77,6 @@ RUN --mount=type=bind,from=busybox-packages,source=/out,target=/tmp/patches \
         'libcrypto3=3.5.10-r0' 'libssl3=3.5.10-r0' 'libxml2=2.13.9-r5' 'krb5-libs=1.22.4-r0' \
     && rm -f /var/log/apk.log
 COPY --from=busybox-packages /out/sources/ /usr/share/licenses/braidplane/sources/runtime/busybox/
+COPY scripts/installation/postgresql.COPYRIGHT /usr/share/licenses/braidplane/postgresql.COPYRIGHT
+RUN test "$(postgres --version)" = "postgres (PostgreSQL) 18.7" \
+    && echo '3d6af92ff8a4c2cdf69afb1cf44edea727922f5cd0cf8b5f72b11cdecac8fdfd  /usr/share/licenses/braidplane/postgresql.COPYRIGHT' | sha256sum -c -

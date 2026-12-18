@@ -18,6 +18,10 @@ TOOLS = ("demo.py", "demo_pipeline.py", "demo_report.py", "release.py", "prepare
 def package(manifest_path, output, release_metadata=None, *, checkout=ROOT, postgres_predecessors=None):
     source = checkout / "scripts/installation"
     manifest = read_manifest(manifest_path)
+    # PostgreSQL REL_18_7, f5c41f6681c910b3f69951bf6fb97c6d74605d25/COPYRIGHT
+    notice = (source / "postgresql.COPYRIGHT").read_bytes()
+    if hashlib.sha256(notice).hexdigest() != "3d6af92ff8a4c2cdf69afb1cf44edea727922f5cd0cf8b5f72b11cdecac8fdfd":
+        raise ValueError("expected PostgreSQL 18.7 server COPYRIGHT")
     prefix = f"braidplane-{manifest['version']}-{manifest['platform'].replace('/', '-')}"
     files = {f"scripts/installation/{name}": (source / name).read_bytes() for name in TOOLS}
     files.update({
@@ -26,6 +30,7 @@ def package(manifest_path, output, release_metadata=None, *, checkout=ROOT, post
         "release.json": (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode(),
         "INSTALL.md": (source / "INSTALL.md").read_bytes(),
         "RECOVERY.md": (source / "RECOVERY.md").read_bytes(),
+        "scripts/installation/postgresql.COPYRIGHT": notice,
         "LICENSE": (checkout / "LICENSE").read_bytes(), "NOTICE": (checkout / "NOTICE").read_bytes(),
     })
     if postgres_predecessors is not None:
