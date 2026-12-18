@@ -1,0 +1,97 @@
+SPDX reference	Debian records in ledger	interpretation
+LicenseRef-Artistic	git,git-man,libdb5.3,liberror-perl,libperl5.36,libssl3,openssl,perl,perl-base,perl-modules-5.36	Artistic alternative. Use the GPL option where offered.
+LicenseRef-Autoconf	liblzma5	GPL with the Autoconf exception for generated scripts. Distinct from the liblzma grant.
+LicenseRef-BSD-2-clause-author	libbsd0	BSD variants. Retain the named attribution and endorsement clauses.
+LicenseRef-BSD-2-clause-verbatim	libbsd0	BSD variants. Retain the named attribution and endorsement clauses.
+LicenseRef-BSD-2.2-clause	libsasl2-2,libsasl2-modules-db	BSD notice variant. Binary distributions retain prior and current notices, conditions and disclaimer.
+LicenseRef-BSD-3-clause-Aaron-D-Gifford	libmd0	BSD variants. Retain the named attribution and endorsement clauses.
+LicenseRef-BSD-3-clause-California	libldap-2.5-0	BSD variants. Retain the named attribution and endorsement clauses.
+LicenseRef-BSD-3-clause-Cambridge	libpcre2-8-0	BSD-3-Clause with a binary library exception in PCRE2. Retain the Cambridge notice.
+LicenseRef-BSD-3-clause-GENERIC	libperl5.36,perl,perl-base,perl-modules-5.36	BSD variants. Retain the named attribution and endorsement clauses.
+LicenseRef-BSD-3-clause-JANET	libsasl2-2,libsasl2-modules-db	BSD variants. Retain the named attribution and endorsement clauses.
+LicenseRef-BSD-3-clause-John-Birrell	libbsd0	BSD variants. Retain the named attribution and endorsement clauses.
+LicenseRef-BSD-3-clause-PADL	libsasl2-2,libsasl2-modules-db	BSD variants. Retain the named attribution and endorsement clauses.
+LicenseRef-BSD-3-clause-Regents	libbsd0	BSD variants. Retain the named attribution and endorsement clauses.
+LicenseRef-BSD-3-clause-author	libbsd0	BSD variants. Retain the named attribution and endorsement clauses.
+LicenseRef-BSD-3-clause-fjord	libdb5.3	BSD variants. Retain the named attribution and endorsement clauses.
+LicenseRef-BSD-3-clause-variant	libldap-2.5-0	BSD variants. Retain the named attribution and endorsement clauses.
+LicenseRef-BSD-3-clause-with-weird-numbering	libperl5.36,perl,perl-base,perl-modules-5.36	BSD variants. Retain the named attribution and endorsement clauses.
+LicenseRef-BSD-4-clause-California	libldap-2.5-0	BSD family with additional credit or advertising terms. Preserve the package text and check compatibility separately.
+LicenseRef-BSD-4-clause-KTH	libsasl2-2,libsasl2-modules-db	BSD family with additional credit or advertising terms. Preserve the package text and check compatibility separately.
+LicenseRef-BSD-4-clause-Niels-Provos	libbsd0	BSD family with additional credit or advertising terms. Preserve the package text and check compatibility separately.
+LicenseRef-BSD-4-clause-POWERDOG	libperl5.36,perl,perl-base,perl-modules-5.36	BSD family with additional credit or advertising terms. Preserve the package text and check compatibility separately.
+LicenseRef-BSD-tcp-wrappers	libpam-modules,libpam-modules-bin,libpam-runtime,libpam0g	Retain the complete Venema notice with every copy.
+LicenseRef-BSD-variant	libbz2-1.0	Permissive terms with name, publicity or origin conditions.
+LicenseRef-BSD3	libssh2-1	BSD variants. Retain the named attribution and endorsement clauses.
+LicenseRef-BSLA	bsdutils,libblkid1,libmount1,libsmartcols1,libuuid1,mount,util-linux,util-linux-extra	BSD family with additional credit or advertising terms. Preserve the package text and check compatibility separately.
+LicenseRef-BZIP	libperl5.36,perl,perl-base,perl-modules-5.36	Permissive terms with name, publicity or origin conditions.
+LicenseRef-Boost	git,git-man	Boost Software License 1.0.
+LicenseRef-Chromium	libpsl5	BSD variants. Retain the named attribution and endorsement clauses.
+LicenseRef-DONT-CHANGE-THE-GPL	libperl5.36,perl,perl-base,perl-modules-5.36	License text itself must remain verbatim. No restriction on changing program code.
+LicenseRef-EDL-1.0	git,git-man	BSD variants. Retain the named attribution and endorsement clauses.
+LicenseRef-Expat	apt,git,git-man,gpgv,libapt-pkg6.0,libbsd0,libcbor0.8,libffi8,libhogweed6,libldap-2.5-0,libnettle8,libnghttp2-14,libperl5.36,libsystemd0,libudev1,libzstd1,perl,perl-base,perl-modules-5.36	Permissive grant with notice conditions. Keep the specific attribution and warranty language.
+LicenseRef-Expat-ISC	libldap-2.5-0	Permissive grant with notice conditions. Keep the specific attribution and warranty language.
+LicenseRef-Expat-UNM	libldap-2.5-0	Permissive grant with notice conditions. Keep the specific attribution and warranty language.
+LicenseRef-Expat-with-advertising-restriction	openssh-client	Permissive terms with name, publicity or origin conditions.
+LicenseRef-F5	libldap-2.5-0	Uses OpenLDAP terms for the indicated file.
+LicenseRef-FSF-manpages	gzip	Manual pages permit redistribution and modified copies under stated terms.
+LicenseRef-FSF-unlimited	libldap-2.5-0	Free redistribution of build helpers or generated output. No change to the library grant.
+LicenseRef-FreeSoftware	libunistring2	Free redistribution of build helpers or generated output. No change to the library grant.
+LicenseRef-GAP	libhogweed6,libnettle8	Permissive grant with notice conditions. Keep the specific attribution and warranty language.
+LicenseRef-GFDL-1.3--no-invariant	gzip	GNU documentation terms without invariant sections. Applies to documentation.
+LicenseRef-GFDL-3	gzip	gzip references this common-license filename. Its document grant specifies GFDL 1.3 or later without invariant sections.
+LicenseRef-GFDL-NIV-1.3	bash,coreutils,diffutils	GNU documentation terms without invariant sections. Applies to documentation.
+LicenseRef-GFDL-NIV-1.3-	findutils,libgdbm-compat4,libgdbm6,sed	GNU documentation terms without invariant sections. Applies to documentation.
+LicenseRef-GPL	e2fsprogs,findutils,git,git-man,libcom-err2,libdb5.3,libext2fs2,libffi8,libhogweed6,libnettle8,libpam-modules,libpam-modules-bin,libpam-runtime,libpam0g,libss2,logsave	GPL family. Preserve the version or explicit choice in the applicable file paragraph.
+LicenseRef-GPL-3--WITH-BISON-EXCEPTION	libperl5.36,perl,perl-base,perl-modules-5.36	GPL-3.0-or-later with the Bison parser output exception. Keep the exception with the skeleton.
+LicenseRef-HSIEH-BSD	libperl5.36,perl,perl-base,perl-modules-5.36	Standalone BSD paragraph. Neither Hsieh paragraph has a Files selection in this record.
+LicenseRef-HSIEH-DERIVATIVE	libperl5.36,perl,perl-base,perl-modules-5.36	Standalone paragraph without a Files selection in the Perl copyright record. Do not assign it to the interpreter.
+LicenseRef-IBM-as-is	libsasl2-2,libsasl2-modules-db	IBM permits modification and redistribution. No implied patent license.
+LicenseRef-ISC-IBM	libp11-kit0	Permissive grant with notice conditions. Keep the specific attribution and warranty language.
+LicenseRef-ISC-Original	libbsd0	Permissive grant with notice conditions. Keep the specific attribution and warranty language.
+LicenseRef-JCG	libldap-2.5-0	Notice-preserving grant without a fee.
+LicenseRef-LGPL	bsdutils,libblkid1,libhogweed6,libmount1,libnettle8,libsmartcols1,libuuid1,mount,util-linux,util-linux-extra	Library copyleft. Keep version alternatives from the selected paragraphs.
+LicenseRef-MIT-Export	libsasl2-2,libsasl2-modules-db	Export notice accompanies the MIT grant. Export rules are a separate question.
+LicenseRef-MIT-OpenVision	libsasl2-2,libsasl2-modules-db	Permissive grant with notice conditions. Keep the specific attribution and warranty language.
+LicenseRef-MIT-X11	liberror-perl,libtinfo6,ncurses-base,ncurses-bin	Permissive grant with notice conditions. Keep the specific attribution and warranty language.
+LicenseRef-MIT-XC	libldap-2.5-0	Permissive grant with notice conditions. Keep the specific attribution and warranty language.
+LicenseRef-MIT-like	bash	Permissive grant with notice conditions. Keep the specific attribution and warranty language.
+LicenseRef-MIT-old	libdb5.3	Permissive grant with notice conditions. Keep the specific attribution and warranty language.
+LicenseRef-Mazieres-BSD-style	openssh-client	Permissive terms with name, publicity or origin conditions.
+LicenseRef-NeoSoft-permissive	libldap-2.5-0	Permissive grant with notice conditions. Keep the specific attribution and warranty language.
+LicenseRef-OpenLDAP	libsasl2-2,libsasl2-modules-db	OpenLDAP Public License 2.8.
+LicenseRef-OpenLDAP-2.8	libldap-2.5-0	OpenLDAP Public License 2.8.
+LicenseRef-OpenSSH	openssh-client	OpenSSH file group. Mark derivatives and rename protocol-incompatible forks.
+LicenseRef-PD	liblzma5	Public domain declaration for the identified files only.
+LicenseRef-PD-debian	liblzma5	Public domain declaration for the identified files only.
+LicenseRef-Powell-BSD-style	openssh-client	Permissive terms with name, publicity or origin conditions.
+LicenseRef-REGCOMP	libperl5.36,perl,perl-base,perl-modules-5.36	Permissive terms with name, publicity or origin conditions.
+LicenseRef-REGCOMP-	libperl5.36,perl,perl-base,perl-modules-5.36	Permissive terms with name, publicity or origin conditions.
+LicenseRef-RFC-Reference	gpgv	RFC citation in doc/OpenPGP. No independent license on gpgv.
+LicenseRef-RRA-KEEP-THIS-NOTICE	libperl5.36,perl,perl-base,perl-modules-5.36	Permissive grant with notice conditions. Keep the specific attribution and warranty language.
+LicenseRef-SDBM-PUBLIC-DOMAIN	libperl5.36,perl,perl-base,perl-modules-5.36	Public domain declaration for the identified files only.
+LicenseRef-SSLeay	libsasl2-2,libsasl2-modules-db	BSD family with acknowledgement requirements. Retain historical advertising terms.
+LicenseRef-TCL-like	libdb5.3	Permissive grant with notice conditions. Keep the specific attribution and warranty language.
+LicenseRef-TEXT-TABS	libperl5.36,perl,perl-base,perl-modules-5.36	Permissive grant with notice conditions. Keep the specific attribution and warranty language.
+LicenseRef-TinySCHEME	gpgv	BSD variants. Retain the named attribution and endorsement clauses.
+LicenseRef-UMich	libldap-2.5-0	BSD family with additional credit or advertising terms. Preserve the package text and check compatibility separately.
+LicenseRef-Unicode	libidn2-0,libperl5.36,perl,perl-base,perl-modules-5.36	Unicode data grant. Keep copyright and permission text with the data.
+LicenseRef-all-permissive	libnghttp2-14	Permissive grant with notice conditions. Keep the specific attribution and warranty language.
+LicenseRef-config-h	liblzma5	Public domain declaration for the identified files only.
+LicenseRef-dlmalloc	git,git-man	Public domain allocator with a separate intrin_x86.h notice. Keep the latter with the excerpt.
+LicenseRef-g10-permissive	libgpg-error0	Free redistribution of build helpers or generated output. No change to the library grant.
+LicenseRef-gnulib	libpsl5	Free redistribution of build helpers or generated output. No change to the library grant.
+LicenseRef-mingw-runtime	git,git-man	Public domain declaration for the identified files only.
+LicenseRef-noderivs	liblzma5	License text itself must remain verbatim. No restriction on changing program code.
+LicenseRef-pcre	sed	Permissive terms with name, publicity or origin conditions.
+LicenseRef-permissive	bash,gpgv	Permissive grant with notice conditions. Keep the specific attribution and warranty language.
+LicenseRef-permissive-fsf	liblzma5	Free redistribution of build helpers or generated output. No change to the library grant.
+LicenseRef-permissive-like-automake-output	libp11-kit0	Free redistribution of build helpers or generated output. No change to the library grant.
+LicenseRef-permissive-nowarranty	liblzma5	Permissive grant with notice conditions. Keep the specific attribution and warranty language.
+LicenseRef-probably-PD	liblzma5	INSTALL, NEWS, PACKAGERS and Windows notes. Absent under the liblzma5 doc path. The library has an explicit dedication.
+LicenseRef-public-domain	base-passwd,bsdutils,dash,debianutils,diffutils,findutils,libblkid1,libbsd0,libffi8,libfido2-1,libhogweed6,libldap-2.5-0,libmount1,libnettle8,libpam-modules,libpam-modules-bin,libpam-runtime,libpam0g,libpcre2-8-0,libsmartcols1,libsystemd0,libudev1,libuuid1,login,mount,openssh-client,passwd,tzdata,util-linux,util-linux-extra	Public domain declaration for the identified files only.
+LicenseRef-public-domain-md4	libmd0	Public domain declaration for the identified files only.
+LicenseRef-public-domain-md5	libmd0	Public domain declaration for the identified files only.
+LicenseRef-public-domain-s-s-d	dpkg	Public domain declaration for the identified files only.
+LicenseRef-public-domain-sha1	libmd0	Public domain declaration for the identified files only.
+LicenseRef-same-as-rest-of-p11kit	libp11-kit0	Package license applies to translations.

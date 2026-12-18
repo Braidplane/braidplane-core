@@ -1,7 +1,8 @@
 # Distribution license review for v0.7.0
 
 Codex reviewed the published v0.6.0 baseline on 18 December 2026.
-Maintainer review and both v0.7.0 candidate decisions remain open.
+Both v0.7.0 candidate decisions remain open. The [artwork review](#vendor-artwork)
+identifies a separate rights question for the frontend.
 [Server notice delivery](https://github.com/Braidplane/braidplane-core/issues/949)
 and [component eligibility](https://github.com/Braidplane/braidplane-core/issues/950)
 have separate acceptance criteria. The [rc.53 assessment](OSPS_RC53.md) still applies to that release.
@@ -41,8 +42,7 @@ and [50107789480](https://github.com/Braidplane/braidplane-core/actions/runs/501
 attempt 1. Both installers retained the tagged LICENSE, NOTICE and installer recipe.
 Installers have no separate SPDX predicate.
 
-Every artifact below remains **unverified** for OSPS-LE-02.02. The last column
-counts SPDX entries including the image itself. Digests are SHA-256.
+Digests are SHA-256. Entry counts include the image itself.
 
 | Platform | Artifact | Digest | Entries |
 | --- | --- | --- | ---: |
@@ -61,82 +61,276 @@ counts SPDX entries including the image itself. Digests are SHA-256.
 | linux/arm64 | migrate | `9e87cc6ad396839fc233dc144633dfbfe2d393bdc2c74fcdb77042527a2b44d0` | 64 |
 | linux/arm64 | postgres | `fdfefcc1e949706c8d197847058b1af30ddffb299a5806541cb0e7d0646c7723` | 59 |
 
-## Component evidence
+## Baseline decisions
 
-The [baseline ledger](v060-licenses.tsv) groups the 1,816 non-image entries by
-family, name, version and declaration. Each image appears separately with
-`*N` for repeated entries. The image roots above identify containers only.
-The screen column records possible license matches. An open row needs review
-and carries no presumption of incompatibility.
+The [OpenSSF control](https://baseline.openssf.org/versions/2026-08-28#osps-le-0202)
+tests the license of released software. This review covers the identified
+grants, including data and bundled code. It does not certify compliance with
+every attribution, source distribution, patent or trademark condition.
 
-* **Go modules.** For each version from the [Go module proxy](https://proxy.golang.org/),
-  the record identifies a root license file and its SHA-256 when available.
-  Of 314 versioned dependencies fetched, 312 had a root LICENSE, LICENSE.md,
-  LICENSE.txt or COPYING. For 262, a matching portion of an
-  [SPDX template](https://github.com/spdx/license-list-data/tree/v3.27.0/text)
-  suggests an [OSI-approved license](https://opensource.org/licenses).
-  The screen compared lowercase ASCII letters and digits, normalized HTTPS to
-  HTTP and ignored introductory attribution. It compared Apache terms through
-  the end of the conditions and allowed trailing text. Check extra grants,
-  exceptions, nested files and actual linked code before relying on any match.
-  The two xeipuuv modules lack those root filenames. The gosu v1.20.0 proxy
-  lookup failed. Check its upstream tag and build identity separately.
-* **Core images.** All versioned third-party Go module names and versions
-  matched headings in the tagged THIRD_PARTY_NOTICES.txt. Backend alone has
-  cpuid/v2 v2.2.11 on AMD64. Edge uses v2.4.0 on both platforms.
-  The UNKNOWN Core rows refer to the first-party module under
-  [Apache-2.0](../LICENSE). Check generated code, Go runtime files,
-  embedded assets and shipped source ZIPs separately.
-* **Debian backend.** The ledger hashes 117 matching copyright records from
-  digest-checked layers on both platforms. Two GCC library paths lacked a
-  matching regular file. Follow their links before classifying them.
-  In apt 2.6.2 the Expat paragraph grants MIT permissions and retains
-  the notice condition. [OSI MIT](https://opensource.org/license/mit)
-  covers this grant. Other apt files include GPL terms. Review mixed notices,
-  Git, OpenSSH and local patches file by file.
-* **Edge.** The UNKNOWN caddy row represents the build wrapper.
-  Both caddy.buildinfo files matched all 147 effective dependency versions
-  and Go module sums. The three delivered license files matched the upstream
-  module roots. Caddy v2.11.9 uses [Apache-2.0](https://opensource.org/license/apache-2-0).
-  x/net v0.64.0 replaces v0.63.0 under [BSD-3-Clause](https://opensource.org/license/bsd-3-clause).
-  compress v1.20.3 replaces v1.20.1. Its BSD terms have separate file groups
-  including Apache terms for gzhttp. Check the linked subset.
-* **Alpine images.** The record gives the installed APK database license field
-  for each version, checked per architecture. PostgreSQL's zero-size
-  .postgresql-rundeps entries are virtual dependency groups. Review the
-  packages they pull in. For xz-libs 5.8.5-r0 the scanner's extra AND reference
-  is a conjunction in the package declaration. Check the public-domain parts
-  of xz and tzdata 2026f-r0 against their source. Review BusyBox 1.37.0-r34
-  separately for vendor AMD64 packages and the ARM64 rebuild.
-* **Edge mailcap 2.1.54-r0.** Both installed databases give one Public Domain
-  declaration where SPDX splits Public and Domain. The
-  [archive](https://distfiles.alpinelinux.org/distfiles/v3.24/mailcap-2.1.54.tar.xz)
-  matched the [recipe SHA-512](https://github.com/alpinelinux/aports/blob/6422f83c4def36e87e1f3dab6033284a72f85dae/main/mailcap/APKBUILD).
-  Both images' /etc/mailcap and /etc/mime.types matched those source files.
-  COPYING records Red Hat's dedication, consistent with the
-  [FSF public-domain entry](https://www.gnu.org/licenses/license-list.en.html#PublicDomain).
-  The separate Bellcore terms for mailcap.5 apply to the manual in the doc
-  subpackage, absent from both package inventories.
-* **PostgreSQL.** Both inventories report 18.7. The upstream grant matches
-  the [OSI PostgreSQL License](https://opensource.org/license/postgresql).
-  This conclusion covers the server grant alone. Check bundled extensions,
-  gosu, its Go runtime and inherited libraries.
-* **Outside the module lists.** Check installer scripts, examples and settlement
-  assets, CA bundles and zoneinfo copied into scratch images. Compare the
-  [ODCS 3.2.0 schema](../pkg/odcs/schema/README.md) (Apache-2.0),
-  [password list](../pkg/passwordpolicy/LICENSE) (MIT), vendored htmx 2.0.11
-  (0BSD) and daisyUI 5.5.19 (MIT) with actual payloads. Distinguish the
-  locked CSS inputs Tailwind 4.3.3 and daisyUI 5.7.47 from vendored files.
-  [Artwork and trademark review](../brand/icons/data-sources/RELEASE_REVIEW.md)
-  remains separate. Generator inventory alone cannot establish inclusion.
+| Artifact on both platforms | v0.6.0 source assessment |
+| --- | --- |
+| Installer | Eligible software terms. Core scripts, examples and settlement assets match the reviewed tree. |
+| Backend | Eligible terms for the identified code, including the MiniCore source. The upstream build provenance limit is described below. |
+| Frontend | Eligible software terms. Vendor artwork has a separate rights hold. No clearance for the whole image. |
+| CLI and migrate | Eligible terms for the identified Go code, embedded data and copied runtime files. |
+| Edge | Eligible terms for the resolved Caddy build, inherited packages and default web assets. |
+| PostgreSQL | Eligible terms for the server, identified contributions, entrypoint, gosu and inherited packages. Server notice delivery is a separate check. |
+
+No reviewed software grant establishes an incompatible component.
+Keep OSPS-LE-02.02 unverified for the distribution while the artwork issue remains.
+The following records let a reviewer compare the next candidate with both baselines.
+
+### How to read the evidence
+
+The [component ledger](v060-licenses.tsv) groups 1,816 non-image entries by
+family, name, version and declaration. Image roots identify containers.
+`*N` counts repeated entries within one image. The SPDX declaration is the
+original scanner output. Source terms identify the principal grant or file
+groups for this component. Read them with the exceptions below. A plus sign
+between terms separates file groups. It does not express a choice of license.
+
+* **OSI** refers to the [OSI license list](https://opensource.org/licenses).
+  For an “or later” grant the listed version supplies the basis. Where a
+  component offers alternatives, one qualifying route suffices.
+* **FSF** refers to the [FSF list](https://www.gnu.org/licenses/license-list.en.html),
+  including [original BSD](https://www.gnu.org/licenses/license-list.en.html#OriginalBSD),
+  [X11](https://www.gnu.org/licenses/license-list.en.html#X11License),
+  [CC0](https://www.gnu.org/licenses/license-list.en.html#CC0) and
+  [public domain](https://www.gnu.org/licenses/license-list.en.html#PublicDomain).
+  A dedication covers only the named material and assumes no other encumbrance.
+* **definition** records a review against the [Open Source Definition](https://opensource.org/osd)
+  and [four freedoms](https://www.gnu.org/philosophy/free-sw.en.html).
+  These grants allow use for any purpose, source study and modification,
+  redistribution and distribution of modified versions. Notice, marking,
+  non-endorsement and source-sharing conditions survive. This is a reviewer
+  assessment of the identified terms, without claiming individual OSI approval.
+* **scope** identifies the two zero-byte Alpine virtual dependency groups.
+  Their dependencies have separate entries.
+
+For Go modules, SHA-256 covers the named file in the exact
+[Go module archive](https://proxy.golang.org/). For explicit repository
+references use the recorded Git revision. For Debian use the named path
+inside the backend. For Alpine the record and hash identify the
+[aports](https://github.com/alpinelinux/aports/tree/master) revision, path
+and APKBUILD bytes. The two virtual groups have no license file.
+
+The [nested module records](v060-module-files.tsv) identify 56 additional
+license files by module, version and hash. These supplement the module roots.
+The [Debian reference table](v060-debian-references.tsv) maps all 96 distinct
+custom identifiers to the affected records. The [asset inventory](v060-assets.tsv)
+records file and embedded payload hashes. A shared row means the observed
+bytes matched on both architectures. Paths inside binaries identify the
+source of the matched bytes. Binary names distinguish programs within an image.
+
+### Go and Caddy
+
+The two xeipuuv modules use LICENSE-APACHE-2.0.txt. Both Go versions
+([1.24.6](https://github.com/golang/go/blob/go1.24.6/LICENSE) and
+[1.26.12](https://github.com/golang/go/blob/go1.26.12/LICENSE)) share the same
+BSD-3-Clause text. The UNKNOWN Core rows identify the [first-party module](../LICENSE).
+Core module versions matched the tagged THIRD_PARTY_NOTICES.txt.
+Only the AMD64 backend lists cpuid/v2 v2.2.11. Both Edge images use v2.4.0.
+
+Both final caddy.buildinfo records matched all 147 resolved versions and Go
+module sums. The UNKNOWN caddy main package comes from the
+[xcaddy v0.4.7 template](https://github.com/caddyserver/xcaddy/blob/e0e8f68a0f4bef11bfd04c4fb3091052ad36132f/environment.go#L415).
+It imports Go timezone data and the standard Caddy modules. Caddy v2.11.9
+and both replacements had byte-identical license files in the two images
+and upstream modules. x/net v0.64.0 replaces v0.63.0 under BSD-3-Clause.
+compress v1.20.3 replaces v1.20.1. The default Caddyfile and welcome page
+matched [caddyserver/dist](https://github.com/caddyserver/dist/tree/33ae08ff08d168572df2956ed14fbc4949880d94)
+under Apache-2.0.
+
+| Mixed source | Decision |
+| --- | --- |
+| compress v1.20.2 in Core and v1.20.3 in Edge | BSD-3-Clause includes Snappy-derived files. gzhttp uses Apache-2.0. MIT covers the xxhash implementation and selected helpers. Both final Caddy binaries contain references to internal/snapref and zstd/internal/xxhash. |
+| [MCP SDK v1.9.0](https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.0/LICENSE) | Keep MIT for contributions without relicensing consent and Apache-2.0 for converted and new code. CC BY 4.0 covers non-spec documentation. The example server image is outside the Core build. |
+| sigs.k8s.io/yaml v1.6.0 | MIT wrapper, Go BSD files and MIT/Apache YAML material. The v2 port retains LICENSE.libyaml. The v3 ports also distinguish libyaml from the remaining Apache implementation. |
+| CEL, OpenTelemetry, Arrow and OPA | Retain Go BSD grants alongside Apache. Arrow also includes MIT and LLVM exceptions. OPA's Wasm sources include BSD RE2 and libmpdec, MIT glob and printf code, permissive Sun math code and LLVM libc++ files. |
+| Chroma, pgerrcode and go-metrics | Liberation Mono has OFL-1.1 terms separate from Chroma's MIT code. The pgerrcode MIT code carries PostgreSQL data terms. The go-metrics two-clause grant adds a disclaimer about the authors' views. |
+
+The nested list includes source-only tools and tests for comparison.
+The Windows Wintun binary and quic-go project logo are outside the selected
+Linux payloads. Their separate licenses do not apply to the Go packages by
+association. The ten distributed MPL source ZIPs matched [MPL_SOURCES.sha256](../MPL_SOURCES.sha256)
+in all eight Core images, as did the five root notice and source records
+listed above. The River shared archive also includes an MIT Levenshtein implementation.
+
+### Debian backend
+
+All 119 package paths resolved on both platforms. libgcc-s1 and libstdc++6
+link to gcc-12-base. Their record explicitly includes both libraries in the
+[GCC runtime exception](https://www.gnu.org/licenses/gcc-exception-3.1.html).
+The 19 NOASSERTION rows have package records. For example, the glibc
+utilities use GPL-2.0-or-later while the main library uses LGPL-2.1-or-later.
+The archive keys carry no copyright claim in the keyring record. The support
+files use GPL-2.0-or-later.
+
+Read the package-specific file selections before applying a scanner label.
+The [e2fsprogs notice](https://github.com/tytso/e2fsprogs/blob/25ad8a431331b4d1d444a70b6079456cc612ac40/NOTICE)
+separates LGPL-2.0 ext2fs from MIT-style lib/et and lib/ss.
+The SIPB headers allow use, changes and redistribution with a publicity
+restriction. MIT Kerberos starts with a two-clause grant and retains
+contributor conditions. The bzip2 and PCRE2 variants allow changes with
+origin or notice conditions. PCRE2 relaxes downstream binary notice propagation.
+The Beerware request in libbsd and libmd is optional. Retention of the notice
+is required. The libgcrypt record includes separate OCB patent terms.
+
+Git's GPL-2.0 record also covers BSD reftable, LGPL xdiff, EDL histogram,
+MIT sha1dc and zlib code. For OpenSSH, preserve origin and name conditions
+on modified versions. The [OpenSSH patch](../docker/openssh-client-rekey.patch)
+changes sshconnect2.c. The [libtasn1 patch](../docker/libtasn1-cve-2025-13151.patch)
+changes the LGPL library. Expat retains MIT. Both backend images include
+source artifacts for all three under `/usr/share/licenses/braidplane/sources/runtime/`.
+
+The no-derivatives labels on GNU license documents preserve the license
+texts themselves. The Perl Hsieh paragraphs have no matching file selection
+in that record. Debian's liblzma5 explicitly dedicates the library to the
+public domain. The tentative declaration for Windows and packaging notes
+cannot override it. The Cyrus SASL advertising conditions require credit.
+The [FSF original BSD assessment](https://www.gnu.org/licenses/license-list.en.html#OriginalBSD)
+distinguishes free status from GPL compatibility. A package list alone
+cannot establish that two programs form a combined derivative work.
+
+### Alpine and PostgreSQL
+
+The installed databases agreed with the 60 non-virtual package versions
+and license declarations in their recipes. The AMD64 BusyBox APK matched
+the pinned recipe checksum and aports commit 6422f83c. The ARM64 build
+creates a local packaging commit (a49f76c2) from the same
+[BusyBox recipe](https://github.com/alpinelinux/aports/tree/6422f83c4def36e87e1f3dab6033284a72f85dae/main/busybox).
+Only the ARM64 images carry that rebuild's source tarball and recipe tree.
+Record source delivery separately from GPL-2.0 eligibility.
+
+* Both Edge copies of /etc/mailcap and /etc/mime.types matched the
+  [source archive](https://distfiles.alpinelinux.org/distfiles/v3.24/mailcap-2.1.54.tar.xz)
+  verified against the recipe SHA-512. The split Public and Domain references
+  describe one Red Hat dedication. Bellcore terms cover the separate manual
+  page in mailcap-doc, absent from the inventories.
+* The [XZ 5.8.5 source](https://github.com/tukaani-project/xz/blob/v5.8.5/COPYING)
+  matched the recipe SHA-512. liblzma uses 0BSD. The extra AND token is a
+  conjunction. The scripts and build system have other terms. The
+  [2026f timezone archive](https://data.iana.org/time-zones/releases/tzdata2026f.tar.gz)
+  also matched its recipe hash. Its dedication excludes three BSD source
+  files, distinct from the installed zone data.
+* ICU and OLDAP-2.8 are OSI listings. Cyrus SASL adds attribution and advertising
+  conditions. The [LLVM exception](https://github.com/llvm/llvm-project/blob/llvmorg-21.1.8/llvm/LICENSE.TXT)
+  adds permissions to Apache-2.0. Preserve that exception with LLVM code.
+* All 60 PostgreSQL extension control files on each platform matched the
+  [18.7 tree](https://github.com/postgres/postgres/tree/f5c41f6681c910b3f69951bf6fb97c6d74605d25).
+  Keep file-specific grants alongside the server license. These include the
+  Spencer regex notice, BSD and public-domain pgcrypto material, MIT and BSD
+  utility code, Ryu's Apache option and LLVM exceptions. Control-file matches
+  establish extension identity without certifying a reproducible binary build.
+* Both entrypoint scripts matched [Docker Library PostgreSQL](https://github.com/docker-library/postgres/tree/8f2ee71bed4f994e6ebd17593767b1caf1b87d77/18/alpine3.24)
+  under MIT. docker-enforce-initdb.sh links to docker-ensure-initdb.sh.
+  Both gosu binaries matched the corresponding [1.20 release hashes](https://github.com/tianon/gosu/releases/tag/1.20).
+  The upstream tag omits the v prefix. Its [Apache grant](https://github.com/tianon/gosu/blob/29b939aa5bd4dc588af765b8248f6e39150d2565/LICENSE)
+  and two module dependencies agree with this source identification.
+
+### Embedded module data
+
+I compared exact input bytes with the final binaries after applying image
+layer replacements. A match establishes byte presence. Identical inputs can
+share one match. This check cannot identify every transformed or compressed
+input, or prove that a code path runs.
+
+* Both backend programs contain the [MIT password list derivative](../pkg/passwordpolicy/DATA_SOURCE.txt)
+  from zxcvbn 4.4.2. The server contains the Core API schema.
+  The server and frontend contain the [Apache ODCS 3.2.0 schema](../pkg/odcs/schema/README.md).
+* All five Core application binaries contain 19 matched meta-schema files
+  from jsonschema/v6 v6.0.3. Keep the Apache package grant and
+  [JSON Schema's BSD and Academic Free License texts](https://github.com/json-schema-org/json-schema-spec/blob/aa9b2d32fc1a346fd20a2bb642408b9cc384dc81/LICENSE)
+  distinct. Protobuf edition defaults match the BSD module in those binaries and Caddy.
+* The server also includes River migration SQL (MPL-2.0), gqlparser's
+  imported GraphQL prelude (BSD) and OPA capability data, schemas, call
+  graph and Wasm runtime (Apache-2.0 plus the file terms above).
+* Caddy contains the Apache browse template, Smallstep's AWS certificate
+  data and the Go fallback DER bundle. Certificate bytes serve as public
+  trust data. Package grants cover the surrounding code. They convey no
+  authority to issue certificates or represent the named parties.
+* The CA bundle and zoneinfo files in CLI, frontend and migrate matched
+  the backend copies on each platform. The scratch images also carry the
+  same Debian copyright records. Preserve Mozilla MPL terms on the CA
+  source data and GPL terms on the Debian tools. The Alpine images have
+  a different bundle, covered by their own APK records.
+
+### MiniCore
+
+The signed inventories list gosnowflake v2.2.0. Both the server and admin
+binary on each platform contain the matching glibc and musl shared libraries
+from the [Apache-licensed Go driver](https://github.com/snowflakedb/gosnowflake/tree/b989aed64e4a360eaa79a8ded5f2cac8f56e7b63).
+The asset table records all four hashes. These are embedded even if the
+process never loads the library.
+
+The [driver import](https://github.com/snowflakedb/gosnowflake/commit/b477061cbde86a5ab4a7a5a0d850dca05d66be16)
+points to the Rust project. The [contemporaneous source](https://github.com/snowflakedb/drivers/tree/3264ee931d11cca13e2ed7f4e45d7ab93b55291a/sf_mini_core)
+and the [Apache-2.0 license commit](https://github.com/snowflakedb/drivers/tree/be3d88808f61713626f4295781f8bc29613a044c/sf_mini_core)
+share Git tree `4096dc073abd44567ad699079dbcd912e60dff1f`.
+All four files contain sf_core_full_version and the 0.0.1 version string.
+The manifest has no direct runtime crates. cbindgen is a build dependency.
+
+[Rust](https://www.rust-lang.org/policies/licenses) uses MIT and Apache
+terms. The ARM64 glibc file contains paths identifying addr2line 0.25.0,
+gimli 0.32.0, miniz_oxide 0.8.9 and rustc-demangle 0.1.25. Their published
+Cargo manifests all offer MIT or Apache-2.0. miniz_oxide also offers Zlib.
+These paths are evidence for that file only. The driver hashes identify
+the delivered objects. No upstream build attestation tying the four files
+to a specific Rust toolchain or exhaustive crate list was established.
+Do not infer that stronger provenance from a new Core tag.
+
+### Installer and frontend
+
+Each installation archive had 43 payload files plus SHA256SUMS. Both
+checksum sets matched. The Python, SQL, examples, demo and settlement
+assets matched Core inputs under Apache-2.0. The remaining records contain
+release metadata, the build recipe and empty package markers.
+
+The 116 frontend asset and icon files matched across platforms.
+115 matched the tagged source directly. Rebuilding the styles stage with
+the locked dependencies reproduced app.css on ARM64, SHA-256
+`851b163115c7001da5335bb591ad9cc39bc9216ce206caefb11931b114659a33`.
+Tailwind 4.3.3 and daisyUI 5.7.47 use MIT. The separate vendored daisyUI
+5.5.19 CSS and htmx 2.0.11 JavaScript matched their npm package files and
+licenses (MIT and 0BSD respectively).
+
+All 23 generic SVGs matched lucide-static 1.23.0 after removing comments,
+local titles and whitespace. Keep the ISC notice and the Feather MIT
+attributions for database and terminal. The 21 [app exports](../brand/icons/app/README.md)
+have Apache-2.0 permission with trademark rights reserved.
+
+### Vendor artwork
+
+All nine connector artwork hashes matched the [vendor records](../brand/icons/data-sources/vendors/metadata.json).
+The [existing decision](../brand/icons/data-sources/RELEASE_REVIEW.md)
+authorizes provisional retention of seven marks. A trademark use policy
+does not by itself grant everyone permission to modify and redistribute
+artwork. Simple Icons' CC0 dedication cannot settle those underlying rights.
+
+| Files | Source decision for both frontend digests |
+| --- | --- |
+| Git | Keep Jason Long's [CC BY 3.0](../brand/icons/data-sources/licenses/git-CC-BY-3.0.txt) attribution. It permits sharing and adaptation. Observe the [mark policy](https://git-scm.com/about/trademark). |
+| MongoDB and Google Drive | Official files. [MongoDB standards](https://www.mongodb.com/legal/trademark-usage-guidelines) and [Drive guidance](https://developers.google.com/workspace/drive/api/guides/branding) describe identification uses. Drive allows integration identification without preapproval subject to its conditions. Neither establishes unrestricted downstream artwork rights. |
+| GitHub and MySQL | [GitHub](https://brand.github.com/foundations/logo) restricts artwork and modification. [MySQL's conditions](https://www.mysql.com/about/legal/trademark.html) describe particular badges. Neither resolves this distributed file's rights. |
+| HubSpot and PostgreSQL | [HubSpot developer terms](https://legal.hubspot.com/hs-developer-terms) depend on the solution and supplied asset. The [PostgreSQL policy](https://www.postgresql.org/about/policies/trademarks/) specifies permitted treatments. A database server license cannot settle logo rights. |
+| BigQuery and Snowflake | [Cloud icons](https://cloud.google.com/icons) and [Snowflake branding](https://www.snowflake.com/brand-guidelines/) do not establish a general downstream modification grant for these files. |
+
+The eight entries marked Vendor artwork remain unverified for free
+redistribution and modification. This is a source rights decision today.
+A candidate digest cannot resolve it. Before claiming full coverage, document
+an applicable grant or replace those badges with generic icons or text.
+Remove unused files from the shipped tree too. Hiding them in the UI leaves
+the bytes in the image. No vendor permission or removal is assumed here.
 
 ## Candidate acceptance pending
 
-For each v0.7.0 platform record the tag, source SHA, installer and six image
-digests, verified subjects, reviewer and date. Repeat the ledger comparison
-and inspect final filesystems, including overrides and removals. Check each
-recipient path above and compare the server bytes with the matching upstream
-COPYRIGHT. Record notice results separately from eligibility. Resolve open
-terms against the [release rights checklist](RELEASE_RIGHTS.md). For any
-confirmed ineligible material identify affected digests and required removal
-or replacement before accepting a new candidate.
+For each v0.7.0 platform record the tag, source SHA, installer digest and six
+image digests. Verify provenance and SPDX subjects against those exact bytes.
+Compare versions, replacements, source hashes and embedded assets with these
+tables. Reassess additions and changes, including build flags and local patches.
+Compare the final recipient paths above with the upstream notice for the
+actual server version. Record the reviewer, date and separate results for
+each artifact under [#949](https://github.com/Braidplane/braidplane-core/issues/949)
+and [#950](https://github.com/Braidplane/braidplane-core/issues/950).
+Apply the [release rights checklist](RELEASE_RIGHTS.md) to the final payloads.
