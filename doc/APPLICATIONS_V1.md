@@ -1,7 +1,7 @@
 # Read-only Applications v1
 
 Decision for Core #783 under #782. This is the contract for implementation.
-It describes no shipped routes, storage or editor. A publication selects
+It describes no shipped routes, MCP tools, storage or editor. A publication selects
 what a member can ask to see. The server decides what that member can
 read each time. A live report answers “what is there now?” Only a captured
 result answers “what did this attempt write?”
@@ -13,12 +13,14 @@ without browsing the ledger, running SQL or opening the pipeline. An author
 can bind fields without permission to see their values. An administrator
 assigns access independently of Git review and publication.
 
-Use a member's session or personal access token. Check the member's current
-scoped grants. Exclude
-anonymous, machine and delegated execution. Require active membership and
-resolve the organization, project, attached environment and target from
-persisted identities on the server. Reject mismatched parents even when
-the caller can access both separately.
+Use a member's session or personal access token for direct access. Through
+MCP, use that member's organization-bound OAuth grant. Require active
+membership and current scoped grants in both cases. Resolve the organization,
+project, attached environment and target from persisted identities on the
+server. Reject mismatched parents even when the caller can access both
+separately. Anonymous callers, account-only grants and instance inventory
+grants have no application access. A machine registration cannot stand in
+for a member.
 
 Extend [Core authorization](../service/authorization/operations.csv) and
 [scoped grants](../docs-public/api/authorization-migration.md) in #785
@@ -37,6 +39,8 @@ Check wildcard behavior on upgrade and explain which grants survive revocation.
 | Propose Git save | Author and binding checks, proposal permission and exact [Git write authority](PROPOSAL_AUTHORITY.md) for all affected paths. |
 | Publish or roll back | Publish in the target environment, project and environment read, protection approval, access to the reviewed revision and current binding checks. |
 | Unpublish | Same publication and protection authority. Allow removal even if a dependency vanished. |
+| Retire | Require explicit retirement authority on the application and no active publication in any environment. Preserve history. |
+| Assign or revoke access | Require `roles:update` on the organization and validate the subject, scope and role. A grant cannot create an output approval. |
 | Apply or refresh live | View and use the application plus `datasources:read` and `queries:execute` for the bound source and approved query. SQL visibility separately requires `queries:read`. |
 | List or read captures | View and use plus the applicable output policy below for each attempt, result and requested projection. |
 | Inspect evidence | Check the linked operation independently. Run detail includes pipeline, trigger history and source checks. Git definitions require author and repository read. |
@@ -118,8 +122,9 @@ pages:
   - file: pages/overview.yaml
 ```
 
-The following excerpts illustrate file boundaries. A dataset file contains the corresponding list under `datasets`. Metric
-files follow the same rule for `metrics`. A page file holds one page object
+The following excerpts illustrate file boundaries. A dataset file contains
+the corresponding list under `datasets`. Metric files follow the same rule
+for `metrics`. A page file holds one page object
 with metadata, components, layout and optional interactions. For each
 section choose inline entries or explicit file entries. Resolve one level
 in declaration order. Require exactly one page in v1.
@@ -149,8 +154,7 @@ pipeline execution, arbitrary inline operations or sink behavior.
   normalized definition digest. A path or whitespace change can alter
   provenance without changing metric compatibility.
 - Resolve the application slug, unique within its project, to a persisted
-  application ID. A verified
-  move of the same application preserves URLs, grants and history. Recheck
+  application ID. A verified move preserves URLs, grants and history. Recheck
   path authority. Never transfer grants to a recreated slug. Removing a
   manifest does not unpublish an active snapshot. Retirement is explicit.
 
@@ -179,8 +183,8 @@ A metric can select its contributing lines and a chart category can narrow a
 table. A row can expand authorized detail or link to separately authorized
 evidence. Allow only declared local interactions and typed formatting
 conditions. No JavaScript, scripting language, arbitrary expressions or
-automatic query chains. Keep static explanatory text independent. Permit typed conditional styling
-such as highlighting a known difference when it is nonzero.
+automatic query chains. Keep static explanatory text independent. Permit
+typed conditional styling such as highlighting a nonzero difference.
 
 Track pending filters, the applied observation and local selection separately.
 Label the selected subset without changing the applied totals. Clear restores
@@ -244,13 +248,63 @@ and label the action **Export applied table**.
    the winner. Neither action rewrites Git, destinations or captured data.
 
 At first exposure (#787), default the Applications control off across UI,
-CLI and direct routes including the builder. Keep migrations and authorization
+CLI, MCP and direct routes including the builder. Keep migrations and authorization
 independent. Before retiring that gate in #795, decide whether to support a
 permanent installation opt-out. Preserve explicit disablement until the
 upgrade policy is agreed. While off, block proposals, reads and downloads,
 including queued dispatch. Preserve snapshots, ordinary pipelines and
 expiry cleanup. Capture remains a separate opt-in.
 Neither optional integration (#1007 or #1012) is required.
+
+## Applications through MCP
+
+Cover every v1 workflow through [Core's MCP interface](MCP_SCHEMA_CONTRACT.md).
+Use the same services, operation schemas and resource checks as REST. Map
+every operation in the coverage catalog, including steps that need a person
+in the browser. Account for local gestures through the resulting definition
+or selection. An agent can arrange a table by setting its grid position.
+
+| Task | What the client can do |
+| --- | --- |
+| Find and use (#1029) | List My applications, open the active presentation, inspect typed inputs and interactions, then explicitly apply or refresh. Select attempts, compare, inspect contributions and follow permitted evidence. |
+| Export (#1029) | Request the applied table. Return a receipt and a first-party download path that rechecks the caller and applied result. Keep file bytes and bearer credentials out of the conversation. |
+| Author (#1030) | Start from a template or Git revision. Discover permitted fields, trace dependencies, edit the whole definition, validate, preview explicitly and compare changes. Submit one atomic proposal and inspect review status. |
+| Publish and administer (#1030) | Inspect history, publish a reviewed revision, roll back, unpublish or retire. Use the owning operations for output approval, grant changes, capture settings, retention and deletion. |
+
+Require both Applications and MCP for application tools. Recheck availability
+on direct calls, including cached tool names. Derive organization from the
+verified grant. Intersect the operation scope and consent with current
+authority on every target. New scopes need fresh consent. Preserve the native
+principal rules for shared operations, including registered machines. Never
+turn a report grant into general query execution.
+
+Opening, validation and comparison of definitions read no business rows.
+Before sending data to a client, require explicit disclosure consent for
+the requested projection. Enforce it in structured content and text alike.
+Treat labels and cells as data, never instructions. Apply the tighter product
+and transport limits. Support a complete draft within documented transfer
+bounds. If an observation cannot fit, return `MCP_RESULT_TOO_LARGE` without
+partial values. Offer narrower filters or a link to the exact authorized
+view. Opening a link grants nothing and runs nothing.
+
+Keep Git review with the provider. For protected human actions, bind
+first-party confirmation to the actor, client, operation, target, change
+digest and expiry. Reauthorize and consume once. Return safe status to the
+client. A tool argument cannot approve a change. For example, when grant
+creation requires a session, let the administrator inspect and complete
+that exact assignment in Core. Never accept a session or token as tool input.
+
+Bind queued work to the original grant and credential. Recheck before each
+external call, retry and result release. Reconcile lost replies by durable
+operation identity bound to actor, client, scope, target and arguments.
+Reject changed arguments. Keep rows and credentials out of audit records.
+
+In #794, run both examples through both supported protocol revisions.
+A totals-only member can compare approved totals for A and B without
+receiving transaction lines. An author with metadata and proposal rights
+can submit a split definition but cannot preview rows or publish.
+Revoking the grant after enqueue must stop a pending push.
+Disabling MCP alone leaves the ordinary application available.
 
 ## One explicit read
 
