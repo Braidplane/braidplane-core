@@ -20,6 +20,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
+	"github.com/Braidplane/braidplane-core/pkg/decimal"
 	"github.com/Braidplane/braidplane-core/pkg/depsports"
 	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -941,24 +942,34 @@ func TestNativeInputKeepsMixedNumbersInEitherOrder(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, conn.Close()) })
 
+	exact, err := decimal.Parse("12345678901234567890.123456789")
+	require.NoError(t, err)
+	const query = `SELECT pg_typeof(min(amount))::text AS input_type,
+		string_agg(amount::text, ',' ORDER BY amount) AS amounts FROM input`
 	for _, tc := range []struct {
 		name          string
 		first, second any
+		wantType      string
 		want          string
 	}{
-		{"whole and fractional prices", 10.0, 12.25, "10,12.25"},
-		{"large integer and fraction", int64(9007199254740993), 1.25, "1.25,9007199254740993"},
-		{"unsigned above bigint", int64(1), uint64(18446744073709551615), "1,18446744073709551615"},
+		{"whole and fractional prices", 10.0, 12.25, "double precision", "10,12.25"},
+		{"large integer and fraction", int64(9007199254740993), 1.25, "numeric", "1.25,9007199254740993"},
+		{"unsigned above bigint", int64(1), uint64(18446744073709551615), "numeric", "1,18446744073709551615"},
+		{"JSON integers", json.Number("1"), json.Number("2"), "numeric", "1,2"},
+		{"JSON and native integers", json.Number("9007199254740993"), int64(1), "bigint", "1,9007199254740993"},
+		{"explicit decimal", exact, int64(1), "numeric", "1,12345678901234567890.123456789"},
+		{"float at bigint minimum", -0x1p63, int64(1), "numeric", "-9223372036854776000,1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rows := []map[string]any{{"amount": tc.first}, {"amount": tc.second}}
 			for range 2 {
-				got, err := executeSQL(t.Context(), conn, "SELECT string_agg(amount::text, ',' ORDER BY amount) AS amounts FROM input", map[string]any{
+				got, err := executeSQL(t.Context(), conn, query, map[string]any{
 					sinkbinding.InternalInputRows:    rows,
 					sinkbinding.InternalInputColumns: []string{"amount"},
 				})
 				if assert.NoError(t, err) {
 					require.Len(t, got.Rows, 1)
+					assert.Equal(t, tc.wantType, got.Rows[0]["input_type"])
 					assert.Equal(t, tc.want, got.Rows[0]["amounts"])
 				}
 				rows[0], rows[1] = rows[1], rows[0]
