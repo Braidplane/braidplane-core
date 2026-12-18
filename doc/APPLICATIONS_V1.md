@@ -13,7 +13,8 @@ without browsing the ledger, running SQL or opening the pipeline. An author
 can bind fields without permission to see their values. An administrator
 assigns access independently of Git review and publication.
 
-Use a signed-in member's session or scoped personal access token. Exclude
+Use a member's session or personal access token. Check the member's current
+scoped grants. Exclude
 anonymous, machine and delegated execution. Require active membership and
 resolve the organization, project, attached environment and target from
 persisted identities on the server. Reject mismatched parents even when
@@ -147,7 +148,8 @@ pipeline execution, arbitrary inline operations or sink behavior.
   and edits. Record each relative path and byte digest alongside the
   normalized definition digest. A path or whitespace change can alter
   provenance without changing metric compatibility.
-- Resolve a unique project slug to a persisted application ID. A verified
+- Resolve the application slug, unique within its project, to a persisted
+  application ID. A verified
   move of the same application preserves URLs, grants and history. Recheck
   path authority. Never transfer grants to a recreated slug. Removing a
   manifest does not unpublish an active snapshot. Retirement is explicit.
@@ -222,14 +224,14 @@ and label the action **Export applied table**.
    path and required input at the expected head. Commit the complete change
    set atomically in one proposal (#1026). Never infer deletions. Reconcile
    interrupted pushes before retry. Exclude preview rows, secrets and editor state.
-   On conflict or rejection
-   retain the draft for deliberate reload or reconciliation. Never force push.
+   Retain the draft on conflict or rejection. Offer deliberate reload or
+   reconciliation. Never force push.
 5. Review through the repository's protected workflow. Save, merge and
    preview leave the page unchanged. Publish explicitly from an exact reviewed
    commit merged into the configured branch. Show layout, data, meaning,
    access and historical compatibility changes before confirmation.
-   Verify review and ancestry,
-   validate again and reject unverifiable approval or missing bindings.
+   Verify review and ancestry. Validate again and reject unverifiable
+   approval or missing bindings.
    Freeze repository ID, path, commit, normalized definition and digest,
    schema version, logical and resolved binding IDs, query revision and
    content digest, result contracts and metric revisions. Exclude credentials.
@@ -256,8 +258,9 @@ Open without fetching rows. Apply or Refresh submits only declared values
 and expected publication generation. Validate dates in the declared timezone
 (inclusive, 31 days by default), categories against the allowed set, batch ID
 against its type and run selectors against authorized attempts. Keep pending
-filters separate. Resolve the active snapshot, current environment binding,
-source identity, provider authority and credentials on the server. Allow
+filters separate. Resolve the active snapshot and current binding identities
+on the server. Resolve credentials and provider authority only for live
+execution. Historical reads never dispatch upstream queries. Allow
 credential rotation for the same approved target and restricted principal.
 Reject retargeting, changed operations, lost restrictions or missing bindings.
 Require a validated new publication for drift. Never accept replacement
@@ -309,7 +312,8 @@ rows. Keep business rows out of diagnostics and Git. Only expose attribution
 through a verified immutable capture and independent evidence checks.
 
 Capture defaults off. Keep the Applications page read-only.
-Pipeline writes occur under their own execution authority. First support a PostgreSQL reporting sink with explicit
+Pipeline writes occur under their own execution authority.
+First support a PostgreSQL reporting sink with explicit
 keyed writes and a durable receipt in the same destination transaction.
 Declare required output keys, projected columns and types, nullability,
 unique row keys, grain, units and caps per result set. Reject unsupported
@@ -341,6 +345,10 @@ a single committed total. Reject writers that cannot verify this mapping.
    have distinct IDs even for identical bytes. Failed runs, missing staging
    or incomplete confirmations yield no readable set. Destination commits
    can survive failure. There is no distributed transaction.
+   A required SQL sink skipped on empty input records `no_op`. With no
+   write receipt, publish no readable set or synthetic zero. Show authorized
+   attempt status as successful with no output if the run succeeded.
+   A rejected empty input or failed read remains a failure.
 4. Set the lifetime at capture under an installation ceiling. Default to
    seven days. Require a longer policy for monthly comparisons. Display
    expiry before selection. Allow earlier explicit deletion by
@@ -381,7 +389,11 @@ events and a Chart for counts by event type. In the
 batch-001 has two captures and one refund. In EUR cents the three gross
 amounts are 10000, −1500 and 2500. Fees total 350, leaving €106.50 net.
 Ledger amounts 10000, −2000 and null give differences 0, 500 and null.
-Keep the €25 unmatched capture separate from the €5 refund discrepancy.
+For this application prepare an approved summary field `unmatched_gross`
+before capture. Sum `reported_gross` for captures with `unmatched = 1`
+in the selected batch and currency. A totals-only viewer receives the
+amount without the lines. Keep the €25 unmatched capture separate from
+the €5 refund discrepancy.
 Exclude batch-002 even if its event IDs match.
 
 A is baseline. B adds 100 cents to each linked ledger amount, giving
