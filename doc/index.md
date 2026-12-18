@@ -33,6 +33,7 @@ Public user guides live under `docs-public/` with separate MkDocs navigation.
   - [Connector transport encryption](data-sources/TRANSPORT_SECURITY.md)
 - [Deployment resolutions and attempt snapshots](DEPLOYMENT_RESOLUTIONS.md)
 - [Community product design](DESIGN_SYSTEM.md)
+- [Applications editor and viewer (proposal)](APPLICATIONS_UX.md)
 - [Incremental Operator Controls](INCREMENTAL_OPERATIONS.md)
 - [Database change capture experiment](cdc-experiment/README.md)
 - [Native file streaming](NATIVE_FILE_STREAMING.md)
