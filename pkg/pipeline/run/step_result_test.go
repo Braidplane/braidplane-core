@@ -2,6 +2,7 @@ package run
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -9,6 +10,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	filepayload "github.com/Braidplane/braidplane-core/pkg/payload/file"
+	formpayload "github.com/Braidplane/braidplane-core/pkg/payload/form"
 	pipepayload "github.com/Braidplane/braidplane-core/pkg/pipeline/payload"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -420,4 +422,129 @@ func TestStepResult_MarshalJSON_EmitsTransformMetadata(t *testing.T) {
 	require.Equal(t, "transform_output", rawPayload["provenance"])
 	_, hasRows := rawPayload["rows"]
 	require.False(t, hasRows)
+}
+
+func redactTestMarker(value string) string {
+	return strings.ReplaceAll(value, "PRIVATE", "masked")
+}
+
+func TestStepResult_RedactedClone_ExecutionFailures(t *testing.T) {
+	t.Parallel()
+
+	failure := xerror.Unexpected().Detail("read PRIVATE failed")
+	file := &result.FileResult{TargetPath: "reports/PRIVATE.csv", Content: []byte("public PRIVATE")}
+	for name, execution := range map[string]*result.ExecutionResult{
+		"sql": result.NewSQLResult("postgres", &result.SQLResult{ColumnNames: []string{"id", "PRIVATE"}}, 17, failure),
+		"http": result.NewHTTPResult(&result.HTTPResult{
+			StatusCode: 503, Body: json.RawMessage(`{"reason":"PRIVATE"}`),
+		}, 17, failure),
+		"mongo":     result.NewMongoDBResult(&result.MongoDBResult{OperationType: "find"}, 17, failure),
+		"ftp":       result.NewFTPResult(file, 17, failure),
+		"git":       result.NewGitResult(file, 17, failure),
+		"workspace": result.NewWorkspaceFileResult(file, 17, failure),
+		"s3":        result.NewS3Result(file, 17, failure),
+	} {
+		t.Run(name, func(t *testing.T) {
+			source := newStepResult(execution)
+			clone := source.RedactedClone(redactTestMarker)
+			require.False(t, clone.IsSuccess())
+			require.Equal(t, source.Type(), clone.Type())
+			require.Equal(t, source.VendorType(), clone.VendorType())
+			require.Equal(t, int64(17), clone.Execution().DurationMs())
+			require.ErrorContains(t, clone.Error(), "read masked failed")
+			require.ErrorContains(t, clone.Execution().Error(), "read masked failed")
+			require.ErrorContains(t, source.Execution().Error(), "read PRIVATE failed")
+			switch name {
+			case "sql":
+				sql, ok := clone.SQL()
+				require.True(t, ok)
+				require.Equal(t, []string{"id", "masked"}, sql.ColumnNames)
+			case "http":
+				http, ok := clone.HTTP()
+				require.True(t, ok)
+				require.Equal(t, 503, http.StatusCode)
+				require.JSONEq(t, `{"reason":"masked"}`, string(http.Body))
+			case "mongo":
+				mongo, ok := clone.MongoDB()
+				require.True(t, ok)
+				require.Equal(t, "find", mongo.OperationType)
+			default:
+				got, ok := clone.File()
+				require.True(t, ok)
+				require.Equal(t, "reports/masked.csv", got.TargetPath)
+				require.Equal(t, "public masked", string(got.Content))
+				require.Equal(t, "public PRIVATE", string(file.Content))
+			}
+			stored, err := json.Marshal(clone)
+			require.NoError(t, err)
+			require.NotContains(t, string(stored), "PRIVATE")
+		})
+	}
+}
+
+func TestStepResult_RedactedClone_MongoDB(t *testing.T) {
+	t.Parallel()
+
+	count := 1
+	source := newStepResult(result.NewMongoDBResult(&result.MongoDBResult{
+		OperationType: "find-PRIVATE", DocumentCount: &count,
+		Documents:  []map[string]any{{"name": "public", "nested": []any{"PRIVATE"}}},
+		InsertedID: "one-PRIVATE", InsertedIDs: []any{"two-PRIVATE", "public"},
+		UpsertedID: map[string]any{"key": "three-PRIVATE"},
+	}, 5, nil))
+	clone := source.RedactedClone(redactTestMarker)
+	got, ok := clone.MongoDB()
+	require.True(t, ok)
+	require.Equal(t, "find-masked", got.OperationType)
+	require.Equal(t, &count, got.DocumentCount)
+	require.Equal(t, []map[string]any{{"name": "public", "nested": []any{"masked"}}}, got.Documents)
+	require.Equal(t, "one-masked", got.InsertedID)
+	require.Equal(t, []any{"two-masked", "public"}, got.InsertedIDs)
+	require.Equal(t, map[string]any{"key": "three-masked"}, got.UpsertedID)
+	original, ok := source.MongoDB()
+	require.True(t, ok)
+	require.Equal(t, []any{"PRIVATE"}, original.Documents[0]["nested"])
+	require.Equal(t, "two-PRIVATE", original.InsertedIDs[0])
+	require.Equal(t, map[string]any{"key": "three-PRIVATE"}, original.UpsertedID)
+	stored, err := json.Marshal(clone)
+	require.NoError(t, err)
+	require.NotContains(t, string(stored), "PRIVATE")
+}
+
+func TestStepResult_RedactedClone_Form(t *testing.T) {
+	t.Parallel()
+
+	form := &formpayload.FormData{
+		Encoding: "multipart/form-data; boundary=PRIVATE",
+		Fields: []formpayload.FormField{{
+			Name: "field-PRIVATE", ContentType: "text/PRIVATE", Values: []string{"public", "PRIVATE"},
+		}},
+		Files: []formpayload.FormFile{{
+			Name: "upload-PRIVATE", Filename: "PRIVATE.csv", ContentType: "text/PRIVATE",
+			Content: []byte("id,PRIVATE"),
+		}},
+	}
+	source := newRunInputStepResult(&pipepayload.Payload{
+		Representation: model.ContractRepresentationMultipartForm, Form: form,
+	})
+	clone := source.RedactedClone(redactTestMarker)
+	payload, ok := clone.Payload()
+	require.True(t, ok)
+	require.Equal(t, &formpayload.FormData{
+		Encoding: "multipart/form-data; boundary=masked",
+		Fields: []formpayload.FormField{{
+			Name: "field-masked", ContentType: "text/masked", Values: []string{"public", "masked"},
+		}},
+		Files: []formpayload.FormFile{{
+			Name: "upload-masked", Filename: "masked.csv", ContentType: "text/masked",
+			Content: []byte("id,masked"),
+		}},
+	}, payload.Form)
+	original, ok := source.Payload()
+	require.True(t, ok)
+	require.Equal(t, form, original.Form)
+	stored, err := json.Marshal(clone)
+	require.NoError(t, err)
+	require.NotContains(t, string(stored), "PRIVATE")
+	require.Contains(t, string(stored), "masked.csv")
 }
