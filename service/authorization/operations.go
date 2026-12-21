@@ -133,6 +133,7 @@ var operationRoutes, operationRules = func() (map[string]string, map[string]oper
 		sources:   []string{string(SourceDelegatedUser), string(SourceDelegatedMachine)},
 		selectors: parseSelectors("pipeline_triggers:update=pipeline_triggers pipelines:execute=deployed_pipelines pipelines:read=pipelines environments:read=project_environments environments:read@runtime_input=environment_runtime_variables|runtime_variable_definitions datasources:read=datasources|binding.data_source_bindings queries:read=queries projects:read=contracts"),
 	}
+	registerApplications(rules)
 	return routes, rules
 }()
 
@@ -185,6 +186,14 @@ func RecentSessionAuthentication(authenticatedAt time.Time) bool {
 
 func permitsOperation(input Input, facts model.AuthorizationFacts) bool {
 	if !input.validPermission() || !input.Source.matchesPrincipal(input) {
+		return false
+	}
+	if (input.ExpectedOrganizationID != "" && facts.OrganizationID != input.ExpectedOrganizationID) || (input.ExpectedPrincipalID != "" && facts.PrincipalID != input.ExpectedPrincipalID) {
+		return false
+	}
+	if (input.ExpectedProjectID != "" && facts.ProjectID != input.ExpectedProjectID) ||
+		(input.ExpectedEnvironmentID != "" && facts.EnvironmentID != input.ExpectedEnvironmentID) ||
+		(input.ExpectedAncestorID != "" && !slices.Contains(facts.AncestorIDs, input.ExpectedAncestorID)) {
 		return false
 	}
 	if input.ExpectedTargetID != "" && input.ExpectedTargetID != facts.TargetID {

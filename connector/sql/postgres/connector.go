@@ -253,6 +253,9 @@ func (c *Connector) Execute(
 ) (*result.ExecutionResult, error) {
 	start := time.Now()
 	execLimits := types.ResolveExecutionLimits(limits...)
+	if plan, ok := ctx.Value(reportingKey{}).(ReportingSelect); ok && (!execLimits.ReadOnly || !providercall.HasCheck(ctx) || !plan.Matches(queryData)) {
+		return nil, xerror.SourceQueryInvalid()
+	}
 
 	// Normalize typed parameters to appropriate SQL types (e.g., float64 -> int64 for integer
 	// params)
@@ -326,7 +329,14 @@ func executeStatementWithLimits(
 			return sqlconnector.Result{}, err
 		}
 	}
-	queryResult, err := c.statementExecutor(authoredStatement).Execute(ctx, stmt, args, limits)
+	executor := c.statementExecutor(authoredStatement)
+	if plan, ok := ctx.Value(reportingKey{}).(ReportingSelect); ok {
+		if !limits.ReadOnly {
+			return sqlconnector.Result{}, xerror.SourceQueryInvalid()
+		}
+		executor.VerifyReadOnly = plan.verify
+	}
+	queryResult, err := executor.Execute(ctx, stmt, args, limits)
 	if err != nil {
 		return queryResult, mapPostgresError(err)
 	}

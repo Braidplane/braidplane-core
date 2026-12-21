@@ -28397,6 +28397,14 @@
                     "read",
                     "update",
                     "execute",
+                    "metadata",
+                    "preview",
+                    "propose",
+                    "publish",
+                    "view",
+                    "use",
+                    "export",
+                    "retire",
                     "*"
                   ],
                   "examples": [
@@ -29421,6 +29429,14 @@
                     "read",
                     "update",
                     "execute",
+                    "metadata",
+                    "preview",
+                    "propose",
+                    "publish",
+                    "view",
+                    "use",
+                    "export",
+                    "retire",
                     "*"
                   ],
                   "examples": [
@@ -29722,6 +29738,14 @@
                     "read",
                     "update",
                     "execute",
+                    "metadata",
+                    "preview",
+                    "propose",
+                    "publish",
+                    "view",
+                    "use",
+                    "export",
+                    "retire",
                     "*"
                   ],
                   "examples": [
@@ -89680,6 +89704,14 @@
                     "read",
                     "update",
                     "execute",
+                    "metadata",
+                    "preview",
+                    "propose",
+                    "publish",
+                    "view",
+                    "use",
+                    "export",
+                    "retire",
                     "*"
                   ],
                   "examples": [

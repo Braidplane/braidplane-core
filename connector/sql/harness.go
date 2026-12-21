@@ -51,6 +51,7 @@ type ValueNormalizer func(any, string) any
 
 // StatementExecutor runs already-prepared SQL statements through a shared database/sql path.
 type StatementExecutor struct {
+	VerifyReadOnly   func(context.Context, *stdsql.Tx) error
 	DB               *stdsql.DB
 	IsQueryStatement func(string) bool
 	NormalizeValue   ValueNormalizer
@@ -415,7 +416,11 @@ func (executor StatementExecutor) executeReadOnly(
 		return Result{}, ErrQueryExecutionFailed.With(err)
 	}
 	defer func() { _ = tx.Rollback() }()
-
+	if executor.VerifyReadOnly != nil {
+		if err := executor.VerifyReadOnly(ctx, tx); err != nil {
+			return Result{}, ErrQueryExecutionFailed.With(err)
+		}
+	}
 	var queryResult Result
 	if executor.IsQueryStatement(stmt) {
 		queryResult, err = executor.queryStatement(ctx, tx, stmt, args, limits)
