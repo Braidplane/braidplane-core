@@ -13,8 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestSourceFileRequests1057(t *testing.T) {
-	isolateSourceAuth1057(t)
+func TestDataSourceTestConnectionResolvesProviderSecretFiles(t *testing.T) {
+	isolateSourceCommandAuth(t)
 	for _, tc := range []struct{ provider, config, credentials string }{
 		{"git", `{"repo_url":"ssh://git@example.test/repo","default_branch":"main"}`, `{"auth_type":"ssh","ssh_private_key_file":"key","ssh_known_hosts_file":"hosts","ssh_passphrase_file":"pass"}`},
 		{"ftp", `{"host":"files.example.test","port":21,"base_path":"/in","connect_timeout":8,"allow_private_hosts":false}`, `{"username":"reader","password_file":"pass"}`},
@@ -24,12 +24,12 @@ func TestSourceFileRequests1057(t *testing.T) {
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			dir := t.TempDir()
-			sourceFixture1057(t, dir, "pass", " synthetic ")
-			sourceFixture1057(t, dir, "key", "fixture-key\n")
-			sourceFixture1057(t, dir, "hosts", "example.test fixture")
-			sourceFixture1057(t, dir, "account", dataSourceTestServiceAccountJSONValue)
+			writeSourceCommandFixture(t, dir, "pass", " synthetic ")
+			writeSourceCommandFixture(t, dir, "key", "fixture-key\n")
+			writeSourceCommandFixture(t, dir, "hosts", "example.test fixture")
+			writeSourceCommandFixture(t, dir, "account", dataSourceTestServiceAccountJSONValue)
 			request := fmt.Sprintf(`{"type":%q,"config":%s,"credentials":%s}`, tc.provider, tc.config, tc.credentials)
-			path := sourceFixture1057(t, dir, "connection.json", request)
+			path := writeSourceCommandFixture(t, dir, "connection.json", request)
 			want := strings.NewReplacer(`_file":"pass"`, `":" synthetic "`, `_file":"key"`, `":"fixture-key\n"`, `_file":"hosts"`, `":"example.test fixture"`, `_file":"account"`, `":`+jsonString(t, dataSourceTestServiceAccountJSONValue)).Replace(request)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				assert.Equal(t, http.MethodPost, r.Method)
@@ -49,15 +49,15 @@ func TestSourceFileRequests1057(t *testing.T) {
 	}
 }
 
-func TestSourceFileValidation1057(t *testing.T) {
+func TestDataSourceProviderFilesRejectUnknownFieldsAndInvalidSecrets(t *testing.T) {
 	dir := t.TempDir()
-	sourceFixture1057(t, dir, "empty", "")
+	writeSourceCommandFixture(t, dir, "empty", "")
 	for _, provider := range strings.Fields("postgres mysql mongodb ftp git github gitlab s3 snowflake bigquery http hubspot stripe google_workspace") {
 		t.Run(provider, func(t *testing.T) {
-			path := sourceFixture1057(t, dir, "config.json", fmt.Sprintf(`{"type":%q,"slug":"db","config":{"typo":1}}`, provider))
+			path := writeSourceCommandFixture(t, dir, "config.json", fmt.Sprintf(`{"type":%q,"slug":"db","config":{"typo":1}}`, provider))
 			_, _, err := updateDataSourceBodyFromFile(path)
 			require.ErrorContains(t, err, `unknown field "typo"`)
-			path = sourceFixture1057(t, dir, "credentials.json", fmt.Sprintf(`{"type":%q,"slug":"db","credentials":{"typo":1}}`, provider))
+			path = writeSourceCommandFixture(t, dir, "credentials.json", fmt.Sprintf(`{"type":%q,"slug":"db","credentials":{"typo":1}}`, provider))
 			_, _, _, err = dataSourceCredentialsBodyFromFile(path, true)
 			switch provider {
 			case "github", "gitlab":
@@ -88,7 +88,7 @@ func TestSourceFileValidation1057(t *testing.T) {
 		{"http", `{"secret_header_files":{"X-Key":"absent"}}`, "read secret header file"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
-			path := sourceFixture1057(t, dir, "request.json", fmt.Sprintf(`{"type":%q,"slug":"db","credentials":%s}`, tc.provider, tc.credentials))
+			path := writeSourceCommandFixture(t, dir, "request.json", fmt.Sprintf(`{"type":%q,"slug":"db","credentials":%s}`, tc.provider, tc.credentials))
 			_, _, _, err := dataSourceCredentialsBodyFromFile(path, true)
 			require.ErrorContains(t, err, tc.want)
 		})
@@ -97,8 +97,8 @@ func TestSourceFileValidation1057(t *testing.T) {
 	require.ErrorContains(t, err, "read data-source request file")
 }
 
-func TestWorkspaceFileUpdate1057(t *testing.T) {
-	path := sourceFixture1057(t, t.TempDir(), "update.json", `{"type":"google_workspace","slug":"docs","read_only":true,"config":{"access_mode":"selected_files"}}`)
+func TestWorkspaceUpdateFilePreservesSelectedFilesAndReadOnly(t *testing.T) {
+	path := writeSourceCommandFixture(t, t.TempDir(), "update.json", `{"type":"google_workspace","slug":"docs","read_only":true,"config":{"access_mode":"selected_files"}}`)
 	body, slug, err := updateDataSourceBodyFromFile(path)
 	require.NoError(t, err)
 	require.Equal(t, "docs", slug)

@@ -13,23 +13,23 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func isolateSourceAuth1057(t *testing.T) {
+func isolateSourceCommandAuth(t *testing.T) {
 	t.Helper()
 	for _, key := range []string{"BRAIDPLANE_SERVER_URL", "BRAIDPLANE_ORG", "BRAIDPLANE_API_KEY", "BRAIDPLANE_PAT", "BRAIDPLANE_PROJECT", "BRAIDPLANE_ENVIRONMENT"} {
 		t.Setenv(key, "")
 	}
 }
 
-func sourceFixture1057(t *testing.T, dir, name, body string) string {
+func writeSourceCommandFixture(t *testing.T, dir, name, body string) string {
 	t.Helper()
 	path := filepath.Join(dir, name)
 	require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
 	return path
 }
 
-func TestSourceCommandFailures1057(t *testing.T) {
-	isolateSourceAuth1057(t)
-	doc := sourceFixture1057(t, t.TempDir(), "orders.json", `{"id":"orders"}`)
+func TestSourceQueryAndContractCommandsReportConfigAndAPIErrors(t *testing.T) {
+	isolateSourceCommandAuth(t)
+	doc := writeSourceCommandFixture(t, t.TempDir(), "orders.json", `{"id":"orders"}`)
 	const statement = ` --name Orders --statement-json {"type":"postgres","sql":"SELECT(1)"}`
 	for _, tc := range []struct {
 		command string
@@ -139,8 +139,8 @@ func TestSourceCommandFailures1057(t *testing.T) {
 	}
 }
 
-func TestSourceInputDiagnostics1057(t *testing.T) {
-	isolateSourceAuth1057(t)
+func TestSourceQueryAndContractCommandsRejectInvalidInputsLocally(t *testing.T) {
+	isolateSourceCommandAuth(t)
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("invalid input reached API") }))
 	defer server.Close()
 	check := func(t *testing.T, command, want string, extra ...string) {
@@ -231,7 +231,7 @@ func TestSourceInputDiagnostics1057(t *testing.T) {
 	} {
 		t.Run(tc.command, func(t *testing.T) { check(t, tc.command, tc.want) })
 	}
-	bad := sourceFixture1057(t, t.TempDir(), "invalid.json", "{")
+	bad := writeSourceCommandFixture(t, t.TempDir(), "invalid.json", "{")
 	for _, cmd := range []string{"contract update bad! --name Orders --status active", "contract revision list bad!", "contract revision get bad! v1", "contract revision inspect bad! v1", "contract revision impact bad! --from v1 --to v2"} {
 		check(t, cmd, "contract slug must be a valid slug")
 	}
@@ -264,6 +264,6 @@ func TestSourceInputDiagnostics1057(t *testing.T) {
 		{"update", `{"type":"google_workspace","slug":"docs","config":{"access_mode":"all"}}`, "selected_files"},
 		{"test", `{"type":"snowflake","config":{"wif_objects":[{"privilege":"DELETE","name":"orders"}]}}`, "SELECT or INSERT"},
 	} {
-		check(t, "data-source "+tc.command, tc.want, "--file", sourceFixture1057(t, t.TempDir(), "request.json", tc.file))
+		check(t, "data-source "+tc.command, tc.want, "--file", writeSourceCommandFixture(t, t.TempDir(), "request.json", tc.file))
 	}
 }

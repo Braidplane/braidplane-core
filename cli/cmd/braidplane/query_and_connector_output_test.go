@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestQueryProcess1057(t *testing.T) {
+func TestQueryExecuteProcessOutputAndExitCode(t *testing.T) {
 	const result = `{"result_type":"sql","type":"postgres","payload":{"rows":[{"id":7,"note":null}],"row_count":1,"column_names":["id","note"]},"duration_ms":9,"success":true}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodPost, r.Method)
@@ -36,7 +36,7 @@ func TestQueryProcess1057(t *testing.T) {
 		{"array", "[]", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			path := sourceFixture1057(t, t.TempDir(), "params.json", tc.parameters)
+			path := writeSourceCommandFixture(t, t.TempDir(), "params.json", tc.parameters)
 			cmd := exec.CommandContext(t.Context(), executable, "-test.run=^TestCLIOutputProcess$", "--", "query", "execute", "orders", "--data-source", "db", "--parameters-file", path, "--server-url", server.URL+"/api", "--org", "acme", "--api-key", "xto_test_token")
 			cmd.Env = []string{"GOMAXPROCS=2", "GOCOVERDIR=" + t.TempDir(), "HOME=" + t.TempDir(), "BRAIDPLANE_TEST_CLI_PROCESS=1"}
 			var stdout, stderr bytes.Buffer
@@ -57,8 +57,8 @@ func TestQueryProcess1057(t *testing.T) {
 	}
 }
 
-func TestConnectorOptions1057(t *testing.T) {
-	isolateSourceAuth1057(t)
+func TestDataSourceConnectorAvailabilityTextAndJSON(t *testing.T) {
+	isolateSourceCommandAuth(t)
 	const response = `{"connectors":[{"id":"git","availability":{"code":"available"},"methods":[{"name":"https","availability":{"code":"available"}},{"name":"ssh","availability":{"code":"disabled","reason":"Policy","action":"Contact admin"}}]}]}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodGet, r.Method)
