@@ -1,0 +1,42 @@
+name: Go coverage
+
+on:
+  workflow_run:
+    workflows: [Community core]
+    branches: [main]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  publish:
+    if: ${{ github.repository == 'Braidplane/braidplane-core' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+          pattern: go-coverage-*
+          path: ${{ runner.temp }}/profiles
+      - name: Require unit coverage and all five E2E shards
+        run: python3 scripts/go_coverage.py coverage.out "$RUNNER_TEMP"/profiles/go-coverage-{unit,0,1,2,3,4}/coverage.out
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+          version: v11.3.2
+          override_commit: ${{ github.event.workflow_run.head_sha }}
+          override_branch: main
+          files: coverage.out
+          disable_search: true
+          plugins: noop
+          fail_ci_if_error: true
