@@ -53,7 +53,9 @@ func editRequest1052(t *testing.T, h editHandler1052, method, path, body string,
 		http.NotFound(w, r)
 	}))
 	t.Cleanup(server.Close)
-	router, err := newHandlerTestRouter(server.URL, slog.New(slog.DiscardHandler), session.NewStore())
+	store := session.NewStore()
+	t.Cleanup(func() { assert.NoError(t, store.Storage.Close()) })
+	router, err := newHandlerTestRouter(server.URL, slog.New(slog.DiscardHandler), store)
 	require.NoError(t, err)
 	app := fiber.New()
 	handler := func(c fiber.Ctx) error { return h(router, c) }
