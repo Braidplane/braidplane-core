@@ -2,6 +2,7 @@ package pipelinesvc
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +14,8 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/pipeline/payload"
+	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/uuid"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -21,39 +24,78 @@ import (
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
 )
 
-type pipelineDB1068 struct {
+type pipelineStorageFixtureDB struct {
 	fakeDBTX
 	query func(string, []any) pgx.Row
 }
 
-func (d *pipelineDB1068) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
+func (d *pipelineStorageFixtureDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
 	return d.query(sql, args)
 }
 
-type pipelineRow1068 func([]any) error
+type pipelineStorageFixtureRow func([]any) error
 
-func (r pipelineRow1068) Scan(dst ...any) error { return r(dst) }
+func (r pipelineStorageFixtureRow) Scan(dst ...any) error { return r(dst) }
 
-type checker1068 struct {
+type artifactSnapshotChecker struct {
 	current *model.PipelineCompletionSnapshot
 	err     error
 }
 
-func (c checker1068) CheckCompletionSnapshot(context.Context, slug.Slug, slug.Slug, slug.Slug, int) (*model.PipelineCompletionSnapshot, error) {
+func (c artifactSnapshotChecker) CheckCompletionSnapshot(context.Context, slug.Slug, slug.Slug, slug.Slug, int) (*model.PipelineCompletionSnapshot, error) {
 	return c.current, c.err
 }
 
-func TestArtifact1068RecheckBeforeRead(t *testing.T) {
+func TestFTPArtifactReader_RecheckBeforeRead(t *testing.T) {
 	t.Parallel()
-	svc := service{artifact: &ftpArtifactRuntime{}}
+	spec := testPipelineSpec()
+	step := &spec.Steps[0]
+	step.Slug = "read"
+	step.Query.OperationType = "ftp"
+	step.Query.DataSourceSlug = "files"
+	step.Query.OperationRef = "read-report"
+	step.Query.ArtifactInput = true
+	rows := &payload.Contract{Representation: model.ContractRepresentationRows, Fields: []payload.ContractField{{Name: "id", Type: model.ContractFieldTypeValueString, Required: true}}}
+	step.Query.OutputContract = rows
+	pin := contractplan.OperationContent{Data: mustJSON(t, map[string]string{"statement": `{"operation":"read","format":"csv","path":"input.csv"}`})}
+	operation := contractplan.Operation{Step: step.Slug, Role: "query", Slug: step.Query.OperationRef, DataSource: step.Query.DataSourceSlug, DataSourceType: model.DataSourceTypeFTP, Revision: "2026-01-01T00:00:00Z", Content: mustJSON(t, pin)}
+	spec.Steps = append(spec.Steps, pipelinespec.Step{Kind: "sink", Slug: "record", Sink: &pipelinespec.SinkSpec{
+		InputContract: rows, Input: &pipelinespec.StepInput{FromStep: "read"}, DataSourceSlug: "db", OperationType: "sql", OperationRef: "record", IdempotencyClass: pipelinespec.SinkIdempotencyClassUnsafe,
+	}})
+	sink := contractplan.Operation{
+		Step: "record", Role: "sink", Slug: "record", DataSource: "db", Revision: operation.Revision,
+		Content: mustJSON(t, contractplan.OperationContent{Data: mustJSON(t, map[string]string{"statement": `{"sql":"INSERT INTO reports DEFAULT VALUES"}`})}),
+	}
+	raw, id, err := contractplan.Compile(contractplan.Input{
+		Source:   contractplan.Source{Commit: strings.Repeat("a", 40), Path: "pipelines/report.json"},
+		Authored: mustJSON(t, spec), Operations: []contractplan.Operation{operation, sink},
+	})
+	require.NoError(t, err)
 	accepted := model.PipelineCompletionSnapshot{ID: 4, State: "accepted", ResolutionDigest: "original", ArtifactDeliveryID: uuid.New(), ArtifactHandoff: &model.PipelineArtifactHandoff{DownstreamQueryStepSlug: "read"}}
-	for _, name := range []string{"revoked", "canceled", "state", "handoff", "step", "delivery", "resolution", "corrupt plan"} {
+	for _, name := range []string{"revoked", "canceled", "state", "handoff", "step", "delivery", "resolution", "corrupt plan", "missing receipt", "storage error"} {
 		t.Run(name, func(t *testing.T) {
 			current := accepted
-			op := contractplan.Operation{Step: "read"}
-			checker := checker1068{current: &current}
+			op := operation
+			plan := &deploymentplan.Plan{CompiledPlan: raw, CompiledDigest: id, Targets: []deploymentplan.Target{{Step: op.Step, Role: op.Role, DataSource: op.DataSource, BindingRevision: "r1"}}}
+			var reads int
+			db := &pipelineStorageFixtureDB{query: func(sql string, _ []any) pgx.Row {
+				reads++
+				require.Contains(t, sql, "FindArtifactDelivery")
+				return pipelineStorageFixtureRow(func([]any) error {
+					if name == "missing receipt" {
+						return pgx.ErrNoRows
+					}
+					return context.Canceled
+				})
+			}}
+			svc := service{artifact: &ftpArtifactRuntime{}, txm: fakePipelineStoreTxManager{tx: db}}
+			checker := artifactSnapshotChecker{current: &current}
 			want := error(executionbroker.ErrFTPArtifactBindingRefused)
 			switch name {
+			case "corrupt plan":
+				plan.CompiledPlan = nil
+			case "storage error":
+				want = context.Canceled
 			case "revoked":
 				checker.err = context.Canceled
 				current.DecisionReason = errArtifactBinding.Message()
@@ -71,33 +113,38 @@ func TestArtifact1068RecheckBeforeRead(t *testing.T) {
 			case "resolution":
 				current.ResolutionDigest = "replaced"
 			}
-			reader := svc.artifactReader(artifactCompletionExecution{snapshot: &accepted, checker: checker}, "org", "project", "dev", &deploymentplan.Plan{})
+			reader := svc.artifactReader(artifactCompletionExecution{snapshot: &accepted, checker: checker}, "org", "project", "dev", plan)
 			got, err := reader(t.Context(), op)
+			if name == "missing receipt" || name == "storage error" {
+				require.Equal(t, 1, reads)
+			} else {
+				require.Zero(t, reads)
+			}
 			require.Nil(t, got)
 			require.True(t, xerror.Is(err, want), "%v", err)
 		})
 	}
 }
 
-type artifactQueries1068 struct {
+type qualifiedReadQueries struct {
 	ftpArtifactOperations
 	err error
 }
 
-func (q artifactQueries1068) ResolveFTPArtifactRead(context.Context, slug.Slug, slug.Slug, contractplan.OperationContent) (queriessvc.ConnectorExecutionRequest, error) {
+func (q qualifiedReadQueries) ResolveFTPArtifactRead(context.Context, slug.Slug, slug.Slug, contractplan.OperationContent) (queriessvc.ConnectorExecutionRequest, error) {
 	return queriessvc.ConnectorExecutionRequest{ConfigJSON: []byte(`{"base_path":"root"}`), CredentialReference: "fixture", PinnedConfigDigest: "config"}, q.err
 }
 
-type artifactBroker1068 struct {
+type qualifiedReadBroker struct {
 	ftpArtifactExecution
 	read func(executionbroker.FTPArtifactRequest) (*result.FileResult, error)
 }
 
-func (b artifactBroker1068) ReadFTPArtifact(_ context.Context, req executionbroker.FTPArtifactRequest) (*result.FileResult, error) {
+func (b qualifiedReadBroker) ReadFTPArtifact(_ context.Context, req executionbroker.FTPArtifactRequest) (*result.FileResult, error) {
 	return b.read(req)
 }
 
-func TestArtifact1068QualifiedRead(t *testing.T) {
+func TestFTPArtifactReader_QualifiedRead(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name          string
@@ -124,11 +171,11 @@ func TestArtifact1068QualifiedRead(t *testing.T) {
 				snapshot.ArtifactExpiresAt = now
 			}
 			var qualified, read bool
-			db := &pipelineDB1068{query: func(sql string, args []any) pgx.Row {
+			db := &pipelineStorageFixtureDB{query: func(sql string, args []any) pgx.Row {
 				require.Contains(t, sql, "QualifiedFTPArtifactStorage")
 				require.Equal(t, []any{"org", "project", "dev", "ftp", "r1"}, args)
 				qualified = true
-				return pipelineRow1068(func(dst []any) error {
+				return pipelineStorageFixtureRow(func(dst []any) error {
 					if tc.name == "unqualified" {
 						return pgx.ErrNoRows
 					}
@@ -142,12 +189,12 @@ func TestArtifact1068QualifiedRead(t *testing.T) {
 					return nil
 				})
 			}}
-			queries := artifactQueries1068{}
+			queries := qualifiedReadQueries{}
 			if tc.name == "resolution" {
 				queries.err = context.Canceled
 			}
 			svc := service{txm: fakePipelineStoreTxManager{tx: db}, executionClock: fixedClock{at: now}}
-			broker := artifactBroker1068{read: func(req executionbroker.FTPArtifactRequest) (*result.FileResult, error) {
+			broker := qualifiedReadBroker{read: func(req executionbroker.FTPArtifactRequest) (*result.FileResult, error) {
 				read = true
 				require.Equal(t, snapshot.ArtifactDeliveryID, req.DeliveryID)
 				require.Equal(t, binding.receipt.FinalPath, req.FinalPath)
@@ -176,7 +223,7 @@ func TestArtifact1068QualifiedRead(t *testing.T) {
 	}
 }
 
-func TestArtifact1068ActivationGate(t *testing.T) {
+func TestFTPArtifactReader_ActivationGate(t *testing.T) {
 	t.Parallel()
 	svc := service{}
 	plan := &deploymentplan.Plan{}
@@ -185,9 +232,9 @@ func TestArtifact1068ActivationGate(t *testing.T) {
 	require.ErrorIs(t, err, ErrDeploymentArtifactUnavailable)
 	svc.artifact = &ftpArtifactRuntime{}
 	for _, active := range []bool{false, true} {
-		db := &pipelineDB1068{query: func(sql string, _ []any) pgx.Row {
+		db := &pipelineStorageFixtureDB{query: func(sql string, _ []any) pgx.Row {
 			require.Contains(t, sql, "PipelineArtifactHandoffsActive")
-			return pipelineRow1068(func(dst []any) error { *(dst[0].(*bool)) = active; return nil })
+			return pipelineStorageFixtureRow(func(dst []any) error { *(dst[0].(*bool)) = active; return nil })
 		}}
 		digest, err = svc.reviewArtifactQualificationDigest(t.Context(), db, plan)
 		require.Empty(t, digest)

@@ -15,7 +15,7 @@ import (
 	repo "github.com/Braidplane/braidplane-core/postgres/pipelines"
 )
 
-func TestPreflight1068Selection(t *testing.T) {
+func TestScheduledPreflight_Selection(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, selected string
@@ -101,25 +101,25 @@ func TestPreflight1068Selection(t *testing.T) {
 	}
 }
 
-type preflightRuntime1068 struct {
+type scheduledTransformValidator struct {
 	fakePipelineRuntime
 	calls int
 	err   error
 }
 
-func (r *preflightRuntime1068) PreValidateTransforms(context.Context, slug.Slug, *pipelinespec.Pipeline) error {
+func (r *scheduledTransformValidator) PreValidateTransforms(context.Context, slug.Slug, *pipelinespec.Pipeline) error {
 	r.calls++
 	return r.err
 }
 
-func TestPreflight1068Diagnostics(t *testing.T) {
+func TestScheduledPreflight_Diagnostics(t *testing.T) {
 	t.Parallel()
 	svc := service{}
 	spec := testPipelineSpec()
 	diagnostic, err := svc.ValidateScheduledPreflight(t.Context(), "org", "dev", spec)
 	require.Error(t, err)
 	require.Nil(t, diagnostic)
-	runtime := &preflightRuntime1068{err: context.Canceled}
+	runtime := &scheduledTransformValidator{err: context.Canceled}
 	svc.runtime = runtime
 	workspace := testPipelineSpec()
 	workspace.Steps[0].Query.OperationType = pipelinespec.OperationTypeGoogleWorkspace
@@ -146,7 +146,7 @@ func TestPreflight1068Diagnostics(t *testing.T) {
 	require.Equal(t, 3, runtime.calls)
 }
 
-func TestPreview1068BaselineAvailability(t *testing.T) {
+func TestDeploymentPreview_BaselineAvailability(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, status string
@@ -190,7 +190,7 @@ func TestPreview1068BaselineAvailability(t *testing.T) {
 	}
 }
 
-func TestPreview1068CandidateFailures(t *testing.T) {
+func TestDeploymentPreview_CandidateFailures(t *testing.T) {
 	t.Parallel()
 	spec := testPipelineSpec()
 	for _, tc := range []struct {

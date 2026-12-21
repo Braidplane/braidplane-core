@@ -23,22 +23,22 @@ import (
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 )
 
-type resolver1068 struct {
+type retainedPlanResolver struct {
 	fakeDataSourceRefResolver
 	revision string
 }
 
-func (r *resolver1068) ResolvePipelineDataSourceRefs(_ context.Context, _, _, _ slug.Slug, p *pipelinespec.Pipeline) (*datasourcerefssvc.ResolvedPipeline, error) {
+func (r *retainedPlanResolver) ResolvePipelineDataSourceRefs(_ context.Context, _, _, _ slug.Slug, p *pipelinespec.Pipeline) (*datasourcerefssvc.ResolvedPipeline, error) {
 	resolved := testPipelineSpec()
 	resolved.Steps[0].Query.DataSourceSlug = "warehouse"
 	return &datasourcerefssvc.ResolvedPipeline{Pipeline: resolved, Resolutions: []model.ResolvedPipelineDataSourceRef{{PipelineSlug: p.Metadata.Slug, RefSlug: p.Steps[0].Query.DataSourceSlug, DataSourceSlug: "warehouse", BindingRevision: r.revision}}}, nil
 }
 
-func (r *resolver1068) PreviewPipelineDataSourceRefs(ctx context.Context, org, project, env slug.Slug, _, p *pipelinespec.Pipeline, _ bool, _ *slug.Slug) (*datasourcerefssvc.ResolvedPipeline, error) {
+func (r *retainedPlanResolver) PreviewPipelineDataSourceRefs(ctx context.Context, org, project, env slug.Slug, _, p *pipelinespec.Pipeline, _ bool, _ *slug.Slug) (*datasourcerefssvc.ResolvedPipeline, error) {
 	return r.ResolvePipelineDataSourceRefs(ctx, org, project, env, p)
 }
 
-func TestResolution1068PreviewPersistAndRevalidate(t *testing.T) {
+func TestDeploymentResolution_PreviewPersistAndRevalidate(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	spec := testPipelineSpec()
@@ -56,8 +56,8 @@ func TestResolution1068PreviewPersistAndRevalidate(t *testing.T) {
 	var stored []byte
 	var digest string
 	var writes int
-	db := &pipelineDB1068{query: func(sql string, args []any) pgx.Row {
-		return pipelineRow1068(func(dst []any) error {
+	db := &pipelineStorageFixtureDB{query: func(sql string, args []any) pgx.Row {
+		return pipelineStorageFixtureRow(func(dst []any) error {
 			switch {
 			case strings.Contains(sql, "FindPipelineCompiledPlan"):
 				require.Equal(t, compiledID, args[3])
@@ -86,7 +86,7 @@ func TestResolution1068PreviewPersistAndRevalidate(t *testing.T) {
 			return nil
 		})
 	}}
-	resolver := &resolver1068{revision: "v1"}
+	resolver := &retainedPlanResolver{revision: "v1"}
 	source := &datasourcessvc.DataSource{IsActive: true, Type: model.DataSourceTypePostgres, Config: []byte(`{"host":"localhost","port":5432,"database":"fixture"}`), Credential: &credentialssvc.CredentialMetadata{Status: credentialssvc.CredentialStatusActive}}
 	svc := service{
 		txm: fakePipelineStoreTxManager{tx: db}, compiledPlans: compiledplans.NewRepository(), resolutions: deploymentresolutions.NewRepository(), dataSourceRefResolver: resolver,
@@ -157,7 +157,7 @@ func TestResolution1068PreviewPersistAndRevalidate(t *testing.T) {
 	require.Equal(t, 3, writes, "revalidation must never replace a retained plan")
 }
 
-func TestResolution1068RejectsInconsistentSelectionBeforeStorage(t *testing.T) {
+func TestDeploymentResolution_RejectsInconsistentSelectionBeforeStorage(t *testing.T) {
 	t.Parallel()
 	digest := ptrString("retained")
 	inputs := map[string]odcs.ResolutionValue{"region": {Value: "west", Revision: "1"}}

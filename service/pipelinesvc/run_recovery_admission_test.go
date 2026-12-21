@@ -21,7 +21,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
 )
 
-func TestRecovery1068DispatchBoundaries(t *testing.T) {
+func TestSinkRecovery_DispatchBoundaries(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name       string
@@ -99,7 +99,7 @@ func TestRecovery1068DispatchBoundaries(t *testing.T) {
 	}
 }
 
-func TestBootstrap1068StopsBeforeCheckpointWrite(t *testing.T) {
+func TestCheckpointBootstrap_StopsBeforeCheckpointWrite(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"empty", "access", "deployment", "protection", "version", "resolver", "prepare", "count", "seed", "missing", "revision", "lock"} {
 		t.Run(name, func(t *testing.T) {
@@ -152,10 +152,10 @@ func TestBootstrap1068StopsBeforeCheckpointWrite(t *testing.T) {
 				return []pipelinerun.IncrementalCheckpointLookup{{SourceStepSlug: "fetch-users", DataSourceSlug: "acme-postgres", CheckpointKind: "watermark", OperationType: "sql"}}, nil
 			}}
 			locked := false
-			db := &pipelineDB1068{query: func(sql string, _ []any) pgx.Row {
+			db := &pipelineStorageFixtureDB{query: func(sql string, _ []any) pgx.Row {
 				require.Contains(t, sql, "LockCheckpointBootstrapDeployment")
 				locked = true
-				return pipelineRow1068(func(dst []any) error {
+				return pipelineStorageFixtureRow(func(dst []any) error {
 					switch name {
 					case "missing":
 						return pgx.ErrNoRows
@@ -186,7 +186,7 @@ func TestBootstrap1068StopsBeforeCheckpointWrite(t *testing.T) {
 	}
 }
 
-func TestCompletion1068Acceptance(t *testing.T) {
+func TestCompletionRun_Acceptance(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"already accepted", "invalid actor", "storage", "queue", "accepted"} {
 		t.Run(name, func(t *testing.T) {
@@ -245,7 +245,7 @@ func TestCompletion1068Acceptance(t *testing.T) {
 	}
 }
 
-func TestIntake1068RetainedRunGuards(t *testing.T) {
+func TestQueuedTriggerIntake_RetainedRunGuards(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	now := time.Unix(100, 0)
@@ -301,7 +301,7 @@ func TestIntake1068RetainedRunGuards(t *testing.T) {
 	}
 }
 
-func TestIntake1068WorkerFailures(t *testing.T) {
+func TestQueuedTriggerIntake_WorkerFailures(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	now := time.Unix(100, 0)

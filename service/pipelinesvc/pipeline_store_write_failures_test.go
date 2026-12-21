@@ -16,7 +16,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 )
 
-func TestStore1068DraftWriteStopsAtFailure(t *testing.T) {
+func TestPipelineStoreFailures_DraftWriteStopsAtFailure(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name     string
@@ -78,7 +78,7 @@ func TestStore1068DraftWriteStopsAtFailure(t *testing.T) {
 	}
 }
 
-func TestStore1068PublishContinuity(t *testing.T) {
+func TestPipelineStoreFailures_PublishContinuity(t *testing.T) {
 	t.Parallel()
 	spec := testPipelineSpec()
 	raw, err := json.Marshal(spec)
@@ -153,7 +153,7 @@ func TestStore1068PublishContinuity(t *testing.T) {
 	}
 }
 
-func TestStore1068LateProposalResults(t *testing.T) {
+func TestPipelineStoreFailures_LateProposalResults(t *testing.T) {
 	t.Parallel()
 	failure := errFakeRepositoryMethodNotUsed
 	for _, tc := range []struct {
@@ -197,7 +197,7 @@ func TestStore1068LateProposalResults(t *testing.T) {
 	}
 }
 
-func TestStore1068RefreshRequiresExistingProposal(t *testing.T) {
+func TestPipelineStoreFailures_RefreshRequiresExistingProposal(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name              string
@@ -234,7 +234,7 @@ func TestStore1068RefreshRequiresExistingProposal(t *testing.T) {
 	}
 }
 
-func TestStore1068MissingRecords(t *testing.T) {
+func TestPipelineStoreFailures_MissingRecords(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	refs := &fakePipelineReferenceRepo{
@@ -276,7 +276,7 @@ func TestStore1068MissingRecords(t *testing.T) {
 	require.ErrorIs(t, err, ErrPipelineDraftNotFound)
 }
 
-func TestStore1068CreationPreconditions(t *testing.T) {
+func TestPipelineStoreFailures_CreationPreconditions(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"invalid", "exists", "disconnected", "directory", "authority", "queue"} {
 		t.Run(name, func(t *testing.T) {
@@ -316,7 +316,7 @@ func TestStore1068CreationPreconditions(t *testing.T) {
 	}
 }
 
-func TestStore1068CreationCannotPublishMissingOrCorruptRequest(t *testing.T) {
+func TestPipelineStoreFailures_CreationCannotPublishMissingOrCorruptRequest(t *testing.T) {
 	t.Parallel()
 	svc, rows, _, producer, _ := creationFixture(t, allowAuthorizationService{})
 	ctx := t.Context()
