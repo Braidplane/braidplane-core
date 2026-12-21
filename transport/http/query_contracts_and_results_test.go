@@ -16,7 +16,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
 )
 
-func TestQueryCorruptRecords1063(t *testing.T) {
+func TestQueryReadsHideCorruptStoredRecords(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	svc := &fakeQueriesService{}
@@ -50,7 +50,7 @@ func TestQueryCorruptRecords1063(t *testing.T) {
 	require.Equal(t, apierror.InternalServerError(), err)
 }
 
-func TestQueryContractMapping1063(t *testing.T) {
+func TestQueryDefinitionMapsInlineContractAndRevisionRef(t *testing.T) {
 	t.Parallel()
 	req := newCreateQueryReq()
 	require.NoError(t, json.Unmarshal([]byte(`{
@@ -90,7 +90,7 @@ func TestQueryContractMapping1063(t *testing.T) {
 	require.Equal(t, (*req.ExpectedInputContract.Fields)[1].Validations, fields[1].Validations)
 }
 
-func TestInvalidQueryContracts1063(t *testing.T) {
+func TestQueryMutationsRejectInvalidContractsAndStatements(t *testing.T) {
 	t.Parallel()
 	s := new(server)
 	for _, tc := range []struct{ body, field string }{
@@ -119,7 +119,7 @@ func TestInvalidQueryContracts1063(t *testing.T) {
 	}
 }
 
-func TestMissingQueryPayloads1063(t *testing.T) {
+func TestQueryResultsRejectMissingSuccessPayloads(t *testing.T) {
 	t.Parallel()
 	for kind, vendor := range map[string]string{"SQL": "postgres", "MongoDB": "mongodb", "ObjectRows": "hubspot", "HTTP": "http", "FTP": "ftp", "Git": "git", "WorkspaceFile": "google_workspace", "S3": "s3"} {
 		raw := fmt.Sprintf(`{"result_type":%q,"vendor_type":%q}`, kind, vendor)
@@ -132,7 +132,7 @@ func TestMissingQueryPayloads1063(t *testing.T) {
 	}
 }
 
-func TestLegacyGitQueryResult1063(t *testing.T) {
+func TestLegacyGitResultsUseFTPEnvelope(t *testing.T) {
 	t.Parallel()
 	// Older executions recorded Git files under the FTP discriminator.
 	for _, key := range []string{"ftp", "git"} {
@@ -156,7 +156,7 @@ func TestLegacyGitQueryResult1063(t *testing.T) {
 	require.Equal(t, new("read failed"), git.Error)
 }
 
-func TestQueryFileMetadata1063(t *testing.T) {
+func TestQueryFileMetadataSurvivesStorage(t *testing.T) {
 	t.Parallel()
 	csv := &result.FileResult{Format: "csv", Operation: "write", IsHeadlessCSV: true}
 	sheet := &result.FileResult{Format: "xlsx", Operation: "write", IsHeadlessSpreadsheet: true}

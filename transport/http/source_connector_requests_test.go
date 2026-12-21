@@ -21,11 +21,11 @@ import (
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 )
 
-func sourceConfig1063() testServerConfig {
+func permittedSourceRequestConfig() testServerConfig {
 	return testServerConfig{admissionService: &fakes.AdmissionService{}, authService: fakeAuthService{CanFn: func(context.Context, authorization.Input) (bool, error) { return true, nil }}}
 }
 
-func TestRegisteredSource1063(t *testing.T) {
+func TestRegisteredSourceDescriptorsAndDelegatedConfig(t *testing.T) {
 	t.Parallel()
 	const id = "example/feed"
 	registration := connector.Registration{
@@ -85,7 +85,7 @@ func TestRegisteredSource1063(t *testing.T) {
 	require.JSONEq(t, `{"dataset":"fixture"}`, string(source.Config))
 }
 
-func TestSourceReferences1063(t *testing.T) {
+func TestSourceReferencesDistinguishRegisteredAndBuiltinTypes(t *testing.T) {
 	t.Parallel()
 	req := api.NewDataSourceRef{ConnectorId: new("example/feed"), RequiredCapabilities: []api.DataSourceRefCapability{"pipeline_source"}}
 	ref, err := newDataSourceRefFromAPI(req)
@@ -112,7 +112,7 @@ func TestSourceReferences1063(t *testing.T) {
 	require.ErrorContains(t, err, "Invalid data source ref request")
 }
 
-func TestSourcePayloadParity1063(t *testing.T) {
+func TestSourceCreateAndConnectionTestPayloadParity(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{"mysql", "bigquery", "snowflake", "http", "mongodb", "ftp", "git", "github", "gitlab"} {
 		t.Run(kind, func(t *testing.T) {
@@ -135,9 +135,9 @@ func TestSourcePayloadParity1063(t *testing.T) {
 	}
 }
 
-func TestRegisteredSourceEdits1063(t *testing.T) {
+func TestRegisteredSourceEditsUnwrapOnlyDeclaredFields(t *testing.T) {
 	t.Parallel()
-	cfg := sourceConfig1063()
+	cfg := permittedSourceRequestConfig()
 	ds := &datasourcessvc.DataSource{Type: "example/feed", Slug: "feed"}
 	var config *datasourcessvc.UpdateParams
 	var secrets *datasourcessvc.UpdateCredentialsParams
@@ -181,9 +181,9 @@ func TestRegisteredSourceEdits1063(t *testing.T) {
 	require.Equal(t, map[string]any{"token": "fixture-only"}, secrets.Credentials)
 }
 
-func TestSourceValidation1063(t *testing.T) {
+func TestSourceHandlersRejectMalformedRequestBodies(t *testing.T) {
 	t.Parallel()
-	app, store := newTestApp(t, sourceConfig1063())
+	app, store := newTestApp(t, permittedSourceRequestConfig())
 	const refs = "/projects/etl/pipelines/load/data-source-refs"
 	for _, tc := range []struct{ method, path, body string }{
 		{"POST", "/data-sources", `{"connector_id":"mysql"}`},
@@ -223,9 +223,9 @@ func TestSourceValidation1063(t *testing.T) {
 	}
 }
 
-func TestWorkspaceGrantRotation1063(t *testing.T) {
+func TestWorkspaceGrantRotationRestrictsAccessMode(t *testing.T) {
 	t.Parallel()
-	cfg := sourceConfig1063()
+	cfg := permittedSourceRequestConfig()
 	cfg.datasourcesService = &fakeDataSourcesService{FindBySlugFn: func(context.Context, slug.Slug, slug.Slug) (*datasourcessvc.DataSource, error) {
 		return &datasourcessvc.DataSource{Type: model.DataSourceTypeGoogleWorkspace, ReadOnly: true}, nil
 	}}
@@ -254,7 +254,7 @@ func TestWorkspaceGrantRotation1063(t *testing.T) {
 	}
 }
 
-func TestSourceCredentialShapes1063(t *testing.T) {
+func TestSourceCredentialUnionValidation(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		raw   string
@@ -277,7 +277,7 @@ func TestSourceCredentialShapes1063(t *testing.T) {
 	require.Error(t, validateCredentialsByType(model.DataSourceTypeSnowflake, []string{"invalid"}))
 }
 
-func TestSourceSchemaFallback1063(t *testing.T) {
+func TestSourceSchemaFallbackAndImportStatus(t *testing.T) {
 	t.Parallel()
 	unknown := dataSourceToHTTP(&datasourcessvc.DataSource{Type: "retired", Config: json.RawMessage(`{}`)})
 	require.Equal(t, api.DataSourceSchemaStatusFailed, unknown.SchemaStatus)

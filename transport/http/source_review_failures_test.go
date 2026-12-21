@@ -24,52 +24,52 @@ import (
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
 )
 
-type catalogFailure1063 struct{ odcscontractsvc.Service }
+type unavailableContractCatalog struct{ odcscontractsvc.Service }
 
-var errStorage1063 = xerror.Wrapf("private storage diagnostic")
+var errSourceStorageDiagnostic = xerror.Wrapf("private storage diagnostic")
 
-func (catalogFailure1063) GetContract(context.Context, slug.Slug, slug.Slug, slug.Slug) (*model.ODCSContract, error) {
-	return nil, errStorage1063
+func (unavailableContractCatalog) GetContract(context.Context, slug.Slug, slug.Slug, slug.Slug) (*model.ODCSContract, error) {
+	return nil, errSourceStorageDiagnostic
 }
 
-func (catalogFailure1063) ListContracts(context.Context, slug.Slug, slug.Slug, model.ListRequest) (model.ListResponse[model.ODCSContract], error) {
-	return model.ListResponse[model.ODCSContract]{}, errStorage1063
+func (unavailableContractCatalog) ListContracts(context.Context, slug.Slug, slug.Slug, model.ListRequest) (model.ListResponse[model.ODCSContract], error) {
+	return model.ListResponse[model.ODCSContract]{}, errSourceStorageDiagnostic
 }
 
-func (catalogFailure1063) ListRevisions(context.Context, slug.Slug, slug.Slug, slug.Slug, model.ListRequest) (model.ListResponse[model.ODCSRevision], error) {
-	return model.ListResponse[model.ODCSRevision]{}, errStorage1063
+func (unavailableContractCatalog) ListRevisions(context.Context, slug.Slug, slug.Slug, slug.Slug, model.ListRequest) (model.ListResponse[model.ODCSRevision], error) {
+	return model.ListResponse[model.ODCSRevision]{}, errSourceStorageDiagnostic
 }
 
-func TestSourceServiceErrors1063(t *testing.T) {
+func TestSourceHandlersHideStorageDiagnostics(t *testing.T) {
 	t.Parallel()
-	cfg := sourceConfig1063()
-	cfg.odcsContractsService = catalogFailure1063{}
+	cfg := permittedSourceRequestConfig()
+	cfg.odcsContractsService = unavailableContractCatalog{}
 	cfg.dataSourceRefsService = &fakeDataSourceRefsService{
 		GetDataSourceRefFn: func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*model.DataSourceRef, error) {
-			return nil, errStorage1063
+			return nil, errSourceStorageDiagnostic
 		},
 		GetEnvironmentBindingFn: func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*model.DataSourceBinding, error) {
-			return nil, errStorage1063
+			return nil, errSourceStorageDiagnostic
 		},
 		ListDataSourceRefsFn: func(context.Context, slug.Slug, slug.Slug, model.ListRequest) (model.ListResponse[model.DataSourceRef], error) {
-			return model.ListResponse[model.DataSourceRef]{}, errStorage1063
+			return model.ListResponse[model.DataSourceRef]{}, errSourceStorageDiagnostic
 		},
 		ListEnvironmentBindingsFn: func(context.Context, slug.Slug, slug.Slug, slug.Slug, model.ListRequest) (model.ListResponse[model.DataSourceBinding], error) {
-			return model.ListResponse[model.DataSourceBinding]{}, errStorage1063
+			return model.ListResponse[model.DataSourceBinding]{}, errSourceStorageDiagnostic
 		},
 	}
 	cfg.queriesService = &fakeQueriesService{GetExecutionSummaryFn: func(context.Context, slug.Slug) (*queriessvc.QueryExecutionIdentity, error) {
-		return nil, errStorage1063
+		return nil, errSourceStorageDiagnostic
 	}}
 	cfg.datasourcesService = &fakeDataSourcesService{
 		FindBySlugFn: func(context.Context, slug.Slug, slug.Slug) (*datasourcessvc.DataSource, error) {
-			return nil, errStorage1063
+			return nil, errSourceStorageDiagnostic
 		},
 		ListGoogleWorkspaceFilesFn: func(context.Context, slug.Slug, slug.Slug, workspace.ListOptions) (*workspace.Discovery, error) {
-			return nil, errStorage1063
+			return nil, errSourceStorageDiagnostic
 		},
 		GetSnowflakeOnboardingFn: func(context.Context, slug.Slug, slug.Slug) (*datasourcessvc.SnowflakeOnboarding, error) {
-			return nil, errStorage1063
+			return nil, errSourceStorageDiagnostic
 		},
 	}
 	cfg.credentialsService = &fakeCredentialsService{}
@@ -94,9 +94,9 @@ func TestSourceServiceErrors1063(t *testing.T) {
 	}
 }
 
-func TestSourceReviewsRequireRead1063(t *testing.T) {
+func TestSourceReviewsRequireReadInAdditionToUpdate(t *testing.T) {
 	t.Parallel()
-	cfg := sourceConfig1063()
+	cfg := permittedSourceRequestConfig()
 	cfg.authService = fakeAuthService{CanFn: func(_ context.Context, input authorization.Input) (bool, error) {
 		return input.Action == model.Update, nil
 	}}
@@ -109,7 +109,7 @@ func TestSourceReviewsRequireRead1063(t *testing.T) {
 	}
 }
 
-func TestSourceReviewAvailability1063(t *testing.T) {
+func TestSourceReviewAvailabilityTracksStoredState(t *testing.T) {
 	t.Parallel()
 	registry, err := connector.NewRegistry([]string{"snowflake", "postgres"}, nil)
 	require.NoError(t, err)
@@ -130,10 +130,10 @@ func TestSourceReviewAvailability1063(t *testing.T) {
 	require.ErrorContains(t, err, "read-only")
 	ds.Type = model.DataSourceTypeSnowflake
 	svc.GetSnowflakeOnboardingFn = func(context.Context, slug.Slug, slug.Slug) (*datasourcessvc.SnowflakeOnboarding, error) {
-		return nil, errStorage1063
+		return nil, errSourceStorageDiagnostic
 	}
 	_, err = s.snowflakeActivationReview(ctx, "org", "source")
-	require.ErrorIs(t, err, errStorage1063)
+	require.ErrorIs(t, err, errSourceStorageDiagnostic)
 	ds.IsActive = true
 	svc.GetSnowflakeOnboardingFn = func(context.Context, slug.Slug, slug.Slug) (*datasourcessvc.SnowflakeOnboarding, error) {
 		return &datasourcessvc.SnowflakeOnboarding{}, nil
@@ -141,17 +141,17 @@ func TestSourceReviewAvailability1063(t *testing.T) {
 	_, err = s.snowflakeActivationReview(ctx, "org", "source")
 	require.ErrorIs(t, err, datasourcessvc.ErrConnectionTestConflict)
 	svc.FindBySlugFn = func(context.Context, slug.Slug, slug.Slug) (*datasourcessvc.DataSource, error) {
-		return nil, errStorage1063
+		return nil, errSourceStorageDiagnostic
 	}
 	_, err = s.dataSourceConfigurationEdit(ctx, "org", "source")
-	require.ErrorIs(t, err, errStorage1063)
+	require.ErrorIs(t, err, errSourceStorageDiagnostic)
 	_, err = s.dataSourceWriteModeReview(ctx, "org", "source")
-	require.ErrorIs(t, err, errStorage1063)
+	require.ErrorIs(t, err, errSourceStorageDiagnostic)
 	_, err = s.snowflakeActivationReview(ctx, "org", "source")
-	require.ErrorIs(t, err, errStorage1063)
+	require.ErrorIs(t, err, errSourceStorageDiagnostic)
 }
 
-func TestContractPreview1063(t *testing.T) {
+func TestContractPreviewDiagnosticsAndInvalidSelections(t *testing.T) {
 	t.Parallel()
 	s := &server{odcsContractsService: fakeODCSService{impact: func(context.Context, slug.Slug, slug.Slug, slug.Slug, odcscontractsvc.RevisionImpactRequest) (*odcscontractsvc.RevisionImpact, error) {
 		return &odcscontractsvc.RevisionImpact{Consumers: []odcscontractsvc.ConsumerImpact{{

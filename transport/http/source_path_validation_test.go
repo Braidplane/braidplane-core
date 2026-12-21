@@ -13,7 +13,7 @@ import (
 
 // Exercise the handler boundary directly so route validation cannot mask a
 // missing slug check. No operation should reach a service with these paths.
-func TestSourcePathValidation1063(t *testing.T) {
+func TestSourceHandlersRejectInvalidPathSlugs(t *testing.T) {
 	t.Parallel()
 	s := new(server)
 	const bad = "bad slug"
