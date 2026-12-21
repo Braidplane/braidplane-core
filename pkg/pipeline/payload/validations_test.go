@@ -475,15 +475,24 @@ func TestValidateContractFieldValues_UniqueScalarIdentity(t *testing.T) {
 	}{
 		{"string", model.ContractFieldTypeValueString, []any{"A", "a"}, []any{"A", "A"}},
 		{"boolean", model.ContractFieldTypeValueBoolean, []any{true, false}, []any{false}},
-		{"integer widths", model.ContractFieldTypeValueInteger, []any{1, -1},
-			[]any{int8(1), int16(1), int32(1), int64(1), uint(1), uint8(1), uint16(1), uint32(1), uint64(1), float32(1), float64(1)}},
-		{"large integers", model.ContractFieldTypeValueInteger, []any{int64(1 << 53), int64(1<<53 + 1)},
-			[]any{json.Number("9007199254740993"), uint64(1 << 53)}},
+		{
+			"integer widths", model.ContractFieldTypeValueInteger,
+			[]any{1, -1},
+			[]any{int8(1), int16(1), int32(1), int64(1), uint(1), uint8(1), uint16(1), uint32(1), uint64(1), float32(1), float64(1)},
+		},
+		{
+			"large integers", model.ContractFieldTypeValueInteger,
+			[]any{int64(1 << 53), int64(1<<53 + 1)},
+			[]any{json.Number("9007199254740993"), uint64(1 << 53)},
+		},
 		{"decimal scale", model.ContractFieldTypeValueDecimal, []any{json.Number("1.10"), json.Number("1.11")}, []any{json.Number("1.1")}},
 		{"number", model.ContractFieldTypeValueNumber, []any{float32(1.5), 2}, []any{json.Number("1.50"), float64(2)}},
 		{"instant", model.ContractFieldTypeValueDatetime, []any{instant, instant.Add(time.Nanosecond)}, []any{"2026-01-01T01:00:00.000000001+01:00"}},
-		{"generic scalar kinds", model.ContractFieldTypeUnknown, []any{"true", true, "1", 1, uint(1), json.Number("1"), instant},
-			[]any{"true", true, int8(1), int16(1), int32(1), int64(1), uint8(1), uint16(1), uint32(1), uint64(1), float32(1), float64(1), instant.In(time.FixedZone("east", 3600))}},
+		{
+			"generic scalar kinds", model.ContractFieldTypeUnknown,
+			[]any{"true", true, "1", 1, uint(1), json.Number("1"), instant},
+			[]any{"true", true, int8(1), int16(1), int32(1), int64(1), uint8(1), uint16(1), uint32(1), uint64(1), float32(1), float64(1), instant.In(time.FixedZone("east", 3600))},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			unique := true

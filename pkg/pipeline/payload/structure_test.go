@@ -455,7 +455,8 @@ func TestStructuralIntegerBoundaries(t *testing.T) {
 
 func TestStructuralUniqueNestedValues(t *testing.T) {
 	one := 1
-	series := &StructuralType{Kind: StructuralMap, MinLength: &one,
+	series := &StructuralType{
+		Kind: StructuralMap, MinLength: &one,
 		Keys:   &StructuralType{Kind: StructuralString, MinLength: &one},
 		Values: &StructuralType{Kind: StructuralArray, Items: &StructuralType{Kind: StructuralInteger, Bits: 64, Nullable: true}},
 	}
@@ -472,7 +473,10 @@ func TestStructuralUniqueNestedValues(t *testing.T) {
 		return ValidateStructuralValue(s, map[string]any{"records": []any{first, second}}, DefaultStructuralLimits())
 	}
 	for _, distinct := range []map[string]any{
-		{"x": []any{nil, 2}}, {"x": []any{1, nil}}, {"x": []any{nil}}, {"y": []any{nil, 1}},
+		{"x": []any{nil, 2}},
+		{"x": []any{1, nil}},
+		{"x": []any{nil}},
+		{"y": []any{nil, 1}},
 		{"x": []any{nil, 1}, "y": []any{}},
 	} {
 		require.NoError(t, validate(row(distinct)))
