@@ -704,6 +704,11 @@ func TestProvider1070GitLabGuards(t *testing.T) {
 	authority.ProviderHost = "other.example"
 	wrongHost, _ := WithGitBranchProposalCredential(ctx, authority, accept)
 	resolve(wrongHost, lost)
+
+	// Keep the executor destination offline even if host validation regresses.
+	saved := []byte(strings.Replace(lab1070, "gitlab.com", "127.0.0.1", 1))
+	authority.GitRepository = "https://127.0.0.1/team/flows"
+	authority.GitConfigurationHash = model.GitConfigurationHash(saved)
 	request := GitExecutionAuth{
 		GitWritable:           true,
 		DataSourceType:        "gitlab",
@@ -711,20 +716,26 @@ func TestProvider1070GitLabGuards(t *testing.T) {
 		GitCredentialSlug:     "grant",
 		GitCredentialRevision: authority.GitCredentialRevision,
 		CredentialReference:   version,
-		ConfigJSON:            ds.Config,
-		GitConfigurationHash:  binding.ConfigDigest,
+		ConfigJSON:            saved,
+		GitConfigurationHash:  authority.GitConfigurationHash,
+		CredentialsJSON:       []byte(`{"auth_type":"https","username":"oauth2","token":"synthetic"}`),
 		ProviderAPI: &GitProviderAPIAccess{
 			OAuth:          true,
 			RepositoryPath: "42",
-			APIBaseURL:     "https://gitlab.com/api/v4",
+			APIBaseURL:     "https://127.0.0.1/api/v4",
 			ExpiresAt:      time.Now().Add(time.Hour),
 		},
 	}
-	for _, host := range []string{"other.example", "gitlab.com"} {
-		authority.ProviderHost = host
-		_, err := PrepareGitLabProposalExecutionAuth(ctx, request, authority)
-		require.ErrorIs(t, err, lost)
-	}
+	_, err = PrepareGitLabProposalExecutionAuth(ctx, request, authority)
+	require.ErrorIs(t, err, lost)
+
+	authority.ProviderHost = "127.0.0.1"
+	validCredentials := request.CredentialsJSON
+	request.CredentialsJSON = nil
+	_, err = PrepareGitLabProposalExecutionAuth(ctx, request, authority)
+	require.ErrorIs(t, err, lost)
+
+	request.CredentialsJSON = validCredentials
 	request.ConfigJSON = []byte("{")
 	request.GitConfigurationHash = model.GitConfigurationHash(request.ConfigJSON)
 	authority.GitConfigurationHash = request.GitConfigurationHash
