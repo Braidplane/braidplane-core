@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func isolatedRuntime1060(t *testing.T) cliRuntime {
+func isolatedCredentialCommandRuntime(t *testing.T) cliRuntime {
 	t.Helper()
 	for _, key := range []string{"BRAIDPLANE_SERVER_URL", "BRAIDPLANE_ORG", "BRAIDPLANE_API_KEY", "BRAIDPLANE_PAT", "BRAIDPLANE_ENVIRONMENT"} {
 		t.Setenv(key, "")
@@ -22,7 +22,7 @@ func isolatedRuntime1060(t *testing.T) cliRuntime {
 	return cliRuntime{configPath: filepath.Join(t.TempDir(), "config.toml"), credentialStore: newMemoryCredentialStore()}
 }
 
-func runCommand1060(t *testing.T, runtime cliRuntime, command string) (string, error) {
+func runCLIWithCredentialLeakChecks(t *testing.T, runtime cliRuntime, command string) (string, error) {
 	t.Helper()
 	var out, stderr bytes.Buffer
 	err := runWithRuntime(append([]string{"braidplane"}, strings.Fields(command)...), &out, &stderr, runtime)
@@ -37,7 +37,7 @@ func runCommand1060(t *testing.T, runtime cliRuntime, command string) (string, e
 	return out.String(), err
 }
 
-func TestManagementCommandFailures1060(t *testing.T) {
+func TestCLIManagementCommandsKeepFailedResponsesAndTokensOutOfOutput(t *testing.T) {
 	const policy = " --name ops --scope project --project orders --severity warning --destination email"
 	const pat = "user personal-access-token "
 	for _, tc := range []struct {
@@ -78,8 +78,8 @@ func TestManagementCommandFailures1060(t *testing.T) {
 		{"alert policy delete ops", 204},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
-			runtime := isolatedRuntime1060(t)
-			out, err := runCommand1060(t, runtime, tc.command)
+			runtime := isolatedCredentialCommandRuntime(t)
+			out, err := runCLIWithCredentialLeakChecks(t, runtime, tc.command)
 			require.ErrorContains(t, err, "missing CLI")
 			require.Empty(t, out)
 			t.Setenv("BRAIDPLANE_ORG", "acme")
@@ -118,7 +118,7 @@ func TestManagementCommandFailures1060(t *testing.T) {
 					}))
 					t.Cleanup(server.Close)
 					t.Setenv("BRAIDPLANE_SERVER_URL", server.URL)
-					out, err := runCommand1060(t, runtime, tc.command)
+					out, err := runCLIWithCredentialLeakChecks(t, runtime, tc.command)
 					require.Empty(t, out)
 					require.ErrorContains(t, err, reply.want)
 					if reply.name == "denied" {
@@ -130,13 +130,13 @@ func TestManagementCommandFailures1060(t *testing.T) {
 	}
 }
 
-func TestCredentialLifecycle1060(t *testing.T) {
+func TestCLIKeyAndPATLifecycleUsesScopedCredentialsAndOneTimeSecrets(t *testing.T) {
 	for _, tc := range []struct{ command, path, sort, collection, token string }{
 		{"api-key", "/organizations/acme/api-keys", "api_key_name", "api_keys", "fixture-manager-key"},
 		{"user personal-access-token", "/users/profile/personal-access-tokens", "personal_access_token_name", "personal_access_tokens", "fixture-manager-pat"},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
-			runtime := isolatedRuntime1060(t)
+			runtime := isolatedCredentialCommandRuntime(t)
 			t.Setenv("BRAIDPLANE_ORG", "acme")
 			t.Setenv("BRAIDPLANE_API_KEY", "fixture-manager-key")
 			t.Setenv("BRAIDPLANE_PAT", "fixture-manager-pat")
@@ -165,7 +165,7 @@ func TestCredentialLifecycle1060(t *testing.T) {
 					}))
 					t.Cleanup(server.Close)
 					t.Setenv("BRAIDPLANE_SERVER_URL", server.URL)
-					out, err := runCommand1060(t, runtime, tc.command+" "+step.args)
+					out, err := runCLIWithCredentialLeakChecks(t, runtime, tc.command+" "+step.args)
 					require.NoError(t, err)
 					require.Equal(t, int32(1), calls.Load())
 					if step.want == "" {
@@ -179,7 +179,7 @@ func TestCredentialLifecycle1060(t *testing.T) {
 	}
 }
 
-func TestCredentialChanges1060(t *testing.T) {
+func TestCLIKeyAndPATRequestsPreserveExplicitExpirationAndClearing(t *testing.T) {
 	const pat = "user personal-access-token "
 	const expiration = "2030-01-02T03:04:05Z"
 	for _, tc := range []struct{ command, body string }{
@@ -190,7 +190,7 @@ func TestCredentialChanges1060(t *testing.T) {
 		{"api-key create --name new --role viewer --expires-at " + expiration, `{"name":"new","role":"viewer","expires_at":"2030-01-02T03:04:05Z"}`},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
-			runtime := isolatedRuntime1060(t)
+			runtime := isolatedCredentialCommandRuntime(t)
 			t.Setenv("BRAIDPLANE_ORG", "acme")
 			t.Setenv("BRAIDPLANE_PAT", "fixture-manager-pat")
 			t.Setenv("BRAIDPLANE_API_KEY", "fixture-manager-key")
@@ -206,15 +206,15 @@ func TestCredentialChanges1060(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			t.Setenv("BRAIDPLANE_SERVER_URL", server.URL)
-			out, err := runCommand1060(t, runtime, tc.command)
+			out, err := runCLIWithCredentialLeakChecks(t, runtime, tc.command)
 			require.NoError(t, err)
 			require.Contains(t, out, "new")
 		})
 	}
 }
 
-func TestManagementFlagValidation1060(t *testing.T) {
-	runtime := isolatedRuntime1060(t)
+func TestCLICredentialAndAlertFlagsFailBeforeRequests(t *testing.T) {
+	runtime := isolatedCredentialCommandRuntime(t)
 	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) { t.Error("invalid flags reached API") }))
 	t.Cleanup(server.Close)
 	t.Setenv("BRAIDPLANE_SERVER_URL", server.URL)
@@ -251,7 +251,7 @@ func TestManagementFlagValidation1060(t *testing.T) {
 		{"alert destination create --name ops --type slack", "set --connection-slug"},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
-			out, err := runCommand1060(t, runtime, tc.command)
+			out, err := runCLIWithCredentialLeakChecks(t, runtime, tc.command)
 			require.Empty(t, out)
 			require.ErrorContains(t, err, tc.want)
 		})

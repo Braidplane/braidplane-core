@@ -12,12 +12,12 @@ import (
 	api "github.com/Braidplane/braidplane-core/cli/apiclient"
 )
 
-func responseClient1060(t *testing.T, status int, contentType, body string) *cliAPIClient {
+func newCLIClientWithStaticResponse(t *testing.T, status int, contentType, body string) *cliAPIClient {
 	t.Helper()
-	return readerClient1060(t, status, contentType, strings.NewReader(body))
+	return newCLIClientWithResponseReader(t, status, contentType, strings.NewReader(body))
 }
 
-func readerClient1060(t *testing.T, status int, contentType string, body io.Reader) *cliAPIClient {
+func newCLIClientWithResponseReader(t *testing.T, status int, contentType string, body io.Reader) *cliAPIClient {
 	t.Helper()
 	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{Request: r, StatusCode: status, Header: http.Header{"Content-Type": {contentType}}, Body: io.NopCloser(body)}, nil
@@ -27,7 +27,7 @@ func readerClient1060(t *testing.T, status int, contentType string, body io.Read
 	return &cliAPIClient{openapi: client, organization: "acme"}
 }
 
-func TestSharedClientRejectsUnusableResponses1060(t *testing.T) {
+func TestCLIClientRejectsProxyErrorsMissingPayloadsAndInterruptedReads(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 
@@ -121,7 +121,7 @@ func TestSharedClientRejectsUnusableResponses1060(t *testing.T) {
 		{"exportSecurityAuditEvents", http.StatusOK, func(c *cliAPIClient) (any, error) { return c.exportSecurityAuditEvents(ctx, nil) }},
 	} {
 		t.Run(op.name, func(t *testing.T) {
-			c := responseClient1060(t, http.StatusBadGateway, "text/plain", "private proxy diagnostics")
+			c := newCLIClientWithStaticResponse(t, http.StatusBadGateway, "text/plain", "private proxy diagnostics")
 			result, err := op.call(c)
 			require.Nil(t, result)
 			require.ErrorContains(t, err, "status 502")
@@ -129,13 +129,13 @@ func TestSharedClientRejectsUnusableResponses1060(t *testing.T) {
 
 			// A nominally successful HTML page must never become an empty resource.
 			if op.success != http.StatusNoContent && op.name != "exportSecurityAuditEvents" {
-				c = responseClient1060(t, op.success, "text/html", "<html>login</html>")
+				c = newCLIClientWithStaticResponse(t, op.success, "text/html", "<html>login</html>")
 				result, err = op.call(c)
 				require.Nil(t, result)
 				require.ErrorContains(t, err, "missing")
 			}
 
-			c = readerClient1060(t, op.success, "application/json", iotest.ErrReader(io.ErrUnexpectedEOF))
+			c = newCLIClientWithResponseReader(t, op.success, "application/json", iotest.ErrReader(io.ErrUnexpectedEOF))
 			result, err = op.call(c)
 			require.Nil(t, result)
 			require.ErrorContains(t, err, io.ErrUnexpectedEOF.Error())
@@ -143,22 +143,22 @@ func TestSharedClientRejectsUnusableResponses1060(t *testing.T) {
 	}
 }
 
-func TestTriggerSecretIssuanceMismatch1060(t *testing.T) {
+func TestCLITriggerCreationRejectsMismatchedWebhookSecretIssuance(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	c := responseClient1060(t, http.StatusCreated, "application/json", "{}")
+	c := newCLIClientWithStaticResponse(t, http.StatusCreated, "application/json", "{}")
 	_, err := c.createPipelineTrigger(ctx, "orders", "prod", api.NewPipelineTrigger{Type: api.PipelineTriggerTypeWebhook})
 	require.ErrorContains(t, err, "missing webhook secret")
-	c = responseClient1060(t, http.StatusCreated, "application/json", `{"webhook_secret":{"secret":"private-value"}}`)
+	c = newCLIClientWithStaticResponse(t, http.StatusCreated, "application/json", `{"webhook_secret":{"secret":"private-value"}}`)
 	_, err = c.createPipelineTrigger(ctx, "orders", "prod", api.NewPipelineTrigger{Type: api.PipelineTriggerTypeSchedule})
 	require.ErrorContains(t, err, "schedule trigger included a webhook secret")
 	require.NotContains(t, err.Error(), "private-value")
 }
 
-func TestAccountResponseFields1060(t *testing.T) {
+func TestCLIAccountClientDecodesOrganizationsAndInvitations(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	client := responseClient1060(t, http.StatusOK, "application/json", `{"organizations":[{"slug":"acme"}],"next_cursor":"page-two"}`)
+	client := newCLIClientWithStaticResponse(t, http.StatusOK, "application/json", `{"organizations":[{"slug":"acme"}],"next_cursor":"page-two"}`)
 	orgs, err := client.listOrganizations(ctx, nil)
 	require.NoError(t, err)
 	require.Len(t, orgs.Organizations, 1)
@@ -166,24 +166,24 @@ func TestAccountResponseFields1060(t *testing.T) {
 	require.NotNil(t, orgs.NextCursor)
 	require.Equal(t, "page-two", *orgs.NextCursor)
 
-	client = responseClient1060(t, http.StatusCreated, "application/json", `{"slug":"new-org"}`)
+	client = newCLIClientWithStaticResponse(t, http.StatusCreated, "application/json", `{"slug":"new-org"}`)
 	org, err := client.createOrganization(ctx, api.NewOrganization{Name: "New org"})
 	require.NoError(t, err)
 	require.Equal(t, "new-org", org.Slug)
-	client = responseClient1060(t, http.StatusNoContent, "", "")
+	client = newCLIClientWithStaticResponse(t, http.StatusNoContent, "", "")
 	require.NoError(t, client.updateOrganization(ctx, api.UpdateOrganization{Name: "Renamed"}))
 
-	client = responseClient1060(t, http.StatusOK, "application/json", `{"invitations":[{"slug":"invite"}]}`)
+	client = newCLIClientWithStaticResponse(t, http.StatusOK, "application/json", `{"invitations":[{"slug":"invite"}]}`)
 	invitations, err := client.listMyMemberInvitations(ctx, nil)
 	require.NoError(t, err)
 	require.Len(t, invitations.Invitations, 1)
 	require.Equal(t, "invite", invitations.Invitations[0].Slug)
 
-	client = responseClient1060(t, http.StatusOK, "application/json", `{"invitation":{"slug":"invite","organization_slug":"acme"}}`)
+	client = newCLIClientWithStaticResponse(t, http.StatusOK, "application/json", `{"invitation":{"slug":"invite","organization_slug":"acme"}}`)
 	accepted, err := client.acceptMyMemberInvitation(ctx, "acme", "invite")
 	require.NoError(t, err)
 	require.Equal(t, "acme", accepted.Invitation.OrganizationSlug)
-	client = responseClient1060(t, http.StatusOK, "application/json", `{"slug":"other","organization_slug":"acme"}`)
+	client = newCLIClientWithStaticResponse(t, http.StatusOK, "application/json", `{"slug":"other","organization_slug":"acme"}`)
 	declined, err := client.declineMyMemberInvitation(ctx, "acme", "other")
 	require.NoError(t, err)
 	require.Equal(t, "other", declined.Slug)
