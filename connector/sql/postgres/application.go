@@ -40,7 +40,7 @@ func (p ReportingSelect) Matches(statement json.RawMessage) bool {
 	if !seen[p.Key] {
 		return false
 	}
-	expected := "SELECT \"" + strings.Join(p.Columns, "\", \"") + "\" FROM \"" + p.Schema + "\".\"" + p.Table + "\""
+	expected := "SELECT \"" + strings.Join(p.Columns, "\", \"") + "\" FROM ONLY \"" + p.Schema + "\".\"" + p.Table + "\""
 	filters := make([]string, 0, len(p.Filters))
 	for _, name := range p.Filters {
 		if !seen[name] {

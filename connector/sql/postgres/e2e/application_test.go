@@ -38,7 +38,7 @@ func TestApplicationReportingRole(t *testing.T) {
 	ctx = postgres.WithReportingSelect(ctx, plan)
 	ctx = providercall.WithCheck(ctx, func(context.Context) error { return nil })
 	read := func(category string) (*int, error) {
-		rows, err := executeSQLWithLimits(ctx, c, `SELECT "id", "category" FROM "`+name+`"."sales" WHERE "category" = {{category}} ORDER BY "id"`, map[string]any{"category": category}, types.ExecutionLimits{ReadOnly: true})
+		rows, err := executeSQLWithLimits(ctx, c, `SELECT "id", "category" FROM ONLY "`+name+`"."sales" WHERE "category" = {{category}} ORDER BY "id"`, map[string]any{"category": category}, types.ExecutionLimits{ReadOnly: true})
 		if err != nil {
 			return nil, err
 		}
@@ -54,7 +54,7 @@ func TestApplicationReportingRole(t *testing.T) {
 	drift := plan
 	drift.Columns = []string{"id", "sales"}
 	drift.Filters = nil
-	_, err = executeSQLWithLimits(postgres.WithReportingSelect(ctx, drift), c, `SELECT "id", "sales" FROM "`+name+`"."sales" ORDER BY "id"`, nil, types.ExecutionLimits{ReadOnly: true})
+	_, err = executeSQLWithLimits(postgres.WithReportingSelect(ctx, drift), c, `SELECT "id", "sales" FROM ONLY "`+name+`"."sales" ORDER BY "id"`, nil, types.ExecutionLimits{ReadOnly: true})
 	require.Error(t, err)
 	run("GRANT UPDATE ON " + name + ".sales TO " + name)
 	_, err = read("sale")

@@ -31,7 +31,7 @@ func (r ApplicationReview) Confirm(delegated, browser context.Context, txm postg
 	direct := a
 	direct.Source = SourceSession
 	direct.CredentialRevision = ""
-	if direct.Check(browser, policy) != nil || a.CheckCurrent(delegated, txm, policy) != nil ||
+	if direct.CheckCurrent(browser, txm, policy) != nil || a.CheckCurrent(delegated, txm, policy) != nil ||
 		!time.Now().Before(r.Expires) {
 		return ErrApplicationUnavailable
 	}

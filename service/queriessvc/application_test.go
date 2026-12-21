@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -60,12 +61,12 @@ func TestReadApplication(t *testing.T) {
 		require.NoError(t, err)
 		return data
 	}
-	const sql = `SELECT "id", "category" FROM "finance"."sales" WHERE "category" = {{category}} ORDER BY "id"`
+	const sql = `SELECT "id", "category" FROM ONLY "finance"."sales" WHERE "category" = {{category}} ORDER BY "id"`
 	repo := &runtimeCredentialQueryRepo{query: &queries.Query{Slug: "total", Data: saved(sql)}, params: []*queries.QueryParameter{{Name: "category", DataType: "text", IsRequired: true}}}
 	sources := &applicationSources{source: ds}
 	s := &service{
 		txm: testutil.FakeTransactionManager{}, repo: repo, datasourcesSvc: sources,
-		credentials: &recordingCredentialService{payload: []byte(`{"username":"reports","password":"fixture"}`)},
+		credentials: &recordingCredentialService{version: "first", payload: []byte(`{"username":"reports","password":"fixture"}`)},
 		limits:      ExecutionLimits{QueryTimeout: time.Minute, ConnectorTimeout: time.Minute, MaxResultRows: 20, MaxResponseBytes: 2 << 20, ConnectorConcurrencyPerDataSource: 2},
 	}
 	plan := ApplicationRead{
@@ -118,7 +119,22 @@ func TestReadApplication(t *testing.T) {
 	read(true, 1)
 	// One lookup at entry, one before dispatch and one before release.
 	require.Equal(t, 3, sources.calls)
-	for _, other := range []string{"DELETE FROM sales", sql + " FOR UPDATE", sql + "; SELECT 1", "SELECT now()", "WITH x AS (DELETE FROM sales) SELECT * FROM x"} {
+	creds := s.credentials.(*recordingCredentialService)
+	creds.version = ""
+	read(false, 1)
+	creds.version = "first"
+	checks := 0
+	plan.Current = func(context.Context) error {
+		checks++
+		if checks == 2 {
+			creds.version = "rotated"
+		}
+		return nil
+	}
+	read(false, 1)
+	require.Equal(t, 2, checks)
+	plan.Current = func(context.Context) error { return nil }
+	for _, other := range []string{strings.Replace(sql, "FROM ONLY", "FROM", 1), "DELETE FROM sales", sql + " FOR UPDATE", sql + "; SELECT 1", "SELECT now()", "WITH x AS (DELETE FROM sales) SELECT * FROM x"} {
 		repo.query.Data = saved(other)
 		plan.QueryDigest = ApplicationQueryDigest(repo.query.Data, []*QueryParameter{{Name: "category", DataType: ParameterDataTypeText, IsRequired: true}})
 		read(false, 1)

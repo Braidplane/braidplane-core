@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
@@ -85,6 +86,13 @@ func TestApplicationProposalRevocation(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, a.CheckCurrent(delegated, txm, policy))
+	session := a
+	session.Source = authorization.SourceSession
+	review := authorization.ApplicationReview{Access: a, Digest: "draft", Expires: time.Now().Add(time.Minute)}
+	browser := postgres.WithTransactionChecks(ctx)
+	require.NoError(t, review.Confirm(delegated, browser, txm, policy, session, "draft"))
+	postgres.AddTransactionCheck(browser, func(context.Context, postgres.DBTX) error { return authorization.ErrApplicationUnavailable })
+	require.ErrorIs(t, review.Confirm(delegated, browser, txm, policy, session, "draft"), authorization.ErrApplicationUnavailable)
 	require.NoError(t, txm.RunInTx(delegated, func(ctx context.Context, tx postgres.DBTX) error {
 		return a.SaveProposalDelegation(ctx, tx, job, request)
 	}))

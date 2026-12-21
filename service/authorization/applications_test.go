@@ -123,7 +123,7 @@ func TestApplicationHistoricalComparison(t *testing.T) {
 	side := func(name slug.Slug) ApplicationAttempt {
 		return ApplicationAttempt{
 			Mode: "ordinary", Producer: appTarget("pipelines", "load"), Run: appTarget("runs", name),
-			Sources: []ApplicationBinding{a.Live[0], {Source: appTarget("datasources", name)}}, Triggers: []ApplicationTarget{appTarget("pipeline_triggers", "scheduled")},
+			Bindings: []ApplicationBinding{a.Live[0]}, Sources: []ApplicationTarget{appTarget("datasources", name)}, Triggers: []ApplicationTarget{appTarget("pipeline_triggers", "scheduled")},
 		}
 	}
 	a.Attempts = []ApplicationAttempt{side("from"), side("to")}
@@ -154,6 +154,10 @@ func TestApplicationHistoricalComparison(t *testing.T) {
 		require.ErrorIs(t, a.Check(t.Context(), svc), ErrApplicationUnavailable)
 	}
 	a.Attempts = a.Attempts[1:]
+	require.NoError(t, a.Check(t.Context(), svc))
+	a.Attempts[0].Bindings[0].Query = ApplicationTarget{}
+	require.Error(t, a.Check(t.Context(), svc))
+	a.Attempts[0].Bindings = nil
 	require.NoError(t, a.Check(t.Context(), svc))
 	a.Attempts[0].Mode = "approved"
 	require.Error(t, a.Check(t.Context(), svc))

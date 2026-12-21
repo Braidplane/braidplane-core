@@ -99,7 +99,7 @@ func (s *service) ReadApplication(ctx context.Context, policy authorization.Serv
 	defer clear(credentials)
 	credentialPin = reference
 	var login pg.Credentials
-	if json.Unmarshal(credentials, &login) != nil || login.Username != plan.Select.Role || login.Password == "" || version != plan.ConfigDigest ||
+	if reference == "" || json.Unmarshal(credentials, &login) != nil || login.Username != plan.Select.Role || login.Password == "" || version != plan.ConfigDigest ||
 		deploymentplan.PinSource(ctx, source, version, reference) != nil || deploymentplan.Admit(ctx, source, reference) != nil {
 		return nil, denied
 	}

@@ -45,6 +45,7 @@ func (r applicationRule) needs(action model.Action) bool { return slices.Contain
 func (r applicationRule) project() bool {
 	return r.needs(model.Create) || r.needs(model.Update) || r.needs(model.ActionPublish)
 }
+
 func (r applicationRule) repository() bool {
 	return r.needs(model.Update) || r.needs(model.ActionPublish) && r.needs(model.ActionMetadata)
 }
@@ -113,7 +114,8 @@ type ApplicationBinding struct {
 type ApplicationAttempt struct {
 	Mode          string
 	Producer, Run ApplicationTarget
-	Sources       []ApplicationBinding
+	Bindings      []ApplicationBinding
+	Sources       []ApplicationTarget // Sources without a saved query.
 	Triggers      []ApplicationTarget
 }
 
@@ -245,16 +247,17 @@ func (a ApplicationAccess) walk(visit func(Input) bool) error {
 	}
 	for _, side := range a.Attempts {
 		producerID = side.Producer.ID
-		if side.Mode != "ordinary" || len(side.Sources) == 0 || !check(side.Producer, "pipelines", model.ResourcePipelines, model.Read) ||
+		if side.Mode != "ordinary" || len(side.Bindings)+len(side.Sources) == 0 || !check(side.Producer, "pipelines", model.ResourcePipelines, model.Read) ||
 			!check(side.Run, "runs", model.ResourcePipelines, model.Read) {
 			return ErrApplicationUnavailable
 		}
-		for _, b := range side.Sources {
-			if b.Query == (ApplicationTarget{}) {
-				if !check(b.Source, "datasources", model.ResourceDataSources, model.Read) {
-					return ErrApplicationUnavailable
-				}
-			} else if !binding(b) {
+		for _, b := range side.Bindings {
+			if !binding(b) {
+				return ErrApplicationUnavailable
+			}
+		}
+		for _, source := range side.Sources {
+			if !check(source, "datasources", model.ResourceDataSources, model.Read) {
 				return ErrApplicationUnavailable
 			}
 		}
