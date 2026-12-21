@@ -62,24 +62,32 @@ func applicationFixture(t *testing.T) (ApplicationProposal, *applicationGuard, f
 	dir := t.TempDir()
 	appGit(t, dir, "init", "-b", "main")
 	root := "applications/sales"
-	require.NoError(t, os.MkdirAll(filepath.Join(dir, root), 0700))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, root), 0o700))
 	for name, content := range map[string]string{"application.yaml": "metrics: [{file: metrics.yaml}]\r\n", "metrics.yaml": "old", "other.yaml": "keep"} {
-		require.NoError(t, os.WriteFile(filepath.Join(dir, root, name), []byte(content), 0600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, root, name), []byte(content), 0o600))
 	}
 	require.NoError(t, os.Symlink("metrics.yaml", filepath.Join(dir, root, "link.yaml")))
 	appGit(t, dir, "add", ".")
 	appGit(t, dir, "-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-m", "base")
-	p := ApplicationProposal{Organization: "org", Project: "project", Member: "author", DataSource: "repo", JobID: 42, GrantID: "grant", CredentialHash: appHash("original"),
+	p := ApplicationProposal{
+		Organization: "org", Project: "project", Member: "author", DataSource: "repo", JobID: 42, GrantID: "grant", CredentialHash: appHash("original"),
 		Root: root, BaseBranch: "main", BaseCommit: strings.TrimSpace(appGit(t, dir, "rev-parse", "HEAD")), Branch: "braidplane/applications/sales", AdmittedUnix: 1797800000,
-		Authority: model.PipelineProposalAuthorityPayload{ID: 1, PublicationMode: model.PipelineProposalModeRepositoryCredential, AuthoritySource: "git_data_source_credential", ExecutingPrincipalDisplay: "Git connection",
+		Authority: model.PipelineProposalAuthorityPayload{
+			ID: 1, PublicationMode: model.PipelineProposalModeRepositoryCredential, AuthoritySource: "git_data_source_credential", ExecutingPrincipalDisplay: "Git connection",
 			GitConfigurationHash: "config", GitRepository: dir, GitBaseRef: "refs/heads/main",
-			GitDataSourceSlug: "repo", GitCredentialSlug: "key", GitCredentialRevision: "first"},
-		Files: []repostore.ProposalFile{{Path: "application.yaml", BeforeSHA256: appHash("metrics: [{file: metrics.yaml}]\r\n")},
+			GitDataSourceSlug: "repo", GitCredentialSlug: "key", GitCredentialRevision: "first",
+		},
+		Files: []repostore.ProposalFile{
+			{Path: "application.yaml", BeforeSHA256: appHash("metrics: [{file: metrics.yaml}]\r\n")},
 			{Path: "metrics.yaml", BeforeSHA256: appHash("old"), Content: []byte("new\r\n")},
-			{Path: "pages/home.json", Content: []byte("{}")}}}
-	auth := &datasourcessvc.GitDataSourceAuth{RepoURL: dir, GitWritable: true, Provider: "git",
+			{Path: "pages/home.json", Content: []byte("{}")},
+		},
+	}
+	auth := &datasourcessvc.GitDataSourceAuth{
+		RepoURL: dir, GitWritable: true, Provider: "git",
 		GitConfigurationHash: "config", GitCredentialSlug: "key", GitCredentialRevision: "first",
-		GitDataSourceSlug: "repo", DefaultBranch: "main"}
+		GitDataSourceSlug: "repo", DefaultBranch: "main",
+	}
 	digest, err := p.Digest()
 	require.NoError(t, err)
 	return p, &applicationGuard{saved: digest}, fakeGitAuthResolver{resolveFn: func(context.Context, slug.Slug, slug.Slug) (*datasourcessvc.GitDataSourceAuth, error) {
