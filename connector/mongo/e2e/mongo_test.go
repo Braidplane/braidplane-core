@@ -1219,8 +1219,10 @@ func TestCaptureRejectsStandaloneMongoDB(t *testing.T) {
 	limits := types.ExecutionLimits{ReadOnly: true, ConnectorTimeout: 5 * time.Second, MaxResultRows: 1, MaxResponseBytes: 4096}
 	snapshot, err := conn.ReadCollectionSnapshot(ctx, "items", nil, limits)
 	require.ErrorIs(t, err, xerror.SourceQueryInvalid())
+	require.ErrorContains(t, err, "require a replica set")
 	require.Nil(t, snapshot)
 	changes, err := conn.ReadCollectionChanges(ctx, "items", mongoconnector.ChangePosition{}, limits)
 	require.ErrorIs(t, err, xerror.SourceQueryInvalid())
+	require.ErrorContains(t, err, "require a replica set")
 	require.Nil(t, changes)
 }
