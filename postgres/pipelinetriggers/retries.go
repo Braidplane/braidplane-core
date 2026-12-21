@@ -223,7 +223,7 @@ func (r TriggerRetryAttemptRecord) AttemptSlug() (slug.Slug, error) {
 		return "", xerror.InvalidInput(xerror.PipelineTrigger).
 			Detail("retry root_run_slug is required")
 	}
-	return slug.FromName("retry-" + r.RootRunSlug.String() + "-" + strconv.Itoa(r.AttemptNumber))
+	return slug.New("retry-" + retryRootSegment(r.RootRunSlug) + "-" + strconv.Itoa(r.AttemptNumber))
 }
 
 // retryAttemptFromRecord hydrates the worker projection from the values just persisted.

@@ -8413,7 +8413,15 @@ WITH eligible AS (
     LEFT JOIN pipeline_webhook_deliveries delivery
         ON delivery.id = run.source_webhook_delivery_id
         AND delivery.project_environment_id = obligation.project_environment_id
-        AND delivery.attempt_number = run.source_attempt_number
+        -- An old queue entry can outlive its intake. Only that specific
+        -- refusal closes the previous admitted attempt of the same delivery.
+        AND CASE WHEN delivery.decision_reason = 'queued_run_slug_reserved' THEN
+                delivery.attempt_number > 1
+                AND delivery.attempt_number - 1 = run.source_attempt_number
+                AND delivery.run_slug = obligation.root_run_slug
+                AND run.source_type = 'webhook'
+                AND run.pipeline_slug = delivery.pipeline_slug
+            ELSE delivery.attempt_number = run.source_attempt_number END
         AND delivery.status = 'failed'
         AND delivery.decision_reason IS DISTINCT FROM 'retryable_failure_kind'
     WHERE obligation.resolved_at IS NULL AND NOT obligation.excluded AND NOT obligation.outcome_uncertain

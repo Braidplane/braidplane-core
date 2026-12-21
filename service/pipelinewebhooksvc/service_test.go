@@ -235,7 +235,7 @@ func TestRetiredDeliveryRunFailsOnceWithoutExecuting(t *testing.T) {
 	require.NoError(t, svc.ExecuteDelivery(t.Context(), args))
 	require.Equal(t, 1, repo.markRunningCalls)
 	require.Equal(t, "failed", repo.completed.Status)
-	require.Equal(t, "execution_rejected", repo.completed.DecisionReason)
+	require.Equal(t, "queued_run_slug_reserved", repo.completed.DecisionReason)
 	require.Zero(t, executor.latestCalls)
 	require.Len(t, producer.jobs, 1)
 	require.True(t, producer.jobs[0].Cleanup)

@@ -36,9 +36,10 @@ import (
 )
 
 const (
-	MaxDeliveryBodyBytes = pipelinerun.MaxEventInputBytes
-	deliveryFreshness    = 5 * time.Minute
-	envelopeLifetime     = 24 * time.Hour
+	MaxDeliveryBodyBytes  = pipelinerun.MaxEventInputBytes
+	deliveryFreshness     = 5 * time.Minute
+	envelopeLifetime      = 24 * time.Hour
+	queuedRunSlugReserved = "queued_run_slug_reserved"
 )
 
 var (
@@ -409,7 +410,7 @@ func safeDecisionReason(value *string) *string {
 		"invalid_version_policy", "execution_rejected", "execution_returned_no_run", "non_retryable_failure_kind",
 		"retryable_failure_kind", "retry_policy_disabled", "max_attempts_exhausted", "max_elapsed_exhausted",
 		"execution_envelope_expired", "operator_replay", "provider_outcome_uncertain",
-		"queued_authority_unavailable", "worker_ownership_lost", "run_slug_reserved":
+		"queued_authority_unavailable", "worker_ownership_lost", "run_slug_reserved", queuedRunSlugReserved:
 		return value
 	default:
 		fallback := "delivery_failed"
@@ -537,7 +538,7 @@ func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhook
 			return err
 		}
 		if retired {
-			return s.complete(ctx, args, "failed", "platform", "execution_rejected", now, delivery.EnvelopeExpiresAt)
+			return s.complete(ctx, args, "failed", "platform", queuedRunSlugReserved, now, delivery.EnvelopeExpiresAt)
 		}
 		if !delivery.Resuming {
 			return s.executor.StartQueuedRun(ctx, delivery.Receiver.OrgSlug, delivery.Receiver.ProjectSlug, delivery.Receiver.EnvironmentSlug, runSlug, now)
@@ -690,7 +691,7 @@ func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhook
 
 func (s *Service) complete(ctx context.Context, args jobs.PipelineWebhookDeliveryArgs, status, failureKind, decisionReason string, at, envelopeExpiresAt time.Time) error {
 	return authorization.RunQueuedPublication(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) error {
-		if status == "failed" {
+		if status == "failed" && decisionReason != queuedRunSlugReserved {
 			delivery, err := s.repo.GetIntake(ctx, tx, args.ReceiverID, args.DeliveryID)
 			if err != nil {
 				return err

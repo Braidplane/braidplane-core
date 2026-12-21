@@ -1050,6 +1050,7 @@ func TestService_TriggerRetryAttemptRetriesFailedRunTwice(t *testing.T) { // Sch
 			{err: xerror.Unexpected().Detail("warehouse unavailable again")},
 			{},
 			{err: xerror.Unexpected().Detail("next day failure")},
+			{err: xerror.Unexpected().Detail("failure before an interrupted retry")},
 		},
 	}
 	pipelineSvc := newScheduleE2EPipelineServiceWithQueryExecutor(t, pool, txm, store, eventProducer, queryExecutor, &fakes.DataSourceService{}, noopScheduleE2EPipelineRuntimeResolver{}, newTestProofLinks())
@@ -1394,6 +1395,82 @@ func TestService_TriggerRetryAttemptRetriesFailedRunTwice(t *testing.T) { // Sch
 			    OR (args->>'organization_slug'=$5 AND args->>'finalize_only'='true')`,
 			scheduleQueue, other, retryQueue, decisions[0].AttemptSlug, orgSlug).Scan(&count))
 		require.Zero(t, count, "no orphan jobs or recurring finalizations")
+	})
+
+	t.Run("a retired queued retry closes the last admitted failure", func(t *testing.T) {
+		ctx := t.Context()
+		before := queryExecutor.Snapshot()
+		next := now.Add(48 * time.Hour)
+		setScheduleTriggerTimes(t, pool, orgSlug, triggerSlug, next.Add(-time.Minute))
+		dispatch, err := scheduleSvc.DispatchDueSchedules(ctx, next)
+		require.NoError(t, err)
+		require.Equal(t, 1, dispatch.Enqueued)
+		args := fireArgs
+		args.ScheduledFireAt = next
+		require.NoError(t, scheduleSvc.ExecuteClaimedScheduleFire(ctx, args))
+		root := pipelineschedulesvc.ScheduleFireClaim{TriggerSlug: triggerSlug, ScheduledFireAt: next}.FireSlug()
+		decisions, err := triggerSvc.ListPipelineRunTriggerRetryAttempts(ctx, orgSlug, projectSlug, environmentSlug, root)
+		require.NoError(t, err)
+		require.Len(t, decisions, 1)
+		require.Equal(t, model.PipelineTriggerRetryAttemptStatusQueued, decisions[0].Status)
+		job := jobs.PipelineTriggerRetryExecutionArgs{
+			OrganizationSlug: orgSlug, ProjectSlug: projectSlug, EnvironmentSlug: environmentSlug,
+			RetryAttemptSlug: decisions[0].AttemptSlug, ScheduledAt: decisions[0].ScheduledAt,
+		}
+		var envID int64
+		require.NoError(t, pool.QueryRow(ctx, `
+			DELETE FROM pipeline_runs r USING projects p, organizations o
+			WHERE r.project_id=p.id AND p.organization_id=o.id AND o.slug=$1 AND p.slug=$2
+			    AND r.run_slug=$3 AND r.status='queued' RETURNING r.worker_job_id,r.project_environment_id`,
+			orgSlug, projectSlug, decisions[0].RunSlug).Scan(&job.WorkerJobID, &envID))
+		require.NoError(t, scheduleSvc.ExecuteTriggerRetryAttempt(ctx, job))
+		require.NoError(t, scheduleSvc.ExecuteTriggerRetryAttempt(ctx, job))
+		require.NoError(t, pipelinetriggers.NewRepository().ReconcileLogicalRunFinalizationsForSystem(ctx, pool))
+		var status, lastRun, reason string
+		require.NoError(t, pool.QueryRow(ctx, `SELECT status,final_attempt_run_slug,decision_reason
+			FROM pipeline_run_logical_closures WHERE project_environment_id=$1 AND root_run_slug=$2`,
+			envID, root).Scan(&status, &lastRun, &reason))
+		require.Equal(t, "failed", status)
+		require.Equal(t, root.String(), lastRun)
+		require.Equal(t, "execution_not_admitted", reason)
+		require.Equal(t, before+1, queryExecutor.Snapshot())
+	})
+
+	t.Run("long trigger names stay distinct alongside a retired fire", func(t *testing.T) {
+		ctx := t.Context()
+		next := now.Add(72 * time.Hour)
+		setScheduleTriggerTimes(t, pool, orgSlug, triggerSlug, next.Add(-time.Minute))
+		claim := pipelineschedulesvc.ScheduleFireClaim{
+			OrgSlug: orgSlug, ProjectSlug: projectSlug, EnvironmentSlug: environmentSlug,
+			TriggerSlug: triggerSlug, TriggerRevision: 1, ScheduledFireAt: next, ActualFireAt: next,
+			MisfireResult: model.PipelineTriggerScheduleMisfireResultOnTime,
+		}
+		claimed, err := pipelinetriggers.NewRepository().ClaimScheduleFire(ctx, pool, claim)
+		require.NoError(t, err)
+		require.True(t, claimed.Claimed)
+		var envID int64
+		require.NoError(t, pool.QueryRow(ctx, `
+			DELETE FROM pipeline_schedule_fires f USING project_environments pe,organizations o
+			WHERE f.project_environment_id=pe.id AND pe.organization_id=o.id AND o.slug=$1
+			    AND f.fire_slug=$2 RETURNING pe.id`, orgSlug, claimed.FireSlug).Scan(&envID))
+		for _, suffix := range []string{"a", "b"} {
+			sibling := trigger
+			sibling.Slug = must.Slug(strings.Repeat("x", 99) + suffix)
+			_, err := triggerSvc.CreatePipelineTrigger(ctx, orgSlug, projectSlug, environmentSlug, sibling, model.SystemEventActor())
+			require.NoError(t, err)
+			setScheduleTriggerTimes(t, pool, orgSlug, sibling.Slug, next.Add(-time.Minute))
+		}
+		result, err := scheduleSvc.DispatchDueSchedules(ctx, next)
+		require.NoError(t, err)
+		require.Equal(t, pipelineschedulesvc.DispatchResult{Scanned: 3, AlreadyClaimed: 1, Claimed: 2, Enqueued: 2}, result)
+		var distinct int
+		require.NoError(t, pool.QueryRow(ctx, `
+			SELECT count(DISTINCT r.run_slug)
+			FROM pipeline_schedule_fires f JOIN pipeline_runs r
+				ON (r.project_environment_id,r.run_slug)=(f.project_environment_id,f.fire_slug)
+			WHERE f.project_environment_id=$1 AND f.scheduled_fire_at=$2 AND f.fire_slug<>$3`,
+			envID, next, claimed.FireSlug).Scan(&distinct))
+		require.Equal(t, 2, distinct)
 	})
 }
 

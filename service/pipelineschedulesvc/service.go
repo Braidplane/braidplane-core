@@ -386,15 +386,12 @@ func (s *Service) ExecuteClaimedScheduleFire(
 			return intakeErr
 		}
 		if err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-			if err := s.markClaimedScheduleFireRunning(ctx, tx, fire, at); err != nil {
-				return err
-			}
 			// A pre-intake job may outlive its run. Close the owner in the
 			// claim transaction without starting a replacement or attempting effects.
 			if retired {
 				return s.completeExecutedFireTx(ctx, tx, fire, nil, pipelineruns.ErrRunSlugReserved)
 			}
-			return nil
+			return s.markClaimedScheduleFireRunning(ctx, tx, fire, at)
 		}); err != nil {
 			if xerror.Is(err, pipelinetriggers.ErrPipelineTriggerNotFound) {
 				return nil
@@ -498,13 +495,17 @@ func (s *Service) ExecuteTriggerRetryAttempt(
 			return intakeErr
 		}
 		if err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-			if err := s.markTriggerRetryRunning(ctx, tx, attempt, at); err != nil {
+			if !retired {
+				return s.markTriggerRetryRunning(ctx, tx, attempt, at)
+			}
+			// Claim just the retry record. The previous failure is the last
+			// admitted run and needs a skipped decision to close its root.
+			if err := s.repo.MarkTriggerRetryAttemptRunning(ctx, tx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug, attempt.AttemptSlug); err != nil {
 				return err
 			}
-			if retired {
-				return s.completeRetryAttemptTx(ctx, tx, attempt, nil, pipelineruns.ErrRunSlugReserved)
-			}
-			return nil
+			summary := pipelineruns.ErrRunSlugReserved.Error()
+			return s.repo.CompleteTriggerRetryAttempt(ctx, tx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug,
+				attempt.AttemptSlug, model.PipelineTriggerRetryAttemptStatusSkipped, nil, &summary)
 		}); err != nil {
 			if xerror.Is(err, pipelinetriggers.ErrPipelineTriggerNotFound) {
 				return nil
@@ -681,7 +682,18 @@ func (s *Service) claimDueTrigger(
 		ActualFireAt:    now,
 		MisfireResult:   decision.misfireResult,
 	}
-	claimResult, err := s.repo.ClaimScheduleFire(ctx, tx, claim)
+	var claimResult ScheduleFireClaimResult
+	err = postgres.RunInSavepoint(ctx, tx, func(ctx context.Context, tx postgres.DBTX) error {
+		var claimErr error
+		claimResult, claimErr = s.repo.ClaimScheduleFire(ctx, tx, claim)
+		return claimErr
+	})
+	// A past claim can outlive its fire row or belong to an older trigger
+	// revision. Do not redispatch it or roll back the other tenants' jobs.
+	if xerror.Is(err, pipelinetriggers.ErrFireSlugTaken) {
+		result.AlreadyClaimed++
+		return claimedScheduleFire{}, false, nil
+	}
 	if err != nil {
 		return claimedScheduleFire{}, false, err
 	}
@@ -1162,7 +1174,7 @@ func BuildRetryAttempt(input RetryDecisionInput) (TriggerRetryAttemptRecord, boo
 		shouldEnqueue = false
 	}
 
-	runSlug, err := retryRunSlug(rootRunSlug, nextAttemptNumber)
+	runSlug, err := pipelinetriggers.RetryRunSlug(rootRunSlug, nextAttemptNumber)
 	if err != nil {
 		return TriggerRetryAttemptRecord{}, false, err
 	}
@@ -1244,11 +1256,6 @@ func retryMaxElapsedExceeded(
 		return false
 	}
 	return scheduledAt.Sub(startedAt) > time.Duration(*policy.MaxElapsedSeconds)*time.Second
-}
-
-// retryRunSlug derives the deterministic run slug reserved for a retry attempt.
-func retryRunSlug(rootRunSlug slug.Slug, attemptNumber int) (slug.Slug, error) {
-	return slug.FromName(fmt.Sprintf("%s-retry-%d", rootRunSlug, attemptNumber))
 }
 
 // completeRetryAttemptTx records terminal retry attempt execution state in the caller transaction.

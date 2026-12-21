@@ -102,6 +102,9 @@ func (r *repository) ClaimScheduleFire(
 		MisfireResult:   claim.MisfireResult.String(),
 	})
 	if err != nil {
+		if postgres.IsUniqueViolation(err, "pipeline_schedule_fires_project_environment_id_fire_slug_key") {
+			return ScheduleFireClaimResult{}, ErrFireSlugTaken.With(err)
+		}
 		return ScheduleFireClaimResult{}, xerror.Unexpected().With(err)
 	}
 	if !row.FireSlug.Valid || row.FireSlug.String == "" {

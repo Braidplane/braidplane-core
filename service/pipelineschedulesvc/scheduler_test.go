@@ -375,9 +375,10 @@ func TestRetiredTriggerRunsCloseOwnersWithoutExecuting(t *testing.T) {
 		RetryAttemptSlug: retry.AttemptSlug, ScheduledAt: retry.ScheduledAt, WorkerJobID: 12,
 	}))
 	require.Len(t, repo.completedRetryAttempts, 1)
-	require.Equal(t, model.PipelineTriggerRetryAttemptStatusFailed, repo.completedRetryAttempts[0].status)
+	require.Equal(t, model.PipelineTriggerRetryAttemptStatusSkipped, repo.completedRetryAttempts[0].status)
 	require.Equal(t, pipelineruns.ErrRunSlugReserved.Error(), *repo.completedRetryAttempts[0].errorSummary)
 	require.Empty(t, repo.retryAttempts)
+	require.Empty(t, executor.unadmittedFailures)
 	require.Empty(t, executor.calls)
 	require.Empty(t, executor.versionCalls)
 }

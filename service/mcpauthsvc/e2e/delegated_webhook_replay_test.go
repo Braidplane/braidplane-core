@@ -165,6 +165,36 @@ INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scop
 	}
 	worker := consumer.NewPipelineWebhookDeliveryWorker(service, slog.New(slog.DiscardHandler))
 	txm := postgres.NewTransactionManager(db)
+	t.Run("retired pre-intake webhook retry", func(t *testing.T) {
+		const root = "old-queued-webhook"
+		seed(t, root)
+		exec(t, `UPDATE pipeline_webhook_deliveries SET status='accepted',attempt_number=3,decision_reason='retryable_failure_kind'
+			WHERE receiver_id='replay-receiver' AND delivery_id=$1`, root)
+		exec(t, `INSERT INTO pipeline_runs(project_environment_id,project_id,api_version,pipeline_slug,
+                run_slug,source_environment_slug,status,duration_ms,step_slug,timeline,source_type,
+                source_webhook_delivery_id,source_root_run_slug,source_attempt_number)
+            SELECT d.project_environment_id,d.project_id,'v1',d.pipeline_slug,
+                CASE WHEN n=1 THEN d.run_slug ELSE d.run_slug||'-retry-'||n END,'replay-qa',
+                CASE WHEN n=3 THEN 'queued' ELSE 'failed' END,0,'','{}','webhook',d.id,d.run_slug,n
+            FROM pipeline_webhook_deliveries d CROSS JOIN generate_series(1,3) n
+            WHERE receiver_id='replay-receiver' AND delivery_id=$1`, root)
+		exec(t, "DELETE FROM pipeline_runs WHERE project_environment_id=971 AND run_slug=$1", root+"-retry-3")
+		args := jobs.PipelineWebhookDeliveryArgs{ReceiverID: "replay-receiver", DeliveryID: root, RunAttempt: 3}
+		require.NoError(t, db.QueryRow(t.Context(), `
+			INSERT INTO river_job(kind,queue,max_attempts,args) VALUES ($1,$2,1,$3) RETURNING id`,
+			args.Kind(), args.InsertOpts().Queue, args).Scan(&args.WorkerJobID))
+		require.NoError(t, service.ExecuteDelivery(t.Context(), args))
+		require.NoError(t, service.ExecuteDelivery(t.Context(), args))
+		_, err := scheduler.DispatchDueSchedules(t.Context(), time.Now().UTC())
+		require.NoError(t, err)
+		var status, lastRun, reason string
+		require.NoError(t, db.QueryRow(t.Context(), `
+			SELECT status,final_attempt_run_slug,decision_reason FROM pipeline_run_logical_closures
+			WHERE project_environment_id=971 AND root_run_slug=$1`, root).Scan(&status, &lastRun, &reason))
+		require.Equal(t, "failed", status)
+		require.Equal(t, root+"-retry-2", lastRun)
+		require.Equal(t, "queued_run_slug_reserved", reason)
+	})
 	for _, name := range []string{"allowed-retry", "revoked-retry", "retired-retry", "expired-during-run", "finalize-allowed", "finalize-expired", "permission-lost", "tampered-job", "changed-envelope", "changed-during-run", "legacy-queue"} {
 		t.Run(name, func(t *testing.T) {
 			seed(t, name)

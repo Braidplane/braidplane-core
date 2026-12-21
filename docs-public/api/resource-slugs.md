@@ -86,6 +86,12 @@ role slugs. If you supply a slug when creating an organization, role or query,
 a conflict now fails the request. Earlier versions could add a suffix to a
 slug you supplied.
 
+Read schedule fire and retry slugs from Core. New fires for trigger slugs
+longer than 69 characters use a digest of the full slug so two long names
+with the same prefix stay distinct. Existing fires and queued jobs keep their
+identifiers. New retries of long existing run slugs also leave room for the
+attempt number.
+
 The migration preserves existing slugs, names, grants and Proof fingerprints.
 It reserves current and archived slugs. It also recovers some deleted slugs
 from recorded and queued audit events, pending project cleanup jobs, completion
