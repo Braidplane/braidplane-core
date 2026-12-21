@@ -21,6 +21,9 @@ type Service interface {
 }
 
 type Input struct {
+	ExpectedOrganizationID, ExpectedPrincipalID                  string
+	ExpectedProjectID, ExpectedEnvironmentID, ExpectedAncestorID string
+
 	SessionAuthenticatedAt    time.Time      // Trusted session authentication time for sensitive self-service changes.
 	Operation                 string         // Registered action chosen by the server or trusted adapter.
 	CheckPurpose              string         // Named secondary check when the same permission protects multiple targets.

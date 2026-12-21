@@ -31,20 +31,29 @@ const (
 
 	// Additional global resources follow the tenant constants to preserve their values.
 	ResourceInstanceInventory // instance_inventory
+	ResourceApplications      // applications
 )
 
 // Action represents an authorization action type.
 type Action int
 
 const (
-	ActionUnknown Action = iota // unknown
-	ActionCreate                // create
-	ActionDelete                // delete
-	ActionRestore               // restore
-	ActionPurge                 // purge
-	ActionRead                  // read
-	ActionUpdate                // update
-	ActionExecute               // execute
+	ActionUnknown  Action = iota // unknown
+	ActionCreate                 // create
+	ActionDelete                 // delete
+	ActionRestore                // restore
+	ActionPurge                  // purge
+	ActionRead                   // read
+	ActionUpdate                 // update
+	ActionExecute                // execute
+	ActionMetadata               // metadata
+	ActionPreview                // preview
+	ActionPropose                // propose
+	ActionPublish                // publish
+	ActionView                   // view
+	ActionUse                    // use
+	ActionExport                 // export
+	ActionRetire                 // retire
 )
 
 const (

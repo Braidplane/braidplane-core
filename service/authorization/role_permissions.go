@@ -17,7 +17,7 @@ type RolePermissionOption struct {
 
 var rolePermissionOptions = func() map[string]RolePermissionOption {
 	resourceLabels := map[string]string{
-		"*": "All resources", "organizations": "Organizations", "members": "Members",
+		"applications": "Applications", "*": "All resources", "organizations": "Organizations", "members": "Members",
 		"roles": "Roles", "api_keys": "API keys", "projects": "Projects",
 		"environments": "Environments", "datasources": "Data sources", "queries": "Queries",
 		"pipelines": "Pipelines", "pipeline_triggers": "Pipeline triggers", "events": "Events",
@@ -25,7 +25,7 @@ var rolePermissionOptions = func() map[string]RolePermissionOption {
 		"alert_destinations": "Alert destinations",
 	}
 	actionLabels := map[string]string{
-		"*": "All actions", "create": "Create", "read": "Read", "update": "Update",
+		"metadata": "Inspect metadata", "preview": "Preview", "propose": "Propose", "publish": "Publish", "view": "View", "use": "Use", "export": "Export", "retire": "Retire", "*": "All actions", "create": "Create", "read": "Read", "update": "Update",
 		"delete": "Delete", "restore": "Restore", "purge": "Purge", "execute": "Execute",
 	}
 	options := make(map[string]RolePermissionOption)

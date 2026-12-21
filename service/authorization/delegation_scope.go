@@ -132,6 +132,14 @@ func DelegationScopeKeys(source Source) []string {
 
 // DelegationScopeKey returns the current mapping revision for an operation.
 func DelegationScopeKey(source Source, operation string) string {
+	// Internal mappings can be verified without offering them during consent.
+	// A real route changes the scope digest and requires fresh consent.
+	if _, ok := applicationRules[operation]; ok && source == SourceDelegatedUser {
+		op := operationRules[operation]
+		if op.route == "" && len(op.selectors) > 0 {
+			return delegationScopeKey(source, operation, op)
+		}
+	}
 	return delegatedScopeKeys[source][operation]
 }
 

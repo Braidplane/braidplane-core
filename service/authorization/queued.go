@@ -335,7 +335,7 @@ func resolveQueuedDelegation(ctx context.Context, tx postgres.DBTX, input Input)
 	binding.TargetID = facts.TargetID
 	binding.ProjectID = facts.ProjectID
 	binding.EnvironmentID = facts.EnvironmentID
-	binding.OperationScopeKey = delegatedScopeKeys[input.Source][input.Operation]
+	binding.OperationScopeKey = DelegationScopeKey(input.Source, input.Operation)
 	return binding, nil
 }
 
@@ -433,7 +433,7 @@ func reauthorizeQueuedOperationWithFacts(ctx context.Context, db postgres.DBTX, 
 	if binding.RequestDigest != digest {
 		return ErrQueuedDelegationDenied
 	}
-	scopeKey := delegatedScopeKeys[input.Source][input.Operation]
+	scopeKey := DelegationScopeKey(input.Source, input.Operation)
 	if input.OrgSlug == nil || *input.OrgSlug == "" || scopeKey == "" || binding.OperationScopeKey != scopeKey {
 		return ErrQueuedAuthorityLost
 	}

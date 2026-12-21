@@ -17,6 +17,7 @@ import (
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/tracing"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 )
 
 // ServiceWithLogging implements Service with method completion logging.
@@ -465,6 +466,35 @@ func (_d ServiceWithLogging) Purge(ctx context.Context, orgSlug slug.Slug, dsSlu
 		})
 	}()
 	err = _d._base.Purge(_ctx, orgSlug, dsSlug, querySlug, actor)
+	return
+}
+
+// ReadApplication implements Service.
+func (_d ServiceWithLogging) ReadApplication(ctx context.Context, policy authorization.Service, plan ApplicationRead, values map[string]any) (ma1 []map[string]any, err error) {
+	_startedAt := time.Now()
+	_ctx := ctx
+	_ctx, _span := tracing.StartMethodSpan(_ctx, tracing.MethodSpan{
+		Layer:     "service",
+		Package:   "service/queriessvc",
+		Interface: "Service",
+		Method:    "ReadApplication",
+	})
+	defer _span.End()
+	defer func() {
+		if err != nil {
+			tracing.RecordError(_span, err)
+		}
+		logging.LogMethodCompletion(_ctx, _d._logger, logging.MethodCompletion{
+			Layer:       "service",
+			Package:     "service/queriessvc",
+			Interface:   "Service",
+			Method:      "ReadApplication",
+			StartedAt:   _startedAt,
+			CompletedAt: time.Now(),
+			Err:         err,
+		})
+	}()
+	ma1, err = _d._base.ReadApplication(_ctx, policy, plan, values)
 	return
 }
 

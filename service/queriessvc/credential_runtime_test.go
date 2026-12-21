@@ -271,6 +271,7 @@ func TestExecuteStopsBeforeConnectorConstructionWhenRuntimeCredentialResolutionF
 }
 
 type recordingCredentialService struct {
+	version                             string
 	ConnectHTTPOAuthFn                  func(context.Context, credentialssvc.StartOAuthInstallParams) (*credentialssvc.ProviderConnectorInstall, error)
 	AcquireHTTPOAuthTestCredentialFn    func(context.Context, credentialssvc.HTTPOAuthApp) (credentialssvc.RuntimeCredential, error)
 	ConfigureHTTPOAuthAppFn             func(context.Context, credentialssvc.ConfigureHTTPOAuthAppParams) error
@@ -343,6 +344,7 @@ func (r *recordingCredentialService) ResolveRuntimeCredential(
 	return credentialssvc.RuntimeCredential{
 		Kind:          credentialssvc.CredentialKindOAuth2Grant,
 		PlaintextJSON: append([]byte(nil), r.payload...),
+		Version:       r.version,
 	}, nil
 }
 

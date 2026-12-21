@@ -4,6 +4,7 @@ default allow := false
 
 # New Core operations require an explicit permission mapping.
 tenant_actions := {
+    "applications": {"create", "update", "metadata", "preview", "propose", "publish", "view", "use", "export", "retire"},
     "organizations": {"read", "update", "delete"},
     "members": {"create", "read", "update", "delete"},
     "roles": {"create", "read", "update", "delete", "restore"},
@@ -49,7 +50,7 @@ binding_matches(binding) if {
 
 # Permission families sometimes cover children or collections with a different storage kind.
 target_resources := {
-    "projects": {"projects", "pipelines", "pipeline_triggers", "environments", "alert_policies"},
+    "projects": {"applications", "projects", "pipelines", "pipeline_triggers", "environments", "alert_policies"},
     "project_environments": {"projects", "pipelines", "pipeline_triggers", "environments", "alert_policies"},
 
     "datasources": {"datasources", "queries"},

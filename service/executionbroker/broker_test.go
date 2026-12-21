@@ -2814,3 +2814,26 @@ func TestUploadCleanupWarningSurvivesWorkerBoundary(t *testing.T) {
 		require.False(t, writegate.IsUndispatched(restored))
 	}
 }
+
+func TestApplicationSharesSourceAdmission(t *testing.T) {
+	cipher, err := crypto.NewAES256(make([]byte, 32))
+	require.NoError(t, err)
+	available := false
+	repo := &fakeRequestRepo{claimFound: &available}
+	b := &Broker{txm: fakeTXM{}, repo: repo, cipher: cipher}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	_, err = b.claimApplication(ctx, queriessvc.ConnectorExecutionRequest{
+		OrganizationSlug: "tenant", DataSourceSlug: "ledger", ConcurrencyLimit: 1, ConcurrencyQueueLimit: 2,
+		ConcurrencyQueueTimeout: time.Second, StatementJSON: []byte("private"),
+	})
+	require.ErrorIs(t, err, authorization.ErrApplicationUnavailable)
+	require.Equal(t, int64(1), int64(repo.claimCalls.Load()))
+	require.Equal(t, "ledger", repo.created.DataSourceSlug)
+	require.Equal(t, 1, repo.created.ConcurrencyLimit)
+	require.Equal(t, 2, repo.created.QueueCapacity)
+	require.Equal(t, kindQuery, repo.created.Kind)
+	marker, err := cipher.Decrypt(repo.created.RequestCiphertext)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"application":true}`, string(marker))
+}

@@ -121,6 +121,7 @@ func (l ExecutionLimits) connectorLimits() types.ExecutionLimits {
 
 // Service defines the interface for query business logic.
 type Service interface {
+	ReadApplication(ctx context.Context, policy authorization.Service, plan ApplicationRead, values map[string]any) ([]map[string]any, error)
 	ExecuteSnapshot(context.Context, slug.Slug, slug.Slug, contractplan.OperationContent, map[string]any, *pipelinerun.IncrementalCheckpointInput) (*result.ExecutionResult, *pipelinerun.IncrementalCheckpointObservation, error)
 
 	Create(
@@ -204,6 +205,7 @@ type service struct {
 // ConnectorExecutionRequest is the complete connector payload executed by a
 // worker. Remote implementations must encrypt it before persistence.
 type ConnectorExecutionRequest struct {
+	applicationRead     bool
 	MongoCapture        *mongoconnector.CaptureWindow `json:"mongo_capture,omitempty"`
 	WorkspaceVersion    *string                       `json:"workspace_version,omitempty"`
 	GitBranchCursor     *string                       `json:"git_branch_cursor,omitempty"`
@@ -445,7 +447,7 @@ func (e localConnectorExecutor) ExecuteConnector(
 	}
 	defer releaseAdmission()
 
-	if request.DelegatedQuery != nil || authorization.HasQueuedPublication(ctx) {
+	if request.DelegatedQuery != nil || authorization.HasQueuedPublication(ctx) || request.applicationRead {
 		if !providercall.HasCheck(ctx) {
 			return nil, authorization.ErrQueuedAuthorityLost
 		}
@@ -1205,6 +1207,7 @@ func (s *service) recordQueryEvent(
 }
 
 type preparedExecution struct {
+	applicationData    json.RawMessage
 	invoiceEventWindow *pipelinerun.IncrementalCheckpointInput
 	savedQuery         *DelegatedSavedQuery
 	savedQueryData     json.RawMessage
@@ -1250,6 +1253,7 @@ func (s *service) prepareSavedQueryExecution(
 		}
 
 		prepared = &preparedExecution{
+			applicationData: q.Data,
 			queryParams:     q.Parameters,
 			statementJSON:   statementJSON,
 			timeoutSeconds:  parseTimeoutSeconds(q.Data),
