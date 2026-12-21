@@ -26,7 +26,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
 
-func TestProvider1070SchemaContracts(t *testing.T) {
+func TestProviderAccessSchemaRoundTripAndInvalidPayloads(t *testing.T) {
 	for _, kind := range []model.DataSourceType{"postgres", "mongodb", "http", "git", "hubspot", "example-co/feed"} {
 		empty, err := emptySchemaForType(kind)
 		require.NoError(t, err)
@@ -72,16 +72,16 @@ func TestProvider1070SchemaContracts(t *testing.T) {
 	require.ErrorIs(t, err, ErrSchemaIntrospectionUnsupported)
 }
 
-func TestProvider1070RegisteredSchema(t *testing.T) {
+func TestProviderAccessRegisteredOperationsPreserveColumnMetadata(t *testing.T) {
 	got := registeredSchema("example-co/feed", []connector.ReadOperation{{Key: "orders", Label: "Orders", Columns: []connector.Field{{Key: "id", Label: "Identifier", Type: "string"}}}})
 	require.Equal(t, Schema[ObjectAPISchemaPayload]{SchemaTypeValue: SchemaTypeObjectAPI, Type: "example-co/feed", Payload: ObjectAPISchemaPayload{Objects: []SchemaObjectAPIObject{{
 		Name: "orders", Label: "Orders", Fields: []SchemaObjectAPIField{{Name: "id", Label: "Identifier", Type: "string"}}, Operations: []SchemaObjectAPIOperation{{Name: "orders", Label: "Orders"}},
 	}}}}, got)
 }
 
-func TestProvider1070WorkspaceRenewal(t *testing.T) {
-	s, ds, c := source1070(t)
-	ctx := delegated1070(t)
+func TestProviderAccessWorkspaceRenewalPinsRevisionAndAccount(t *testing.T) {
+	s, ds, c := newProviderAccessFixture(t)
+	ctx := delegatedProviderAccessContext(t)
 	ds.Type = model.DataSourceTypeGoogleWorkspace
 	ds.Config = []byte(`{"access_mode":"selected_files"}`)
 	ds.Credential.Provider = "google_workspace"
@@ -123,8 +123,8 @@ func TestProvider1070WorkspaceRenewal(t *testing.T) {
 	require.ErrorIs(t, err, authorization.ErrDelegatedAuthorizationChanged)
 }
 
-func TestProvider1070WorkspaceFailures(t *testing.T) {
-	s, ds, c := source1070(t)
+func TestProviderAccessWorkspaceDiscoveryAndConsentFailures(t *testing.T) {
+	s, ds, c := newProviderAccessFixture(t)
 	ctx := t.Context()
 	_, err := s.GetGoogleWorkspaceFile(ctx, "acme", "flows", "file")
 	require.ErrorIs(t, err, ErrInvalidInput)
@@ -161,8 +161,8 @@ func TestProvider1070WorkspaceFailures(t *testing.T) {
 	require.ErrorIs(t, err, ErrDataSourceNotFound)
 }
 
-func TestProvider1070SchemaPins(t *testing.T) {
-	s, ds, c := source1070(t)
+func TestProviderAccessSchemaImportRejectsExpiredAndMismatchedGrants(t *testing.T) {
+	s, ds, c := newProviderAccessFixture(t)
 	s.schemaRepo = testutil.NewFakeSchemaMetadataRepo()
 	ctx := t.Context()
 	version := schemaProviderVersion(ds)
@@ -197,8 +197,8 @@ func TestProvider1070SchemaPins(t *testing.T) {
 	require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
 }
 
-func TestProvider1070ConnectionFailures(t *testing.T) {
-	s, ds, c := source1070(t)
+func TestProviderAccessConnectionFailuresPreserveTypedErrors(t *testing.T) {
+	s, ds, c := newProviderAccessFixture(t)
 	ctx := t.Context()
 	_, err := StripeOAuthProvider([]byte(`{"mode":"invalid"}`))
 	require.ErrorIs(t, err, ErrInvalidInput)
@@ -245,7 +245,7 @@ func TestProvider1070ConnectionFailures(t *testing.T) {
 }
 
 // The test service allows fixture lookups and setup hooks, but cannot supply real provider results.
-func TestProvider1070NoopContract(t *testing.T) {
+func TestProviderAccessNoopServiceAllowsSetupButWithholdsResults(t *testing.T) {
 	s := NewNoopService()
 	ctx := t.Context()
 	org, source := slug.Slug("acme"), slug.Slug("flows")
@@ -303,8 +303,8 @@ func TestProvider1070NoopContract(t *testing.T) {
 	require.ErrorIs(t, err, ErrDelegatedSchemaUnavailable)
 }
 
-func TestProvider1070ConnectorDiscovery(t *testing.T) {
-	s, ds, _ := source1070(t)
+func TestProviderAccessSchemaDiscoveryHonorsCancellationAndRecordIdentity(t *testing.T) {
+	s, ds, _ := newProviderAccessFixture(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	_, err := s.projectStripeSchema(ctx)
@@ -331,8 +331,8 @@ func TestProvider1070ConnectorDiscovery(t *testing.T) {
 	require.Empty(t, flattenSourceSchema(Schema[SpreadsheetSchemaPayload]{SchemaTypeValue: SchemaTypeSpreadsheet}))
 }
 
-func TestProvider1070ConnectionPolicy(t *testing.T) {
-	s, ds, c := source1070(t)
+func TestProviderAccessConnectionPolicyRejectsInvalidSettings(t *testing.T) {
+	s, ds, c := newProviderAccessFixture(t)
 	ctx := t.Context()
 	_, err := s.CreateProvisioned(ctx, "acme", model.SystemEventActor(), &CreateParams{}, nil)
 	require.ErrorIs(t, err, ErrInvalidInput)
@@ -350,7 +350,7 @@ func TestProvider1070ConnectionPolicy(t *testing.T) {
 	_, err = s.connectionTimeoutConfig(ds, 30)
 	require.ErrorIs(t, err, connector.ErrConnectorUnavailable)
 	ds.Type = "google_workspace"
-	_, _, err = s.workspaceCredential(delegated1070(t), "acme", ds)
+	_, _, err = s.workspaceCredential(delegatedProviderAccessContext(t), "acme", ds)
 	require.ErrorIs(t, err, connector.ErrConnectorUnavailable)
 	s.connectorRegistry = nil
 	ds.Config = []byte(`{"access_mode":"selected_files"}`)
@@ -359,7 +359,7 @@ func TestProvider1070ConnectionPolicy(t *testing.T) {
 	c.resolveRuntimeFn = func(context.Context, credentialssvc.ResolveRuntimeCredentialParams) (credentialssvc.RuntimeCredential, error) {
 		return credentialssvc.RuntimeCredential{}, context.Canceled
 	}
-	_, _, err = s.workspaceCredential(delegated1070(t), "acme", ds)
+	_, _, err = s.workspaceCredential(delegatedProviderAccessContext(t), "acme", ds)
 	require.ErrorIs(t, err, context.Canceled)
 	ds.Type = "snowflake"
 	s.snowflakeWIFIssuer = "https://issuer.example"
@@ -375,8 +375,8 @@ func TestProvider1070ConnectionPolicy(t *testing.T) {
 	require.ErrorIs(t, err, ErrInvalidInput)
 }
 
-func TestProvider1070SchemaAttemptOwnership(t *testing.T) {
-	s, ds, _ := source1070(t)
+func TestProviderAccessSchemaImportChecksAttemptBeforeCredential(t *testing.T) {
+	s, ds, _ := newProviderAccessFixture(t)
 	ctx := t.Context()
 	schemaRepo := testutil.NewFakeSchemaMetadataRepo()
 	s.schemaRepo = schemaRepo
@@ -390,7 +390,7 @@ func TestProvider1070SchemaAttemptOwnership(t *testing.T) {
 	require.ErrorIs(t, s.verifySchemaProvider(ctx, args, "stale", false), ErrConnectionTestConflict)
 	schemaRepo.FindCurrentAttemptFn = nil
 	ds.Type = "github"
-	ds.Config = []byte(hub1070)
+	ds.Config = []byte(providerAccessGitHubConfig)
 	ds.Credential.Kind = "static_secret"
 	version := schemaProviderVersion(ds)
 	args.Provider = &jobs.SchemaImportProvider{GitHub: &model.GitHubFileReadBinding{InstallationID: 4, AccountID: 5}, ConfigDigest: schemaProviderConfig(ds), CredentialVersion: version}

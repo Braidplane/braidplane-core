@@ -23,21 +23,21 @@ import (
 )
 
 const (
-	lab1070 = `{"repository":{"id":"42","name":"flows","full_name":"team/flows","web_url":"https://gitlab.com/team/flows"},"base_path":"data"}`
-	hub1070 = `{"repository":{"id":"42","name":"flows","full_name":"team/flows","web_url":"https://github.com/team/flows"},"base_path":"data"}`
+	providerAccessGitLabConfig = `{"repository":{"id":"42","name":"flows","full_name":"team/flows","web_url":"https://gitlab.com/team/flows"},"base_path":"data"}`
+	providerAccessGitHubConfig = `{"repository":{"id":"42","name":"flows","full_name":"team/flows","web_url":"https://github.com/team/flows"},"base_path":"data"}`
 )
 
-func delegated1070(t *testing.T) context.Context {
+func delegatedProviderAccessContext(t *testing.T) context.Context {
 	p := authorization.DelegatedPrincipal{Organization: "acme", User: "reader"}
 	scope := authorization.DelegationScopeKey(p.Source(), authorization.OperationBindProjectGitLabRepositorySetupSource)
 	return authorization.WithDelegatedPrincipal(t.Context(), p, []string{scope}, func(context.Context, postgres.DBTX) error { return nil })
 }
 
-func source1070(t *testing.T) (*service, *repods.DataSource, *fakeCredentialService) {
+func newProviderAccessFixture(t *testing.T) (*service, *repods.DataSource, *fakeCredentialService) {
 	t.Helper()
 	expiry := time.Now().Add(time.Hour)
 	ds := &repods.DataSource{
-		Slug: "flows", Type: model.DataSourceTypeGitlab, IsActive: true, Config: []byte(lab1070), ReadOnly: true,
+		Slug: "flows", Type: model.DataSourceTypeGitlab, IsActive: true, Config: []byte(providerAccessGitLabConfig), ReadOnly: true,
 		Credential: &repods.CredentialMetadata{Slug: "grant", Status: "active", Kind: "oauth2_grant", Provider: "gitlab", Scopes: []string{"read_api", "read_repository"}, AccessTokenExpiresAt: &expiry, UpdatedAt: time.Now()},
 	}
 	ds.Credential.Account.ID = "17"
@@ -52,8 +52,8 @@ func source1070(t *testing.T) (*service, *repods.DataSource, *fakeCredentialServ
 	return &service{txm: testutil.FakeTransactionManager{}, repo: repo, credentials: creds}, ds, creds
 }
 
-func TestProvider1070GitLabAttachment(t *testing.T) {
-	s, ds, c := source1070(t)
+func TestProviderAccessGitLabAttachmentRejectsInvalidSourceAndGrant(t *testing.T) {
+	s, ds, c := newProviderAccessFixture(t)
 	attach := func() error {
 		return s.AttachOrganizationGitLabConnection(t.Context(), "acme", "flows", model.SystemEventActor())
 	}
@@ -62,7 +62,7 @@ func TestProvider1070GitLabAttachment(t *testing.T) {
 	ds.Type = model.DataSourceTypeGitlab
 	ds.Config = []byte("{}")
 	require.ErrorIs(t, attach(), ErrInvalidInput)
-	ds.Config = []byte(lab1070)
+	ds.Config = []byte(providerAccessGitLabConfig)
 	require.ErrorIs(t, attach(), credentialssvc.ErrCredentialNotFound)
 	var conn credentialssvc.OrganizationGitLabConnection
 	c.GetOrganizationGitLabConnectionFn = func(_ context.Context, org slug.Slug) (credentialssvc.OrganizationGitLabConnection, error) {
@@ -104,9 +104,9 @@ func TestProvider1070GitLabAttachment(t *testing.T) {
 	}
 }
 
-func TestProvider1070GitLabSetupReceipt(t *testing.T) {
-	s, _, c := source1070(t)
-	ctx := delegated1070(t)
+func TestProviderAccessGitLabSetupBindsReceiptAndCredentialVersion(t *testing.T) {
+	s, _, c := newProviderAccessFixture(t)
+	ctx := delegatedProviderAccessContext(t)
 	var b gitLabSetupSource
 	b.setup.Slug = "flows"
 	b.setup.Status = model.ProjectRepositorySetupStatusRepositoryCreated
@@ -166,13 +166,13 @@ func TestProvider1070GitLabSetupReceipt(t *testing.T) {
 	require.Equal(t, make([]byte, len(raw)), raw)
 }
 
-type branches1070 struct{ GitBranchExecutor }
+type delegatedBranchAdmissionExecutor struct{ GitBranchExecutor }
 
-func (branches1070) SupportsDelegatedGitBranchListing() bool { return true }
+func (delegatedBranchAdmissionExecutor) SupportsDelegatedGitBranchListing() bool { return true }
 
-func TestProvider1070DelegatedAdmission(t *testing.T) {
-	s, ds, _ := source1070(t)
-	ctx := delegated1070(t)
+func TestProviderAccessDelegatedGitAdmissionChecksExecutorSourceAndGrant(t *testing.T) {
+	s, ds, _ := newProviderAccessFixture(t)
+	ctx := delegatedProviderAccessContext(t)
 	attach := func() error {
 		return s.AttachOrganizationGitLabConnection(ctx, "acme", "flows", model.SystemEventActor())
 	}
@@ -183,7 +183,7 @@ func TestProvider1070DelegatedAdmission(t *testing.T) {
 	}
 	require.ErrorIs(t, attach(), connector.ErrConnectorUnavailable)
 	require.ErrorIs(t, list(), connector.ErrConnectorUnavailable)
-	s.gitBranchLister = branches1070{}
+	s.gitBranchLister = delegatedBranchAdmissionExecutor{}
 	ds.IsActive = false
 	require.ErrorIs(t, list(), authorization.ErrQueuedAuthorityLost)
 	ds.IsActive = true
@@ -195,7 +195,7 @@ func TestProvider1070DelegatedAdmission(t *testing.T) {
 	s.connectorRegistry = nil
 	ds.Config = []byte(`{"repository":{"id":"42"}}`)
 	require.ErrorIs(t, attach(), authorization.ErrQueuedAuthorityLost)
-	ds.Config = []byte(lab1070)
+	ds.Config = []byte(providerAccessGitLabConfig)
 	require.ErrorIs(t, attach(), authorization.ErrQueuedDelegationDenied)
 	require.ErrorIs(t, list(), authorization.ErrQueuedDelegationDenied)
 	req := DelegatedGitProjectSource{
@@ -232,25 +232,25 @@ func TestProvider1070DelegatedAdmission(t *testing.T) {
 	require.ErrorIs(t, prepare(), authorization.ErrQueuedDelegationDenied)
 }
 
-type hubManager1070 struct {
+type scopedGitHubTokenManager struct {
 	fakeGitHubAppManager
 	issue func(context.Context, slug.Slug, githubappsvc.ProposalTokenScope) (githubappsvc.InstallationToken, error)
 }
 
-func (m *hubManager1070) TokenForRepositoryRead(ctx context.Context, org slug.Slug, p githubappsvc.ProposalTokenScope) (githubappsvc.InstallationToken, error) {
+func (m *scopedGitHubTokenManager) TokenForRepositoryRead(ctx context.Context, org slug.Slug, p githubappsvc.ProposalTokenScope) (githubappsvc.InstallationToken, error) {
 	return m.issue(ctx, org, p)
 }
 
-func (m *hubManager1070) TokenForProposal(ctx context.Context, org slug.Slug, p githubappsvc.ProposalTokenScope) (githubappsvc.InstallationToken, error) {
+func (m *scopedGitHubTokenManager) TokenForProposal(ctx context.Context, org slug.Slug, p githubappsvc.ProposalTokenScope) (githubappsvc.InstallationToken, error) {
 	return m.issue(ctx, org, p)
 }
 
-func TestProvider1070GitHubRead(t *testing.T) {
-	s, ds, _ := source1070(t)
+func TestProviderAccessGitHubFileReadRechecksInstallationAccount(t *testing.T) {
+	s, ds, _ := newProviderAccessFixture(t)
 	ds.Type = model.DataSourceTypeGithub
-	ds.Config = []byte(hub1070)
+	ds.Config = []byte(providerAccessGitHubConfig)
 	ds.Credential.Kind = "static_secret"
-	m := &hubManager1070{}
+	m := &scopedGitHubTokenManager{}
 	s.githubApps = m
 	m.connection = &githubappsvc.Connection{InstallationID: 4, AccountID: 5, Repositories: []githubapps.RepositoryBinding{{ID: 42, FullName: "team/flows"}}}
 	token := githubappsvc.InstallationToken{
@@ -302,7 +302,7 @@ func TestProvider1070GitHubRead(t *testing.T) {
 	require.ErrorIs(t, providercall.Check(WithGitHubFileRead(t.Context(), ds.Config, version, nil)), authorization.ErrQueuedAuthorityLost)
 }
 
-func TestProvider1070BoundProjectRead(t *testing.T) {
+func TestProviderAccessProjectReadBindsManagedRemoteAndGrants(t *testing.T) {
 	ctx := providercall.WithCheck(t.Context(), func(context.Context) error { return nil })
 	b := &DelegatedGitProjectSource{Git: DelegatedGitBranchBinding{Operation: ImportODCSArtifactsOperation}}
 	auth := GitExecutionAuth{CredentialsJSON: []byte(`{"auth_type":"https","username":"oauth2","token":"synthetic"}`)}
@@ -323,7 +323,7 @@ func TestProvider1070BoundProjectRead(t *testing.T) {
 	b.PipelineDir = ""
 	bind(lost)
 	auth.DataSourceType = model.DataSourceTypeGithub
-	b.Git.Config = []byte(hub1070)
+	b.Git.Config = []byte(providerAccessGitHubConfig)
 	bind(lost)
 	auth.GitHubFileRead = &GitHubFileReadAccess{}
 	bind(lost)
@@ -332,20 +332,20 @@ func TestProvider1070BoundProjectRead(t *testing.T) {
 	auth.GitHubFileRead = nil
 	bind(lost)
 	auth.DataSourceType = model.DataSourceTypeGitlab
-	b.Git.Config = []byte(lab1070)
+	b.Git.Config = []byte(providerAccessGitLabConfig)
 	bind(lost)
 	auth.GitLabFileRead = &GitLabFileRead{AccountID: "17", DefaultBranch: "main"}
 	bind(nil)
 }
 
-func TestProvider1070GitLabRead(t *testing.T) {
-	s, ds, c := source1070(t)
+func TestProviderAccessGitLabFileReadChecksRenewalAndCloneDestination(t *testing.T) {
+	s, ds, c := newProviderAccessFixture(t)
 	for _, cfg := range []string{
 		"{",
-		strings.Replace(lab1070, "team/flows", "team/..", 1),
-		strings.Replace(lab1070, "https://", "https://%", 1),
-		strings.Replace(lab1070, ".com/", ".com/../", 1),
-		strings.Replace(lab1070, "https:", "http:", 1),
+		strings.Replace(providerAccessGitLabConfig, "team/flows", "team/..", 1),
+		strings.Replace(providerAccessGitLabConfig, "https://", "https://%", 1),
+		strings.Replace(providerAccessGitLabConfig, ".com/", ".com/../", 1),
+		strings.Replace(providerAccessGitLabConfig, "https:", "http:", 1),
 	} {
 		_, err := GitLabFileReadConfig([]byte(cfg), &GitLabFileRead{})
 		require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
@@ -398,10 +398,10 @@ func TestProvider1070GitLabRead(t *testing.T) {
 	read(nil)
 }
 
-func TestProvider1070ProofToken(t *testing.T) {
-	s, ds, _ := source1070(t)
+func TestProviderAccessGitHubProofRequiresScopedChecksToken(t *testing.T) {
+	s, ds, _ := newProviderAccessFixture(t)
 	ds.Type = model.DataSourceTypeGithub
-	ds.Config = []byte(hub1070)
+	ds.Config = []byte(providerAccessGitHubConfig)
 	ds.Credential.Kind = "static_secret"
 	binding := model.GitProviderBinding{
 		Provider:             "github",
@@ -438,7 +438,7 @@ func TestProvider1070ProofToken(t *testing.T) {
 		ExpiresAt:              time.Now().Add(time.Hour),
 	}
 	var issueErr error
-	s.githubApps = &hubManager1070{issue: func(ctx context.Context, org slug.Slug, p githubappsvc.ProposalTokenScope) (githubappsvc.InstallationToken, error) {
+	s.githubApps = &scopedGitHubTokenManager{issue: func(ctx context.Context, org slug.Slug, p githubappsvc.ProposalTokenScope) (githubappsvc.InstallationToken, error) {
 		require.Equal(t, githubappsvc.RepositoryTokenProofChecks, p.Purpose)
 		require.Equal(t, int64(42), p.RepositoryID)
 		require.NoError(t, p.Authorize(ctx))
@@ -458,19 +458,19 @@ func TestProvider1070ProofToken(t *testing.T) {
 	read(lost)
 }
 
-type webhook1070 struct{ noopGitLabWebhookManager }
+type boundProofWebhookManager struct{ noopGitLabWebhookManager }
 
-func (webhook1070) EnsureBound(context.Context, slug.Slug, slug.Slug, int64, string, string) error {
+func (boundProofWebhookManager) EnsureBound(context.Context, slug.Slug, slug.Slug, int64, string, string) error {
 	return context.DeadlineExceeded
 }
 
-func TestProvider1070WebhookAdmission(t *testing.T) {
-	s, ds, _ := source1070(t)
-	ctx := delegated1070(t)
+func TestProviderAccessGitLabWebhookChecksProjectBeforeDispatch(t *testing.T) {
+	s, ds, _ := newProviderAccessFixture(t)
+	ctx := delegatedProviderAccessContext(t)
 	wrapper := ServiceWithLogging{_base: s}
 	ensure := func(id string) error { return wrapper.EnsureDelegatedProofWebhook(ctx, "acme", ds.Slug, id) }
 	require.ErrorIs(t, ensure("42"), xerror.Unavailable(xerror.DataSource))
-	s.gitLabWebhooks = webhook1070{}
+	s.gitLabWebhooks = boundProofWebhookManager{}
 	require.ErrorIs(t, ensure("0"), authorization.ErrQueuedAuthorityLost)
 	require.ErrorIs(t, ensure("43"), authorization.ErrQueuedAuthorityLost)
 	require.ErrorIs(t, ensure("42"), authorization.ErrQueuedDelegationDenied)
@@ -478,8 +478,8 @@ func TestProvider1070WebhookAdmission(t *testing.T) {
 	require.ErrorIs(t, ensure("42"), context.Canceled)
 }
 
-func TestProvider1070SavedRemote(t *testing.T) {
-	s, ds, c := source1070(t)
+func TestProviderAccessSavedRemoteRejectsCredentialDriftAndClearsPayload(t *testing.T) {
+	s, ds, c := newProviderAccessFixture(t)
 	ds.Type = model.DataSourceTypeGit
 	ds.Credential.Kind = "static_secret"
 	ds.Config = []byte(`{"repo_url":"https://github.com/team/flows.git"}`)
@@ -521,8 +521,8 @@ func TestProvider1070SavedRemote(t *testing.T) {
 	read(authorization.ErrQueuedAuthorityLost)
 }
 
-func TestProvider1070ProviderDestination(t *testing.T) {
-	s, ds, c := source1070(t)
+func TestProviderAccessGitDestinationChecksProviderAndRepository(t *testing.T) {
+	s, ds, c := newProviderAccessFixture(t)
 	binding := model.GitProviderBinding{Provider: "gitlab", ProviderRepositoryID: "42"}
 	var repo credentialssvc.ProviderRepository
 	c.resolveRepositoryWithTokenFn = func(context.Context, credentialssvc.ResolveProviderRepositoryWithTokenParams) (credentialssvc.ProviderRepository, error) {
@@ -550,15 +550,15 @@ func TestProvider1070ProviderDestination(t *testing.T) {
 	check(xerror.InvalidCredentials(), "")
 }
 
-func (m *hubManager1070) TokenForProjectCleanup(ctx context.Context, org slug.Slug, p githubappsvc.ProposalTokenScope) (githubappsvc.InstallationToken, error) {
+func (m *scopedGitHubTokenManager) TokenForProjectCleanup(ctx context.Context, org slug.Slug, p githubappsvc.ProposalTokenScope) (githubappsvc.InstallationToken, error) {
 	return m.issue(ctx, org, p)
 }
 
-func TestProvider1070GitHubGuards(t *testing.T) {
-	s, ds, _ := source1070(t)
+func TestProviderAccessGitHubReadProposalAndCleanupRejectInvalidBindings(t *testing.T) {
+	s, ds, _ := newProviderAccessFixture(t)
 	ds.Type = "github"
 	ds.ReadOnly = false
-	ds.Config = []byte(hub1070)
+	ds.Config = []byte(providerAccessGitHubConfig)
 	ds.Credential.Kind = "static_secret"
 	ds.Credential.Provider = ""
 	version := gitHubFileReadCredentialVersion(ds)
@@ -595,7 +595,7 @@ func TestProvider1070GitHubGuards(t *testing.T) {
 	resolve(propose, denied)
 	proposal.Repository = "gitlab.com/team/flows"
 	resolve(WithGitHubProposalCredential(t.Context(), authority, proposal, check), denied)
-	m := &hubManager1070{}
+	m := &scopedGitHubTokenManager{}
 	s.githubApps = m
 	m.connection = &githubappsvc.Connection{InstallationID: 4, AccountID: 5, Repositories: []githubapps.RepositoryBinding{{ID: 42, FullName: "team/flows"}}}
 	disabled, err := connector.NewRegistry([]string{}, nil)
@@ -635,8 +635,8 @@ func TestProvider1070GitHubGuards(t *testing.T) {
 	require.ErrorIs(t, err, lost)
 }
 
-func TestProvider1070GitLabGuards(t *testing.T) {
-	s, ds, c := source1070(t)
+func TestProviderAccessGitLabExecutionRejectsChangedAuthorityAndDestination(t *testing.T) {
+	s, ds, c := newProviderAccessFixture(t)
 	ds.ReadOnly = false
 	ds.OrganizationGitLabConnection = true
 	ds.Credential.Scopes = []string{"api", "write_repository"}
@@ -706,7 +706,7 @@ func TestProvider1070GitLabGuards(t *testing.T) {
 	resolve(wrongHost, lost)
 
 	// Keep the executor destination offline even if host validation regresses.
-	saved := []byte(strings.Replace(lab1070, "gitlab.com", "127.0.0.1", 1))
+	saved := []byte(strings.Replace(providerAccessGitLabConfig, "gitlab.com", "127.0.0.1", 1))
 	authority.GitRepository = "https://127.0.0.1/team/flows"
 	authority.GitConfigurationHash = model.GitConfigurationHash(saved)
 	request := GitExecutionAuth{
@@ -743,16 +743,16 @@ func TestProvider1070GitLabGuards(t *testing.T) {
 	require.ErrorIs(t, err, lost)
 }
 
-func TestProvider1070MissingSource(t *testing.T) {
-	s, ds, _ := source1070(t)
+func TestProviderAccessDelegatedGitOperationsPropagateMissingSource(t *testing.T) {
+	s, ds, _ := newProviderAccessFixture(t)
 	s.repo.(*testutil.FakeDataSourceRepo).FindBySlugFn = func(context.Context, postgres.DBTX, slug.Slug, slug.Slug) (*repods.DataSource, error) {
 		return nil, ErrDataSourceNotFound
 	}
-	ctx := delegated1070(t)
+	ctx := delegatedProviderAccessContext(t)
 	require.ErrorIs(t, s.AttachOrganizationGitLabConnection(ctx, "acme", ds.Slug, model.SystemEventActor()), ErrDataSourceNotFound)
 	_, err := s.listDelegatedGitBranches(ctx, "acme", ds.Slug)
 	require.ErrorIs(t, err, ErrDataSourceNotFound)
-	s.gitLabWebhooks = webhook1070{}
+	s.gitLabWebhooks = boundProofWebhookManager{}
 	require.ErrorIs(t, s.EnsureDelegatedProofWebhook(ctx, "acme", ds.Slug, "42"), ErrDataSourceNotFound)
 	_, _, _, err = s.PrepareDelegatedProjectSource(ctx, "acme", DelegatedGitProjectSource{Project: "demo", Source: ds.Slug, Repository: "gitlab.com/team/flows", Branch: "main", Git: DelegatedGitBranchBinding{Operation: ImportODCSArtifactsOperation}})
 	require.ErrorIs(t, err, ErrDataSourceNotFound)
