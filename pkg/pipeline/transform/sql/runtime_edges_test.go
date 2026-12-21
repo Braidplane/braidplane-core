@@ -113,10 +113,14 @@ func TestSQLRuntimeLimit(t *testing.T) {
 
 func TestSQLRuntimeBooleanFilter(t *testing.T) {
 	t.Parallel()
-	truthy := []any{true, " True ", "1", -1, int8(1), int16(2), int32(3), int64(4),
-		uint(5), uint8(6), uint16(7), uint32(8), uint64(9), float32(-0.5), float64(0.25), json.Number("1e-2")}
-	falsy := []any{false, " FALSE ", "0", " ", 0, int8(0), int16(0), int32(0), int64(0),
-		uint(0), uint8(0), uint16(0), uint32(0), uint64(0), float32(0), float64(0), json.Number("0.0")}
+	truthy := []any{
+		true, " True ", "1", -1, int8(1), int16(2), int32(3), int64(4),
+		uint(5), uint8(6), uint16(7), uint32(8), uint64(9), float32(-0.5), float64(0.25), json.Number("1e-2"),
+	}
+	falsy := []any{
+		false, " FALSE ", "0", " ", 0, int8(0), int16(0), int32(0), int64(0),
+		uint(0), uint8(0), uint16(0), uint32(0), uint64(0), float32(0), float64(0), json.Number("0.0"),
+	}
 	inputs := runtimeColumn(append(append([]any{nil}, truthy...), falsy...)...)
 	for condition, want := range map[string][]any{"v": truthy, "NOT v": falsy} {
 		out, err := NewRuntime().Execute(Transform{SQL: "SELECT v FROM input WHERE " + condition}, inputs)
@@ -261,8 +265,13 @@ func TestSQLRuntimeInvalidBudgets(t *testing.T) {
 	t.Parallel()
 	inputs := runtimeColumn(1)
 	for _, limits := range []Limits{
-		{MaxWork: -1}, {MaxIntermediateRows: -1}, {MaxIntermediateBytes: -1},
-		{MaxOutputRows: -1}, {MaxOutputBytes: -1}, {MaxDepth: -1}, {Timeout: -1},
+		{MaxWork: -1},
+		{MaxIntermediateRows: -1},
+		{MaxIntermediateBytes: -1},
+		{MaxOutputRows: -1},
+		{MaxOutputBytes: -1},
+		{MaxDepth: -1},
+		{Timeout: -1},
 	} {
 		runtime := NewRuntime(limits)
 		require.ErrorIs(t, runtime.ValidateInputContext(t.Context(), inputs["input"], nil), ErrInvalidRuntimeLimits)
