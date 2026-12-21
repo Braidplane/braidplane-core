@@ -138,22 +138,21 @@ type operationAdmission interface {
 // Broker owns persisted request submission and the shared request processor.
 // factory is required only in compositions that process execution requests.
 type Broker struct {
-	applicationExecutor queriessvc.ConnectorExecutor
-	registry            *connector.Registry
-	admission           operationAdmission
-	audit               eventrecorder.Recorder
-	txm                 postgres.TransactionManager
-	repo                requestRepository
-	cipher              crypto.AES256
-	dispatcher          Dispatcher
-	requestTimeout      time.Duration
-	factory             connector.NewConnectorFunc
-	runtimePool         *connector.Manager
-	logger              *slog.Logger
-	heartbeatEvery      time.Duration
-	maintenanceEvery    time.Duration
-	active              atomic.Int64
-	capacity            atomic.Int64
+	registry         *connector.Registry
+	admission        operationAdmission
+	audit            eventrecorder.Recorder
+	txm              postgres.TransactionManager
+	repo             requestRepository
+	cipher           crypto.AES256
+	dispatcher       Dispatcher
+	requestTimeout   time.Duration
+	factory          connector.NewConnectorFunc
+	runtimePool      *connector.Manager
+	logger           *slog.Logger
+	heartbeatEvery   time.Duration
+	maintenanceEvery time.Duration
+	active           atomic.Int64
+	capacity         atomic.Int64
 }
 
 type requestRepository interface {
@@ -222,11 +221,6 @@ func New(
 			return nil, xerror.Wrapf("initialize connector runtime pool: %w", err)
 		}
 		broker.runtimePool = runtimePool
-		broker.applicationExecutor, err = queriessvc.NewLocalConnectorExecutor(runtimePool)
-		if err != nil {
-			_ = runtimePool.Close()
-			return nil, err
-		}
 	}
 	return broker, nil
 }
@@ -261,30 +255,6 @@ func (b *Broker) TestConnection(ctx context.Context, request datasourcessvc.Conn
 		}
 	}
 	return err
-}
-
-// SupportsApplicationReads requires the connector-capable server composition.
-// A remote queue cannot retain the live caller's provider checks.
-func (b *Broker) SupportsApplicationReads() bool {
-	return b.applicationExecutor != nil && b.admission != nil
-}
-
-func (b *Broker) executeApplicationRead(ctx context.Context, r queriessvc.ConnectorExecutionRequest) (*result.ExecutionResult, error) {
-	if !b.SupportsApplicationReads() || !r.IsApplicationRead() || !providercall.HasCheck(ctx) || !r.Limits.ReadOnly || r.DataSourceType != model.DataSourceTypePostgres || r.SinkExecution || r.CredentialReference == "" || r.CredentialVersion != r.CredentialReference || b.checkConnectorExecution(r) != nil {
-		return nil, authorization.ErrApplicationUnavailable
-	}
-	ctx, stop := context.WithTimeout(ctx, b.requestTimeout)
-	defer stop()
-	var rows *result.ExecutionResult
-	err := b.admission.WithOperation(ctx, r.OrganizationSlug, r.DataSourceSlug, func(child context.Context) error {
-		var err error
-		rows, err = b.applicationExecutor.ExecuteConnector(child, r)
-		return err
-	})
-	if err != nil || ctx.Err() != nil || providercall.Check(ctx) != nil {
-		return nil, authorization.ErrApplicationUnavailable
-	}
-	return rows, nil
 }
 
 func (b *Broker) ExecuteConnector(
