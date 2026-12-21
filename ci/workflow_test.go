@@ -323,6 +323,11 @@ func TestCommunityWorkflowTrustBoundary(t *testing.T) {
 		{"alternate checkout", ".github/workflows/ci.yml", "persist-credentials: false", "persist-credentials: false\n          ref: main"},
 		{"deployment environment", ".github/workflows/ci.yml", "    timeout-minutes: 30", "    environment: production\n    timeout-minutes: 30"},
 		{"release secret", ".github/workflows/ci.yml", "      GOWORK: 'off'", "      TOKEN: ${{ secrets.RELEASE_TOKEN }}\n      GOWORK: 'off'"},
+		{"coverage from PR", ".github/workflows/coverage.yml", "github.event.workflow_run.event == 'push'", "true"},
+		{"coverage on failed run", ".github/workflows/coverage.yml", "github.event.workflow_run.conclusion == 'success'", "true"},
+		{"coverage wrong run", ".github/workflows/coverage.yml", "github.event.workflow_run.id", "github.run_id"},
+		{"coverage incomplete", ".github/workflows/coverage.yml", "unit,0,1,2,3,4", "unit,0,1,2,3"},
+		{"coverage arbitrary artifact", ".github/workflows/ci.yml", "runner.temp }}/coverage.out", "runner.temp }}/**"},
 		{"artifact upload", ".github/workflows/ci.yml", "actions/cache/save@", "actions/upload-artifact@"},
 		{"release cache", ".github/workflows/ci.yml", "key: community-go-", "key: release-go-"},
 		{"cached home", ".github/workflows/ci.yml", "~/go/pkg/mod", "~/"},
@@ -401,6 +406,7 @@ func communityBoundary(files map[string]string) error {
 	allowedFiles := map[string]bool{
 		".github/workflows/docs-pages.yml":                 true,
 		".github/workflows/ci.yml":                         true,
+		".github/workflows/coverage.yml":                   true,
 		".github/workflows/core-release.yml":               true,
 		".github/workflows/core-release-plan.yml":          true,
 		".github/workflows/core-release-promote.yml":       true,
@@ -418,6 +424,12 @@ func communityBoundary(files map[string]string) error {
 		var document map[string]any
 		if err := yaml.Unmarshal([]byte(source), &document); err != nil {
 			return fmt.Errorf("%s: %w", path, err)
+		}
+		if path == ".github/workflows/coverage.yml" {
+			if err := coverageBoundary(document); err != nil {
+				return err
+			}
+			continue
 		}
 		if path == ".github/workflows/docs-pages.yml" {
 			if err := pagesBoundary(document); err != nil {
@@ -473,6 +485,50 @@ func communityBoundary(files map[string]string) error {
 		if err := checkCommunityNode(document); err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
+	}
+	return nil
+}
+
+func coverageArtifact(step map[string]any) error {
+	const main = "github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Braidplane/braidplane-core'"
+	for name, extra := range map[string]string{"unit": "matrix.check == 'test' && ", "${{ matrix.shard }}": ""} {
+		if reflect.DeepEqual(step, map[string]any{
+			"name": "Retain Go coverage", "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+			"if": "${{ " + extra + main + " }}",
+			"with": map[string]any{"name": "go-coverage-" + name, "path": "${{ runner.temp }}/coverage.out",
+				"if-no-files-found": "error", "retention-days": 1, "overwrite": true},
+		}) {
+			return nil
+		}
+	}
+	return fmt.Errorf("only main-push Go coverage profiles may be retained")
+}
+
+func coverageBoundary(document map[string]any) error {
+	type node = map[string]any
+	const sha = "${{ github.event.workflow_run.head_sha }}"
+	if len(document) != 4 || !reflect.DeepEqual(document["permissions"], node{}) ||
+		!reflect.DeepEqual(document["on"], node{"workflow_run": node{
+			"workflows": []any{"Community core"}, "branches": []any{"main"}, "types": []any{"completed"},
+		}}) {
+		return fmt.Errorf("coverage must follow main CI with no default permissions")
+	}
+	if !reflect.DeepEqual(document["jobs"], node{"publish": node{
+		"if":      "${{ github.repository == 'Braidplane/braidplane-core' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' }}",
+		"runs-on": "ubuntu-24.04", "timeout-minutes": 10,
+		"permissions": node{"contents": "read", "actions": "read", "id-token": "write"},
+		"steps": []any{
+			node{"uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "with": node{"ref": sha, "persist-credentials": false}},
+			node{"uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333", "with": node{
+				"github-token": "${{ github.token }}", "run-id": "${{ github.event.workflow_run.id }}",
+				"pattern": "go-coverage-*", "path": "${{ runner.temp }}/profiles"}},
+			node{"name": "Require unit coverage and all five E2E shards", "run": `python3 scripts/go_coverage.py coverage.out "$RUNNER_TEMP"/profiles/go-coverage-{unit,0,1,2,3,4}/coverage.out`},
+			node{"uses": "codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5", "with": node{
+				"use_oidc": true, "version": "v11.3.2", "override_commit": sha, "override_branch": "main",
+				"files": "coverage.out", "disable_search": true, "plugins": "noop", "fail_ci_if_error": true}},
+		},
+	}}) {
+		return fmt.Errorf("only successful Core main CI may publish its combined Go profile via OIDC")
 	}
 	return nil
 }
@@ -840,6 +896,9 @@ func checkCommunityNode(value any) error {
 			}
 		}
 		if uses, ok := node["uses"].(string); ok {
+			if uses == "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9" {
+				return coverageArtifact(node)
+			}
 			action := strings.Split(uses, "@")[0]
 			allowed := map[string]bool{
 				"actions/checkout": true, "actions/cache/restore": true, "actions/cache/save": true,

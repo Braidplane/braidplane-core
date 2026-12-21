@@ -71,8 +71,8 @@ Its Go E2E job runs `task test-go-e2e`, which
 uses `go list` to discover every package under an `e2e` path that contains Go
 tests. No package or test-name allowlist is maintained. CI distributes the complete
 suite over four standard shards with twenty-minute job budgets and a separate
-delegated-authorization shard with a twenty-five-minute job budget. The
-delegated package has a seventeen-minute test timeout; others keep twelve
+delegated-authorization shard with a thirty-five-minute job budget. The
+delegated package has a twenty-five-minute test timeout; others keep twelve
 minutes. Packages run sequentially with fresh executions and package-owned fixtures.
 The gate requires every
 discovered package to finish successfully with passing tests, and rejects any

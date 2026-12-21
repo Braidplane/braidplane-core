@@ -101,6 +101,8 @@ jobs:
         if: ${{ matrix.check == 'test' }}
         run: bash scripts/go-toolchain.sh run ./cmd/mcpcatalog -check
       - name: Generate and run the selected verification check
+        env:
+          CORE_GO_COVERAGE: ${{ matrix.check == 'test' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Braidplane/braidplane-core' }}
         run: |
           bash scripts/ci-install-task.sh "$RUNNER_TEMP/bin"
           export PATH="$RUNNER_TEMP/bin:$PATH"
@@ -115,6 +117,15 @@ jobs:
             task build-go
           fi
           df -h .
+      - name: Retain Go coverage
+        if: ${{ matrix.check == 'test' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Braidplane/braidplane-core' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-coverage-unit
+          path: ${{ runner.temp }}/coverage.out
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ matrix.check == 'test' && !inputs.cold_cache && !cancelled() && steps.go-modules.outputs.cache-hit != 'true' }}
         with:
@@ -215,10 +226,21 @@ jobs:
           echo "$RUNNER_TEMP/postgres-client-bin" >> "$GITHUB_PATH"
           echo "TMPDIR=$TMPDIR" >> "$GITHUB_ENV"
       - name: Run every Go E2E package on disposable fixtures
+        env:
+          CORE_GO_COVERAGE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Braidplane/braidplane-core' }}
         run: |
           bash scripts/ci-install-task.sh "$RUNNER_TEMP/bin"
           export PATH="$RUNNER_TEMP/bin:$PATH"
           task test-go-e2e
+      - name: Retain Go coverage
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Braidplane/braidplane-core' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-coverage-${{ matrix.shard }}
+          path: ${{ runner.temp }}/coverage.out
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ !inputs.cold_cache && !cancelled() && matrix.shard == 0 && steps.go-modules.outputs.cache-hit != 'true' }}
         with:

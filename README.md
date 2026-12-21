@@ -5,6 +5,8 @@
 # Braidplane Community core
 
 [![Community core CI (main)](https://github.com/Braidplane/braidplane-core/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/Braidplane/braidplane-core/actions/workflows/ci.yml)
+[![Go coverage](https://codecov.io/gh/Braidplane/braidplane-core/branch/main/graph/badge.svg)](https://app.codecov.io/gh/Braidplane/braidplane-core)
+[![Go Reference](https://pkg.go.dev/badge/github.com/Braidplane/braidplane-core.svg)](https://pkg.go.dev/github.com/Braidplane/braidplane-core)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Documentation: getting started](https://img.shields.io/badge/docs-getting%20started-blue)](https://braidplane.github.io/braidplane-core/getting-started/overview/)
 
