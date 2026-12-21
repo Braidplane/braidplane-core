@@ -27,7 +27,7 @@ type applicationGuard struct {
 }
 
 func (g *applicationGuard) CurrentBinding(context.Context, int64) (ApplicationProposalBinding, error) {
-	return ApplicationProposalBinding{GrantID: "grant", CredentialHash: appHash("original"), Digest: g.saved}, nil
+	return ApplicationProposalBinding{GrantID: "grant", CredentialHash: appHash("original"), Digest: g.saved, ReviewReserved: g.reserved}, nil
 }
 
 func (g *applicationGuard) CheckPath(_ context.Context, job int64, name string, write bool) error {
@@ -367,4 +367,13 @@ func TestApplicationConcurrentBranchCreation(t *testing.T) {
 	p.Authority.GitBaseRef = "refs/heads/" + p.BaseBranch
 	_, err = p.Digest()
 	require.ErrorIs(t, err, repostore.ErrInvalidPath)
+}
+
+func TestApplicationRetryDoesNotRestoreDeletedReviewBranch(t *testing.T) {
+	p, g, r := applicationFixture(t)
+	g.reserved = true
+	result, err := publishFixture(t.Context(), r, g, p)
+	require.ErrorIs(t, err, ErrProposalBranchHeadConflict)
+	require.Nil(t, result)
+	require.Empty(t, appGit(t, p.Authority.GitRepository, "branch", "--list", p.Branch))
 }

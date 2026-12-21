@@ -38,6 +38,7 @@ type ApplicationProposal struct {
 // ApplicationProposalBinding records the admitted job independently of the payload.
 type ApplicationProposalBinding struct {
 	GrantID, CredentialHash, Digest string
+	ReviewReserved                  bool
 }
 
 // ApplicationProposalGuard belongs to the trusted queue, outside the job payload.
@@ -201,7 +202,7 @@ func (p ApplicationProposal) authorize(ctx context.Context, guard ApplicationPro
 
 func (a *applicationAttempt) check(ctx context.Context) error {
 	binding, err := a.guard.CurrentBinding(ctx, a.proposal.JobID)
-	if err != nil || binding != (ApplicationProposalBinding{GrantID: a.proposal.GrantID, CredentialHash: a.proposal.CredentialHash, Digest: a.digest}) {
+	if err != nil || binding.GrantID != a.proposal.GrantID || binding.CredentialHash != a.proposal.CredentialHash || binding.Digest != a.digest {
 		return ErrProposalAuthorityInvalid
 	}
 	for _, f := range a.files {
@@ -395,6 +396,13 @@ func (e *proposalExecutor) publishApplication(ctx context.Context, auth *datasou
 		return nil, err
 	}
 	if head == "" {
+		binding, err := guard.CurrentBinding(ctx, p.JobID)
+		if err != nil || binding.Digest != digest {
+			return nil, ErrProposalAuthorityInvalid
+		}
+		if binding.ReviewReserved {
+			return nil, ErrProposalBranchHeadConflict
+		}
 		if err := e.beforeMutation(ctx); err != nil {
 			return nil, ErrProposalAuthorityInvalid
 		}

@@ -191,7 +191,8 @@ the review may already exist. Inspect it and compare the changed commits
 before retrying.
 
 Before creating a PR or MR, persist a single reservation per proposal across
-all attempts. After a lost response, retry with the same job. The executor
+all attempts. Return it in `CurrentBinding` so retries leave a deleted branch
+untouched. After a lost response, retry with the same job. The executor
 looks up the exact open review by repository, branches and commit.
 If a reservation exists but the review is missing, inspect the provider
 before starting another proposal. Never reset a reservation automatically.
