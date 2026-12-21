@@ -143,7 +143,7 @@ func TestSourceInputDiagnostics1057(t *testing.T) {
 	isolateSourceAuth1057(t)
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("invalid input reached API") }))
 	defer server.Close()
-	check := func(command, want string, extra ...string) {
+	check := func(t *testing.T, command, want string, extra ...string) {
 		t.Helper()
 		args := append([]string{"braidplane"}, strings.Fields(command)...)
 		args = append(args, extra...)
@@ -158,16 +158,16 @@ func TestSourceInputDiagnostics1057(t *testing.T) {
 		require.Empty(t, out)
 	}
 	for _, list := range []string{"query list", "query execution list orders", "data-source list", "contract list", "contract revision list orders"} {
-		check(list+" --limit=-1", "limit must be zero or greater")
-		check(list+" --order random", "order must be asc or desc")
-		check(list+" --direction up", "direction must be next or prev")
+		check(t, list+" --limit=-1", "limit must be zero or greater")
+		check(t, list+" --order random", "order must be asc or desc")
+		check(t, list+" --direction up", "direction must be next or prev")
 	}
 	for _, provider := range []string{"postgres", "mysql", "mongodb", "ftp"} {
-		check("data-source test "+provider+" --database sales", "set --host")
-		check("data-source test "+provider+" --host db --database sales", "set --port")
-		check("data-source credentials update "+provider+" db --password sample", "set --username")
+		check(t, "data-source test "+provider+" --database sales", "set --host")
+		check(t, "data-source test "+provider+" --host db --database sales", "set --port")
+		check(t, "data-source credentials update "+provider+" db --password sample", "set --username")
 		if provider != "mysql" {
-			check("data-source credentials update "+provider+" db --username reader", "set password")
+			check(t, "data-source credentials update "+provider+" db --username reader", "set password")
 		}
 	}
 	const sql = ` --statement-json {"type":"postgres","sql":"SELECT(1)"}`
@@ -229,31 +229,31 @@ func TestSourceInputDiagnostics1057(t *testing.T) {
 		{"contract revision impact orders --from bad! --to v1", "from revision slug"},
 		{"contract revision impact orders --from v1 --to bad!", "to revision slug"},
 	} {
-		t.Run(tc.command, func(t *testing.T) { check(tc.command, tc.want) })
+		t.Run(tc.command, func(t *testing.T) { check(t, tc.command, tc.want) })
 	}
 	bad := sourceFixture1057(t, t.TempDir(), "invalid.json", "{")
 	for _, cmd := range []string{"contract update bad! --name Orders --status active", "contract revision list bad!", "contract revision get bad! v1", "contract revision inspect bad! v1", "contract revision impact bad! --from v1 --to v2"} {
-		check(cmd, "contract slug must be a valid slug")
+		check(t, cmd, "contract slug must be a valid slug")
 	}
 	for _, cmd := range []string{"contract revision get orders bad!", "contract revision inspect orders bad!"} {
-		check(cmd, "revision slug must be a valid slug")
+		check(t, cmd, "revision slug must be a valid slug")
 	}
-	check("contract revision create bad!", "contract slug must be a valid slug", "--file", bad)
+	check(t, "contract revision create bad!", "contract slug must be a valid slug", "--file", bad)
 	missing := filepath.Join(t.TempDir(), "missing.json")
-	check(create+sql, "read parameters JSON file", "--parameters-file", missing)
-	check("query execute orders", "read parameters JSON file", "--parameters-file", missing)
-	check("query update orders --name Orders", "read statement JSON file", "--statement-file", missing)
+	check(t, create+sql, "read parameters JSON file", "--parameters-file", missing)
+	check(t, "query execute orders", "read parameters JSON file", "--parameters-file", missing)
+	check(t, "query update orders --name Orders", "read statement JSON file", "--statement-file", missing)
 	for _, cmd := range []string{create, "query update orders --name Orders"} {
-		check(cmd+sql, "read contracts JSON file", "--contracts-file", missing)
+		check(t, cmd+sql, "read contracts JSON file", "--contracts-file", missing)
 	}
-	check("contract revision create orders", "valid JSON", "--file", bad)
-	check("contract create --odcs-id sales", "name and odcs-id", "--name", " ")
-	check("contract update orders --status active", "name is required", "--name", " ")
+	check(t, "contract revision create orders", "valid JSON", "--file", bad)
+	check(t, "contract create --odcs-id sales", "name and odcs-id", "--name", " ")
+	check(t, "contract update orders --status active", "name is required", "--name", " ")
 	for _, cmd := range []string{"update", "test", "credentials update"} {
-		check("data-source "+cmd, "do not combine", "--host", "db", "--file", bad)
-		check("data-source "+cmd, "decode data-source request file", "--file", bad)
+		check(t, "data-source "+cmd, "do not combine", "--host", "db", "--file", bad)
+		check(t, "data-source "+cmd, "decode data-source request file", "--file", bad)
 	}
-	check("data-source update", "do not combine --active", "--active", "--file", bad)
+	check(t, "data-source update", "do not combine --active", "--active", "--file", bad)
 	for _, tc := range []struct{ command, file, want string }{
 		{"create", "{}", "set type"},
 		{"create", `{"type":"bad"}`, "unsupported data source type"},
@@ -264,6 +264,6 @@ func TestSourceInputDiagnostics1057(t *testing.T) {
 		{"update", `{"type":"google_workspace","slug":"docs","config":{"access_mode":"all"}}`, "selected_files"},
 		{"test", `{"type":"snowflake","config":{"wif_objects":[{"privilege":"DELETE","name":"orders"}]}}`, "SELECT or INSERT"},
 	} {
-		check("data-source "+tc.command, tc.want, "--file", sourceFixture1057(t, t.TempDir(), "request.json", tc.file))
+		check(t, "data-source "+tc.command, tc.want, "--file", sourceFixture1057(t, t.TempDir(), "request.json", tc.file))
 	}
 }
