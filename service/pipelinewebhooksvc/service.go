@@ -409,7 +409,7 @@ func safeDecisionReason(value *string) *string {
 		"invalid_version_policy", "execution_rejected", "execution_returned_no_run", "non_retryable_failure_kind",
 		"retryable_failure_kind", "retry_policy_disabled", "max_attempts_exhausted", "max_elapsed_exhausted",
 		"execution_envelope_expired", "operator_replay", "provider_outcome_uncertain",
-		"queued_authority_unavailable", "worker_ownership_lost":
+		"queued_authority_unavailable", "worker_ownership_lost", "run_slug_reserved":
 		return value
 	default:
 		fallback := "delivery_failed"
@@ -656,16 +656,24 @@ func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhook
 	if run.Timeline.Failure != nil && run.Timeline.Failure.ReasonCode == pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain {
 		decisionReason = "provider_outcome_uncertain"
 	}
-	if run.Timeline.Failure == nil || !run.Timeline.Failure.AutomaticRetryProhibited {
-		scheduledAt, reason, shouldRetry := s.retryDecision(
-			delivery, failureKind, args.RunAttempt, run.Metadata.StartedAt, s.clock.Now().UTC(),
-		)
-		if shouldRetry {
-			return s.recordRetry(ctx, args, run.Metadata.PipelineVersionSpecHash, failureKind, scheduledAt)
-		}
-		decisionReason = reason
-	}
 	return authorization.RunQueuedPublication(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) error {
+		if run.Timeline.Failure == nil || !run.Timeline.Failure.AutomaticRetryProhibited {
+			scheduledAt, reason, shouldRetry := s.retryDecision(
+				delivery, failureKind, args.RunAttempt, run.Metadata.StartedAt, s.clock.Now().UTC(),
+			)
+			decisionReason = reason
+			if shouldRetry {
+				// A refused retry must leave the current delivery running until
+				// its failure, cleanup and notification are committed together.
+				err := postgres.RunInSavepoint(ctx, tx, func(ctx context.Context, tx postgres.DBTX) error {
+					return s.recordRetry(ctx, tx, args, run.Metadata.PipelineVersionSpecHash, failureKind, scheduledAt)
+				})
+				if !pipelineruns.IsRunSlugConflict(err) {
+					return err
+				}
+				decisionReason = "run_slug_reserved"
+			}
+		}
 		if err := s.complete(ctx, args, "failed", failureKind, decisionReason, s.clock.Now().UTC(), delivery.EnvelopeExpiresAt); err != nil {
 			return err
 		}
@@ -712,32 +720,30 @@ func (s *Service) complete(ctx context.Context, args jobs.PipelineWebhookDeliver
 	})
 }
 
-func (s *Service) recordRetry(ctx context.Context, args jobs.PipelineWebhookDeliveryArgs, versionHash, failureKind string, scheduledAt time.Time) error {
-	return authorization.RunQueuedPublication(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) error {
-		nextAttempt := args.RunAttempt + 1
-		if err := s.repo.RecordRetry(ctx, tx, pipelinewebhooks.RecordRetryParams{
-			ReceiverID: args.ReceiverID, DeliveryID: args.DeliveryID,
-			AttemptNumber: args.RunAttempt, NextAttemptNumber: nextAttempt,
-			VersionHash: versionHash, FailureKind: failureKind,
-			NextRetryAt: scheduledAt, UpdatedAt: s.clock.Now().UTC(),
-		}); err != nil {
-			return err
-		}
-		queued, err := s.producer.EnqueuePipelineWebhookDelivery(ctx, tx, jobs.PipelineWebhookDeliveryArgs{
-			Delegated:  args.Delegated,
-			Standing:   args.Standing,
-			ReceiverID: args.ReceiverID, DeliveryID: args.DeliveryID,
-			RunAttempt: nextAttempt, ScheduledAt: scheduledAt,
-		})
-		if err != nil {
-			return err
-		}
-		actor := model.ExternalEventActor()
-		if _, standingActor, ok := authorization.StandingWebhookPublication(ctx); ok {
-			actor = standingActor
-		}
-		return s.acceptQueuedDelivery(ctx, tx, args.ReceiverID, args.DeliveryID, nextAttempt, s.clock.Now().UTC(), queued.ID, actor)
+func (s *Service) recordRetry(ctx context.Context, tx postgres.DBTX, args jobs.PipelineWebhookDeliveryArgs, versionHash, failureKind string, scheduledAt time.Time) error {
+	nextAttempt := args.RunAttempt + 1
+	if err := s.repo.RecordRetry(ctx, tx, pipelinewebhooks.RecordRetryParams{
+		ReceiverID: args.ReceiverID, DeliveryID: args.DeliveryID,
+		AttemptNumber: args.RunAttempt, NextAttemptNumber: nextAttempt,
+		VersionHash: versionHash, FailureKind: failureKind,
+		NextRetryAt: scheduledAt, UpdatedAt: s.clock.Now().UTC(),
+	}); err != nil {
+		return err
+	}
+	queued, err := s.producer.EnqueuePipelineWebhookDelivery(ctx, tx, jobs.PipelineWebhookDeliveryArgs{
+		Delegated:  args.Delegated,
+		Standing:   args.Standing,
+		ReceiverID: args.ReceiverID, DeliveryID: args.DeliveryID,
+		RunAttempt: nextAttempt, ScheduledAt: scheduledAt,
 	})
+	if err != nil {
+		return err
+	}
+	actor := model.ExternalEventActor()
+	if _, standingActor, ok := authorization.StandingWebhookPublication(ctx); ok {
+		actor = standingActor
+	}
+	return s.acceptQueuedDelivery(ctx, tx, args.ReceiverID, args.DeliveryID, nextAttempt, s.clock.Now().UTC(), queued.ID, actor)
 }
 
 func validateDeliveryRequest(request AcceptRequest, now time.Time) (int, []byte, error) {

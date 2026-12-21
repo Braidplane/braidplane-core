@@ -165,7 +165,7 @@ INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scop
 	}
 	worker := consumer.NewPipelineWebhookDeliveryWorker(service, slog.New(slog.DiscardHandler))
 	txm := postgres.NewTransactionManager(db)
-	for _, name := range []string{"allowed-retry", "revoked-retry", "expired-during-run", "finalize-allowed", "finalize-expired", "permission-lost", "tampered-job", "changed-envelope", "changed-during-run", "legacy-queue"} {
+	for _, name := range []string{"allowed-retry", "revoked-retry", "retired-retry", "expired-during-run", "finalize-allowed", "finalize-expired", "permission-lost", "tampered-job", "changed-envelope", "changed-during-run", "legacy-queue"} {
 		t.Run(name, func(t *testing.T) {
 			seed(t, name)
 			token := issueToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
@@ -268,8 +268,14 @@ INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scop
 				exec(t, `UPDATE pipeline_webhook_deliveries SET encrypted_envelope=convert_to('changed','UTF8')
                     WHERE receiver_id='replay-receiver' AND delivery_id=$1`, name)
 			}
+			if name == "retired-retry" {
+				exec(t, `INSERT INTO pipeline_runs(project_environment_id,project_id,api_version,pipeline_slug,
+                    run_slug,source_environment_slug,status,duration_ms,step_slug,timeline)
+                    VALUES (971,11,'v1','replay-pipeline','retired-retry-retry-3','replay-qa','queued',0,'','{}');
+                    DELETE FROM pipeline_runs WHERE project_environment_id=971 AND run_slug='retired-retry-retry-3'`)
+			}
 			err := worker.Work(t.Context(), job)
-			if strings.HasSuffix(name, "-retry") {
+			if name == "allowed-retry" || name == "revoked-retry" {
 				require.NoError(t, err)
 				exec(t, `DELETE FROM river_job WHERE id=$1`, job.ID)
 				job = loadJob(t, name, 3, false)
@@ -283,6 +289,22 @@ INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scop
 			require.NoError(t, db.QueryRow(t.Context(), `SELECT status,COALESCE(decision_reason,'') FROM pipeline_webhook_deliveries
                 WHERE receiver_id='replay-receiver' AND delivery_id=$1`, name).Scan(&status, &reason))
 			switch name {
+			case "retired-retry":
+				require.NoError(t, err)
+				require.Equal(t, "failed", status)
+				require.Equal(t, "run_slug_reserved", reason)
+				_, err = scheduler.DispatchDueSchedules(t.Context(), time.Now().UTC())
+				require.NoError(t, err)
+				var attempt, pending, cleanups int
+				require.NoError(t, db.QueryRow(t.Context(), `SELECT attempt_number FROM pipeline_webhook_deliveries
+                    WHERE receiver_id='replay-receiver' AND delivery_id=$1`, name).Scan(&attempt))
+				require.Equal(t, 2, attempt, "keep the failed owner")
+				require.NoError(t, db.QueryRow(t.Context(), `
+                    SELECT count(*) FILTER (WHERE args->>'run_attempt'='3' OR args->>'finalize_only'='true'),
+                           count(*) FILTER (WHERE args->>'cleanup'='true')
+                    FROM river_job WHERE kind='pipeline_webhook_delivery' AND args->>'delivery_id'=$1`, name).Scan(&pending, &cleanups))
+				require.Zero(t, pending)
+				require.Equal(t, 1, cleanups)
 			case "allowed-retry", "finalize-allowed":
 				require.NoError(t, err)
 				require.Equal(t, "succeeded", status)
@@ -297,7 +319,7 @@ INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scop
 				require.Equal(t, "rejected", status)
 				require.Equal(t, "queued_authority_unavailable", reason)
 			}
-			expectedCalls := map[string]int{"allowed-retry": 2, "revoked-retry": 1, "expired-during-run": 1, "changed-during-run": 1}
+			expectedCalls := map[string]int{"allowed-retry": 2, "revoked-retry": 1, "retired-retry": 1, "expired-during-run": 1, "changed-during-run": 1}
 			require.Equal(t, expectedCalls[name], calls)
 			if status == "rejected" && name != "finalize-expired" {
 				var closures int

@@ -1003,6 +1003,7 @@ func TestService_DispatchDueScheduleUsesUpdatedEnabledTriggerRevision(t *testing
 	require.Equal(t, run.RunSlug, *completion.runSlug)
 
 	t.Run("a job cannot recreate a removed run", func(t *testing.T) {
+		ctx := t.Context()
 		next := now.Add(24 * time.Hour)
 		setScheduleTriggerTimes(t, pool, orgSlug, triggerSlug, next.Add(-time.Minute))
 		result, err := scheduleSvc.DispatchDueSchedules(ctx, next)
@@ -1048,6 +1049,7 @@ func TestService_TriggerRetryAttemptRetriesFailedRunTwice(t *testing.T) { // Sch
 			{err: xerror.Unexpected().Detail("warehouse unavailable")},
 			{err: xerror.Unexpected().Detail("warehouse unavailable again")},
 			{},
+			{err: xerror.Unexpected().Detail("next day failure")},
 		},
 	}
 	pipelineSvc := newScheduleE2EPipelineServiceWithQueryExecutor(t, pool, txm, store, eventProducer, queryExecutor, &fakes.DataSourceService{}, noopScheduleE2EPipelineRuntimeResolver{}, newTestProofLinks())
@@ -1090,7 +1092,7 @@ func TestService_TriggerRetryAttemptRetriesFailedRunTwice(t *testing.T) { // Sch
 	})
 	require.NoError(t, err)
 
-	_, err = triggerSvc.CreatePipelineTrigger(ctx, orgSlug, projectSlug, environmentSlug, model.NewPipelineTrigger{
+	trigger := model.NewPipelineTrigger{
 		Name:             "Daily users",
 		Slug:             triggerSlug,
 		Type:             model.PipelineTriggerTypeSchedule,
@@ -1114,7 +1116,8 @@ func TestService_TriggerRetryAttemptRetriesFailedRunTwice(t *testing.T) { // Sch
 			Timezone:      "UTC",
 			MisfirePolicy: model.PipelineTriggerScheduleMisfirePolicySkip,
 		},
-	}, model.SystemEventActor())
+	}
+	_, err = triggerSvc.CreatePipelineTrigger(ctx, orgSlug, projectSlug, environmentSlug, trigger, model.SystemEventActor())
 	require.NoError(t, err)
 
 	setScheduleTriggerTimes(t, pool, orgSlug, triggerSlug, now.Add(-time.Minute))
@@ -1321,6 +1324,77 @@ func TestService_TriggerRetryAttemptRetriesFailedRunTwice(t *testing.T) { // Sch
 	require.Equal(t, slug.FromString(secondRetryRun.RunSlug), visibleAttempts[1].RunSlug)
 	require.NotNil(t, visibleAttempts[1].SourceEventSlug)
 	require.Equal(t, secondRetryRun.Source.SourceEventSlug.String(), visibleAttempts[1].SourceEventSlug.String())
+
+	t.Run("a retired fire or retry slug does not roll back other claims", func(t *testing.T) {
+		ctx := t.Context()
+		next := now.Add(24 * time.Hour)
+		other := must.Slug(fmt.Sprintf("other-org-%d", unique))
+		seedScheduleE2EProjectEnvironment(t, pool, stack, must.Slug(fmt.Sprintf("other-user-%d", unique)), other, projectSlug, environmentSlug)
+		materializePipelines(t, ctx, store, other, projectSlug, scheduleE2EPipeline(pipelineSlug))
+		_, err := pipelineSvc.Deploy(ctx, other, projectSlug, environmentSlug, pipelineSlug, model.SystemEventActor(), pipelinesvc.DeployPipelineRequest{
+			SpecHash: *spec.CurrentVersionSpecHash,
+		})
+		require.NoError(t, err)
+		_, err = triggerSvc.CreatePipelineTrigger(ctx, other, projectSlug, environmentSlug, trigger, model.SystemEventActor())
+		require.NoError(t, err)
+		for _, org := range []slug.Slug{orgSlug, other} {
+			setScheduleTriggerTimes(t, pool, org, triggerSlug, next.Add(-time.Minute))
+		}
+
+		// A caller could have supplied either deterministic slug for an old
+		// manual run. Retire different addresses in the two tenants.
+		root := pipelineschedulesvc.ScheduleFireClaim{TriggerSlug: triggerSlug, ScheduledFireAt: next}.FireSlug()
+		retry := root.String() + "-retry-2"
+		for org, run := range map[slug.Slug]string{other: root.String(), orgSlug: retry} {
+			var id int64
+			require.NoError(t, pool.QueryRow(ctx, `
+				INSERT INTO pipeline_runs(project_environment_id,project_id,api_version,pipeline_slug,
+				    run_slug,source_environment_slug,status,duration_ms,step_slug,timeline)
+				SELECT pe.id,p.id,'v1',$4,$5,e.slug,'queued',0,'','{}'
+				FROM project_environments pe JOIN projects p ON p.id=pe.project_id
+				JOIN organizations o ON o.id=p.organization_id
+				JOIN environments e ON e.id=pe.environment_id
+				WHERE o.slug=$1 AND p.slug=$2 AND e.slug=$3 RETURNING id`,
+				org, projectSlug, environmentSlug, pipelineSlug, run).Scan(&id))
+			_, err := pool.Exec(ctx, "DELETE FROM pipeline_runs WHERE id=$1", id)
+			require.NoError(t, err)
+		}
+		dispatch, err := scheduleSvc.DispatchDueSchedules(ctx, next)
+		require.NoError(t, err)
+		require.Equal(t, pipelineschedulesvc.DispatchResult{Scanned: 2, Claimed: 2, Enqueued: 1}, dispatch)
+		blocked := requireScheduleFireCompletion(ctx, t, pool, other, projectSlug, environmentSlug, triggerSlug, 1, next)
+		require.Equal(t, "failed", blocked.status)
+		require.Nil(t, blocked.runSlug)
+		require.NotNil(t, blocked.errorSummary)
+		require.Equal(t, pipelineruns.ErrRunSlugReserved.Error(), *blocked.errorSummary)
+
+		args := fireArgs
+		args.ScheduledFireAt = next
+		require.NoError(t, scheduleSvc.ExecuteClaimedScheduleFire(ctx, args))
+		require.NoError(t, scheduleSvc.ExecuteClaimedScheduleFire(ctx, args))
+		closed := requireScheduleFireCompletion(ctx, t, pool, orgSlug, projectSlug, environmentSlug, triggerSlug, 1, next)
+		require.Equal(t, "failed", closed.status)
+		require.NotNil(t, closed.runSlug)
+		require.Equal(t, root.String(), *closed.runSlug)
+		decisions, err := triggerSvc.ListPipelineRunTriggerRetryAttempts(ctx, orgSlug, projectSlug, environmentSlug, root)
+		require.NoError(t, err)
+		require.Len(t, decisions, 1)
+		require.Equal(t, model.PipelineTriggerRetryAttemptStatusSkipped, decisions[0].Status)
+		require.NotNil(t, decisions[0].DecisionReason)
+		require.Equal(t, "run_slug_reserved", *decisions[0].DecisionReason)
+		require.Equal(t, 4, queryExecutor.Snapshot())
+		dispatch, err = scheduleSvc.DispatchDueSchedules(ctx, next)
+		require.NoError(t, err)
+		require.Zero(t, dispatch.Enqueued)
+		var count int
+		require.NoError(t, pool.QueryRow(ctx, `
+			SELECT count(*) FROM river_job WHERE
+			    (queue=$1 AND args->>'organization_slug'=$2)
+			    OR (queue=$3 AND args->>'retry_attempt_slug'=$4)
+			    OR (args->>'organization_slug'=$5 AND args->>'finalize_only'='true')`,
+			scheduleQueue, other, retryQueue, decisions[0].AttemptSlug, orgSlug).Scan(&count))
+		require.Zero(t, count, "no orphan jobs or recurring finalizations")
+	})
 }
 
 func TestService_ExecuteClaimedScheduleFireSkipsFireAfterEnvironmentSoftDelete(t *testing.T) { // Schedule scanner intentionally crosses tenants and would see parallel schedule E2E fixtures.

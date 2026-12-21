@@ -11,8 +11,8 @@ Archiving a resource keeps its slug. Restoring it brings back the same
 resource. Permanent deletion removes the resource and reserves its slug
 in that scope. A link to a deleted resource cannot open a new one.
 
-If a queued schedule or webhook tries to recreate a removed run, Core fails
-that attempt without executing the pipeline again. Check the original
+If a schedule, webhook or completion trigger needs a run slug that is already
+reserved, Core records the failure or skips the retry. Check the original
 outcome before starting a new run. Grant access to any replacement resource
 separately. A grant scoped to the old resource does not transfer.
 
@@ -73,6 +73,9 @@ file or editing `metadata.name` keeps that identity. A different slug
 identifies another pipeline. A full, successful reconciliation archives
 pipelines missing from Git. Reintroducing the original slug restores that
 pipeline, including its history. Choose a fresh slug for an unrelated pipeline.
+If a query or sink names a deleted logical reference, reconciliation and
+repository replacement leave the current version in place. Use a fresh
+reference in Git and configure its bindings.
 
 ## Upgrading an existing installation
 
@@ -85,8 +88,9 @@ slug you supplied.
 
 The migration preserves existing slugs, names, grants and Proof fingerprints.
 It reserves current and archived slugs. It also recovers some deleted slugs
-from audit events, pending project cleanup jobs, completion trigger revisions
-and run history. The database keeps one digest per resource type, scope and
+from recorded and queued audit events, pending project cleanup jobs, completion
+trigger revisions and run history, including intermediate attempts.
+The database keeps one digest per resource type, scope and
 slug, even after permanent deletion. This includes accounts, events and runs.
 An operator with database access can check whether a known slug was used.
 Allow space for these records to grow and time for the migration to scan existing

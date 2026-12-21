@@ -61,6 +61,42 @@ $$;
 
 REVOKE ALL ON FUNCTION braidplane_admin.reserve_resource_slug() FROM PUBLIC;
 
+-- Backend adoption can import a spec without registering refs or expanding
+-- their capabilities. Reject retired names on that path too, without giving
+-- the importer read access to reservations or changing existing bindings.
+CREATE FUNCTION braidplane_admin.check_pipeline_ref_slugs() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+DECLARE
+    ref_slug text;
+BEGIN
+    FOR ref_slug IN
+        SELECT DISTINCT ref.identifier
+        FROM jsonb_path_query(NEW.spec_jsonb, '$.steps[*]') AS step(value)
+        CROSS JOIN LATERAL (VALUES
+            (step.value #>> '{query,data_source_ref}'),
+            (step.value #>> '{sink,data_source_ref}')
+        ) AS ref(identifier)
+        WHERE ref.identifier <> ''
+        ORDER BY ref.identifier
+    LOOP
+        PERFORM 1 FROM public.data_source_refs
+        WHERE pipeline_spec_id = NEW.id AND slug = ref_slug FOR KEY SHARE;
+        IF NOT FOUND AND EXISTS (
+            SELECT 1 FROM braidplane_admin.resource_slug_reservations
+            WHERE address = braidplane_admin.slug_address('data_source_refs', NEW.id, ref_slug)
+        ) THEN
+            RAISE unique_violation USING MESSAGE = 'logical data source ref slug is reserved',
+                TABLE = 'data_source_refs', CONSTRAINT = 'uq_data_source_refs_pipeline_slug';
+        END IF;
+    END LOOP;
+    RETURN NULL;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION braidplane_admin.check_pipeline_ref_slugs() FROM PUBLIC;
+CREATE TRIGGER check_pipeline_ref_slugs AFTER INSERT OR UPDATE OF spec_jsonb ON public.pipeline_specs
+FOR EACH ROW EXECUTE FUNCTION braidplane_admin.check_pipeline_ref_slugs();
+
 -- Keep the scope, update guard, backfill and insert trigger together.
 -- The additional columns pin surrogate IDs and enclosing tenant identities.
 -- A trigger's target pipeline and a binding's selected source remain editable.
@@ -179,11 +215,23 @@ $$;
 -- Recover addresses that outlived their rows before this migration. Use the
 -- parent's tenant as well as its slug. A composite event entity_slug is not
 -- the resource slug for a ref, trigger or run.
-WITH retained(kind, owner_id, identifier) AS (
+-- A committed delete may still be waiting for its event worker. Treat the
+-- pending payload exactly like the event, without claiming the event's own
+-- slug before the worker can write it.
+WITH audit_events AS NOT MATERIALIZED (
+    SELECT organization_id, actor_type, actor_slug, entity_type, entity_slug, action, metadata
+    FROM public.events
+    UNION ALL
+    SELECT o.id, job.args->>'actor_type', job.args->>'actor_slug',
+           job.args->>'entity_type', job.args->>'entity_slug', job.args->>'action', job.args->'metadata'
+    FROM public.river_job job
+    JOIN public.organizations o ON o.slug = job.args->>'org_slug'
+    WHERE job.kind = 'event_record'
+), retained(kind, owner_id, identifier) AS (
     SELECT 'users', 0, target_user_slug FROM public.instance_admin_audits
     UNION ALL
     SELECT observed.kind, observed.owner_id, observed.identifier
-    FROM public.events e
+    FROM audit_events e
     CROSS JOIN LATERAL (VALUES
         ('users', 0, CASE WHEN e.actor_type = 'user' THEN e.actor_slug END),
         ('api_keys', e.organization_id, CASE WHEN e.actor_type = 'api_key' THEN e.actor_slug END),
@@ -203,19 +251,19 @@ WITH retained(kind, owner_id, identifier) AS (
     WHERE job.kind = 'project_git_cleanup'
     UNION ALL
     SELECT 'queries', d.id, e.entity_slug
-    FROM public.events e
+    FROM audit_events e
     JOIN public.data_sources d ON d.organization_id = e.organization_id AND d.slug = e.metadata->>'data_source_slug'
     WHERE e.entity_type = 'query' AND e.action = 'purge'
     UNION ALL
     SELECT 'data_source_refs', s.id, e.metadata->>'data_source_ref_slug'
-    FROM public.events e
+    FROM audit_events e
     JOIN public.projects p ON p.organization_id = e.organization_id AND p.slug = e.metadata->>'project_slug'
     JOIN public.pipeline_specs s ON s.project_id = p.id AND s.slug = e.metadata->>'pipeline_slug'
     WHERE e.entity_type = 'data_source_ref' AND e.action = 'delete'
     UNION ALL
     SELECT CASE e.entity_type WHEN 'pipeline_run' THEN 'pipeline_runs' ELSE 'pipeline_triggers' END,
            pe.id, CASE e.entity_type WHEN 'pipeline_run' THEN e.metadata->>'pipeline_run_slug' ELSE e.metadata->>'trigger_slug' END
-    FROM public.events e
+    FROM audit_events e
     JOIN public.projects p ON p.organization_id = e.organization_id AND p.slug = e.metadata->>'project_slug'
     JOIN public.environments env ON env.organization_id = e.organization_id AND env.slug = e.metadata->>'environment_slug'
     JOIN public.project_environments pe ON pe.project_id = p.id AND pe.environment_id = env.id
@@ -226,6 +274,10 @@ WITH retained(kind, owner_id, identifier) AS (
     SELECT 'pipeline_runs', project_environment_id, root_run_slug FROM public.pipeline_run_logical_closures
     UNION ALL
     SELECT 'pipeline_runs', project_environment_id, final_attempt_run_slug FROM public.pipeline_run_logical_closures
+    UNION ALL
+    SELECT 'pipeline_runs', project_environment_id, root_run_slug FROM public.pipeline_run_terminal_obligations
+    UNION ALL
+    SELECT 'pipeline_runs', project_environment_id, attempt_run_slug FROM public.pipeline_run_terminal_obligations
 )
 INSERT INTO braidplane_admin.resource_slug_reservations (address)
 SELECT braidplane_admin.slug_address(kind, owner_id, identifier)

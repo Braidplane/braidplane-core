@@ -784,6 +784,27 @@ WHERE snapshot.id=$1 AND run.status='queued'`, canceledID).Scan(&canceledRun, &c
 	t.Run("dispatch persistence", func(t *testing.T) {
 		testCompletionDispatchPersistence(t, pool, org, project, environment, env, closeRoot("dispatch-parent"), svc)
 	})
+	t.Run("a retired child address refuses the completion once", func(t *testing.T) {
+		id := closeRoot("retired-child-parent")
+		child := fmt.Sprintf("completion-%d", id)
+		exec(`INSERT INTO pipeline_runs(project_id,project_environment_id,api_version,pipeline_slug,run_slug,
+                source_environment_slug,status,duration_ms,step_slug,timeline)
+            SELECT pe.project_id,pe.id,'v1','upstream',$2,$3,'queued',0,'','{}'
+            FROM project_environments pe WHERE pe.id=$1`, env, child, environment)
+		exec(`DELETE FROM pipeline_runs WHERE project_environment_id=$1 AND run_slug=$2`, env, child)
+		executor, producer := newCompletionTestExecutor(t, pool)
+		dispatcher, err := pipelinetriggersvc.NewCompletionDispatcher(true, txm, pipelinetriggers.NewRepository(), svc, executor, producer)
+		require.NoError(t, err)
+		require.NoError(t, dispatcher.Dispatch(ctx))
+		require.NoError(t, dispatcher.Dispatch(ctx))
+		var refused bool
+		require.NoError(t, pool.QueryRow(ctx, `
+			SELECT state='refused' AND decision_reason='run_slug_reserved' AND child_run_slug IS NULL
+			   AND NOT EXISTS (SELECT FROM pipeline_runs WHERE project_environment_id=$2 AND run_slug=$3)
+			   AND NOT EXISTS (SELECT FROM river_job WHERE args->>'organization_slug'=$4 AND args->>'run_slug'=$3)
+			FROM pipeline_completion_snapshots WHERE id=$1`, id, env, child, org).Scan(&refused))
+		require.True(t, refused)
+	})
 	t.Run("runtime admission", func(t *testing.T) {
 		testCompletionDispatcherAdmission(t, pool, org, project, environment, env, closeRoot("runtime-parent"), closeRoot("dispatch-failed"), closeRoot("revoked-before-execution"), closeRoot("retired-before-execution"), svc)
 	})

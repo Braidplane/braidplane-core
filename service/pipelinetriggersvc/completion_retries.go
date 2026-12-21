@@ -8,9 +8,11 @@ import (
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
 	"github.com/Braidplane/braidplane-core/service/pipelineschedulesvc"
+	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
 
 func (s *CompletionDispatcher) finalizeAttempt(ctx context.Context, ref pipelinetriggers.CompletionDispatchRef) error {
@@ -89,7 +91,18 @@ func (s *CompletionDispatcher) finalizeAttempt(ctx context.Context, ref pipeline
 			_, err := s.repo.RecordTriggerRetryAttempt(ctx, db, record)
 			return err
 		}
-		args, err := s.executor.AcceptCompletionRetryRun(ctx, ref.OrgSlug, ref.ProjectSlug, ref.EnvironmentSlug, snapshot, record.RunSlug, record.Source, record.ScheduledAt)
+		var args jobs.PipelineRunExecutionArgs
+		err = postgres.RunInSavepoint(ctx, db, func(ctx context.Context, _ postgres.DBTX) error {
+			var err error
+			args, err = s.executor.AcceptCompletionRetryRun(ctx, ref.OrgSlug, ref.ProjectSlug, ref.EnvironmentSlug, snapshot, record.RunSlug, record.Source, record.ScheduledAt)
+			return err
+		})
+		if pipelineruns.IsRunSlugConflict(err) {
+			record.Status = model.PipelineTriggerRetryAttemptStatusSkipped
+			record.DecisionReason = "run_slug_reserved"
+			_, err := s.repo.RecordTriggerRetryAttempt(ctx, db, record)
+			return err
+		}
 		if xerror.Is(err, admissionsvc.ErrAdmissionDenied) {
 			return s.repo.DeferCompletionRunFinalization(ctx, db, ref.OrgSlug, ref.ID, ref.FailedRunSlug, "capacity_waiting")
 		}

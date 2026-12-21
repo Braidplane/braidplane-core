@@ -58,8 +58,15 @@ INSERT INTO events (organization_id,slug,actor_type,actor_slug,entity_type,entit
         '{"project_slug":"billing","pipeline_slug":"daily","data_source_ref_slug":"retired-ref"}'),
     (10,'evt-run','system',NULL,'pipeline_run','composite-run','execute',
         '{"project_slug":"billing","environment_slug":"qa","pipeline_run_slug":"expired"}');
-INSERT INTO river_job(kind,queue,max_attempts,args)
-    VALUES ('project_git_cleanup','cleanup',1,'{"organization_slug":"first","project_slug":"pending-cleanup"}');
+INSERT INTO river_job(kind,queue,max_attempts,args) VALUES
+    ('project_git_cleanup','cleanup',1,'{"organization_slug":"first","project_slug":"pending-cleanup"}'),
+    ('event_record','events',1,'{"org_slug":"first","slug":"delayed-event","actor_type":"user","actor_slug":"queued-actor",
+        "entity_type":"project","entity_slug":"pending-event","action":"delete"}'),
+    ('event_record','events',1,'{"org_slug":"first","actor_type":"system","entity_type":"query",
+        "entity_slug":"pending-purge","action":"purge","metadata":{"data_source_slug":"db"}}');
+INSERT INTO pipeline_run_terminal_obligations (organization_id,project_environment_id,root_run_slug,
+    attempt_run_slug,attempt_status,source_type,outcome_uncertain,excluded)
+    VALUES (10,13,'removed-root','removed-intermediate','canceled','schedule',false,true);
 `)
 	require.NoError(t, migrations.Migrate(83))
 
@@ -72,9 +79,11 @@ INSERT INTO river_job(kind,queue,max_attempts,args)
 	require.Equal(t, "read", perms[0].Action, "an older role's permissions must not be listed on the active role")
 	require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM braidplane_admin.resource_slug_reservations
 		WHERE address IN (braidplane_admin.slug_address('pipeline_runs',13,'expired'),
+			braidplane_admin.slug_address('pipeline_runs',13,'removed-root'),
+			braidplane_admin.slug_address('pipeline_runs',13,'removed-intermediate'),
 			braidplane_admin.slug_address('proof_receipts',10,'proof-retired'),
 			braidplane_admin.slug_address('query_executions',0,'retired-execution'))`).Scan(&count))
-	require.Equal(t, 3, count, "reserve expired history referenced by retained events")
+	require.Equal(t, 5, count, "reserve expired history referenced by events and terminal obligations")
 	conflict := func(statement, constraint string) {
 		t.Helper()
 		_, err := db.Exec(ctx, statement)
@@ -90,6 +99,12 @@ INSERT INTO river_job(kind,queue,max_attempts,args)
 	conflict("INSERT INTO users (slug,email,role) VALUES ('removed-user','new@example.test','user')", "users_slug_key")
 	conflict("INSERT INTO projects (organization_id,slug,name) VALUES (10,'retired','New')", "uq_projects_org_slug")
 	conflict("INSERT INTO projects (organization_id,slug,name) VALUES (10,'pending-cleanup','New')", "uq_projects_org_slug")
+	conflict("INSERT INTO users (slug,email,role) VALUES ('queued-actor','actor@example.test','user')", "users_slug_key")
+	conflict("INSERT INTO projects (organization_id,slug,name) VALUES (10,'pending-event','New')", "uq_projects_org_slug")
+	conflict("INSERT INTO queries (data_source_id,slug,name,data) VALUES (15,'pending-purge','New','{}')", "queries_data_source_id_slug_key")
+	exec(`INSERT INTO events (organization_id,slug,actor_type,actor_slug,entity_type,entity_slug,action)
+    VALUES (10,'delayed-event','user','queued-actor','project','pending-event','delete');
+INSERT INTO projects (organization_id,slug,name) VALUES (20,'pending-event','Other organization');`)
 	conflict("INSERT INTO queries (data_source_id,slug,name,data) VALUES (15,'purged','New','{}')", "queries_data_source_id_slug_key")
 	conflict(`INSERT INTO data_source_refs (pipeline_spec_id,slug,name,data_source_type,required_capabilities)
 		VALUES (17,'retired-ref','New','postgres','{}')`, "uq_data_source_refs_pipeline_slug")
@@ -160,6 +175,32 @@ func TestResourceSlugReservationTransaction(t *testing.T) {
 	require.Contains(t, []string{"23505", "40001"}, violation.Code)
 	_, err = db.Exec(ctx, insert)
 	require.True(t, postgres.IsUniqueViolation(err, "organizations_slug_key"), "%v", err)
+
+	t.Run("rollback releases nested checks but keeps the owner transaction", func(t *testing.T) {
+		txm := postgres.NewTransactionManager(db)
+		ctx := postgres.WithTransactionChecks(t.Context())
+		checks := 0
+		require.NoError(t, txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+			err := postgres.RunInSavepoint(ctx, tx, func(ctx context.Context, savepoint postgres.DBTX) error {
+				postgres.AddTransactionCheck(ctx, func(context.Context, postgres.DBTX) error {
+					checks++
+					return nil
+				})
+				return txm.RunInTx(ctx, func(ctx context.Context, nested postgres.DBTX) error {
+					require.Same(t, savepoint, nested)
+					_, err := nested.Exec(ctx, insert)
+					return err
+				})
+			})
+			require.True(t, postgres.IsUniqueViolation(err, "organizations_slug_key"), "%v", err)
+			return txm.RunInTx(ctx, func(ctx context.Context, outer postgres.DBTX) error {
+				require.Same(t, tx, outer)
+				_, err := outer.Exec(ctx, "INSERT INTO organizations (slug,name) VALUES ('owner','Owner')")
+				return err
+			})
+		}))
+		require.Equal(t, 2, checks, "repeat a check whose database locks were rolled back")
+	})
 }
 
 func TestResourceSlugCoverage(t *testing.T) {
