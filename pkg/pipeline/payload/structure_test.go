@@ -3,6 +3,7 @@ package payload
 import (
 	"encoding/json"
 	"math"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -415,5 +416,133 @@ func TestStructuralMapDiagnosticsAreDeterministic(t *testing.T) {
 	limits.Work = 200
 	for range 200 {
 		structuralCode(t, ValidateStructuralValue(s, map[string]any{"valid": "text", "another-key": "text"}, limits), StructureLimit)
+	}
+}
+
+func requireStructuralFailure(t *testing.T, err error, code StructuralCode, at StructuralLocator) {
+	t.Helper()
+	var failure *StructuralError
+	require.ErrorAs(t, err, &failure)
+	require.Equal(t, code, failure.Code)
+	require.Equal(t, at, failure.Locator)
+	require.Equal(t, code.String(), err.Error())
+}
+
+func TestStructuralIntegerBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		bits                    int
+		low, high, below, above json.Number
+	}{
+		{8, "-128", "127", "-129", "128"},
+		{16, "-32768", "32767", "-32769", "32768"},
+		{32, "-2147483648", "2147483647", "-2147483649", "2147483648"},
+		{64, "-9223372036854775808", "9223372036854775807", "-9223372036854775809", "9223372036854775808"},
+	} {
+		t.Run(strconv.Itoa(tc.bits), func(t *testing.T) {
+			s := structure(object(StructuralProperty{Name: "counts", Required: true, Type: &StructuralType{
+				Kind: StructuralArray, Items: &StructuralType{Kind: StructuralInteger, Bits: tc.bits},
+			}}))
+			validate := func(v any) error {
+				return ValidateStructuralValue(s, map[string]any{"counts": []any{tc.low, v}}, DefaultStructuralLimits())
+			}
+			require.NoError(t, validate(tc.high))
+			for _, invalid := range []any{tc.below, tc.above, json.Number("0.5"), float32(1), *exact(t, "1.0")} {
+				requireStructuralFailure(t, validate(invalid), StructureType, StructuralLocator{0, -1})
+			}
+		})
+	}
+}
+
+func TestStructuralUniqueNestedValues(t *testing.T) {
+	one := 1
+	series := &StructuralType{Kind: StructuralMap, MinLength: &one,
+		Keys:   &StructuralType{Kind: StructuralString, MinLength: &one},
+		Values: &StructuralType{Kind: StructuralArray, Items: &StructuralType{Kind: StructuralInteger, Bits: 64, Nullable: true}},
+	}
+	record := object(property("active", true, StructuralBoolean), property("label", true, StructuralString),
+		StructuralProperty{Name: "series", Required: true, Type: series})
+	s := structure(object(StructuralProperty{Name: "records", Required: true, Type: &StructuralType{
+		Kind: StructuralArray, Unique: true, Items: record,
+	}}))
+	row := func(data any) map[string]any {
+		return map[string]any{"active": true, "label": "a", "series": data}
+	}
+	first := row(map[string]any{"x": []any{nil, 1}})
+	validate := func(second any) error {
+		return ValidateStructuralValue(s, map[string]any{"records": []any{first, second}}, DefaultStructuralLimits())
+	}
+	for _, distinct := range []map[string]any{
+		{"x": []any{nil, 2}}, {"x": []any{1, nil}}, {"x": []any{nil}}, {"y": []any{nil, 1}},
+		{"x": []any{nil, 1}, "y": []any{}},
+	} {
+		require.NoError(t, validate(row(distinct)))
+	}
+	for _, tc := range []struct {
+		name  string
+		value any
+		code  StructuralCode
+		at    StructuralLocator
+	}{
+		{"equivalent numbers", row(map[string]any{"x": []any{nil, json.Number("1.0")}}), StructureConstraint, StructuralLocator{0}},
+		{"wrong record", true, StructureType, StructuralLocator{0, -1}},
+		{"missing series", map[string]any{"active": true, "label": "a"}, StructurePresence, StructuralLocator{0, -1, 2}},
+		{"wrong map", row([]any{}), StructureType, StructuralLocator{0, -1, 2}},
+		{"empty map", row(map[string]any{}), StructureConstraint, StructuralLocator{0, -1, 2}},
+		{"empty key", row(map[string]any{"": []any{}}), StructureType, StructuralLocator{0, -1, 2, -2}},
+		{"wrong array", row(map[string]any{"x": true}), StructureType, StructuralLocator{0, -1, 2, -3}},
+		{"null array", row(map[string]any{"x": nil}), StructureNull, StructuralLocator{0, -1, 2, -3}},
+		{"wrong item", row(map[string]any{"x": []any{"1"}}), StructureType, StructuralLocator{0, -1, 2, -3, -1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requireStructuralFailure(t, validate(tc.value), tc.code, tc.at)
+		})
+	}
+}
+
+func TestStructuralNestedDeclarationErrors(t *testing.T) {
+	one, two := 1, 2
+	for _, tc := range []struct {
+		name string
+		item *StructuralType
+		code StructuralCode
+	}{
+		{"inverted range", &StructuralType{Kind: StructuralInteger, Bits: 8, Min: exact(t, "2"), Max: exact(t, "1")}, StructureInvalid},
+		{"outside signed range", &StructuralType{Kind: StructuralInteger, Bits: 8, Min: exact(t, "128")}, StructureInvalid},
+		{"bound on string", &StructuralType{Kind: StructuralString, Min: exact(t, "1")}, StructureUnsupported},
+		{"inverted length", &StructuralType{Kind: StructuralString, MinLength: &two, MaxLength: &one}, StructureInvalid},
+		{"length on integer", &StructuralType{Kind: StructuralInteger, Bits: 8, MaxLength: &one}, StructureUnsupported},
+		{"unique scalar", &StructuralType{Kind: StructuralBoolean, Unique: true}, StructureUnsupported},
+		{"empty enum", &StructuralType{Kind: StructuralString, Enum: []any{}}, StructureUnsupported},
+		{"overflowing enum member", &StructuralType{Kind: StructuralInteger, Bits: 8, Enum: []any{127, 128}}, StructureType},
+		{"unsupported enum member", &StructuralType{Kind: StructuralInteger, Bits: 8, Enum: []any{json.Number("bad")}}, StructureUnsupported},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := structure(object(StructuralProperty{Name: "items", Type: &StructuralType{Kind: StructuralArray, Items: tc.item}}))
+			requireStructuralFailure(t, ValidateStructure(s, DefaultStructuralLimits()), tc.code, StructuralLocator{0, -1})
+		})
+	}
+}
+
+func TestStructuralOpenPropertiesCheckedBeforeRequiredFields(t *testing.T) {
+	root := object(property("required", true, StructuralBoolean))
+	root.Additional = StructuralOpen
+	s := structure(root)
+	validate := func(v any) error {
+		return ValidateStructuralValue(s, map[string]any{"extra": []any{v}}, DefaultStructuralLimits())
+	}
+	requireStructuralFailure(t, validate("valid"), StructurePresence, StructuralLocator{0})
+	for _, tc := range []struct {
+		name  string
+		value any
+		code  StructuralCode
+	}{
+		{"invalid key", map[string]any{"\xff": true}, StructureInvalid},
+		{"invalid text", "\xff", StructureInvalid},
+		{"invalid number", json.Number("bad"), StructureUnsupported},
+		{"unsupported value", []byte{1}, StructureUnsupported},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requireStructuralFailure(t, validate(tc.value), tc.code, nil)
+		})
 	}
 }
