@@ -495,8 +495,10 @@ func coverageArtifact(step map[string]any) error {
 		if reflect.DeepEqual(step, map[string]any{
 			"name": "Retain Go coverage", "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
 			"if": "${{ " + extra + main + " }}",
-			"with": map[string]any{"name": "go-coverage-" + name, "path": "${{ runner.temp }}/coverage.out",
-				"if-no-files-found": "error", "retention-days": 1, "overwrite": true},
+			"with": map[string]any{
+				"name": "go-coverage-" + name, "path": "${{ runner.temp }}/coverage.out",
+				"if-no-files-found": "error", "retention-days": 1, "overwrite": true,
+			},
 		}) {
 			return nil
 		}
@@ -521,11 +523,13 @@ func coverageBoundary(document map[string]any) error {
 			node{"uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "with": node{"ref": sha, "persist-credentials": false}},
 			node{"uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333", "with": node{
 				"github-token": "${{ github.token }}", "run-id": "${{ github.event.workflow_run.id }}",
-				"pattern": "go-coverage-*", "path": "${{ runner.temp }}/profiles"}},
+				"pattern": "go-coverage-*", "path": "${{ runner.temp }}/profiles",
+			}},
 			node{"name": "Require unit coverage and all five E2E shards", "run": `python3 scripts/go_coverage.py coverage.out "$RUNNER_TEMP"/profiles/go-coverage-{unit,0,1,2,3,4}/coverage.out`},
 			node{"uses": "codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5", "with": node{
 				"use_oidc": true, "version": "v11.3.2", "override_commit": sha, "override_branch": "main",
-				"files": "coverage.out", "disable_search": true, "plugins": "noop", "fail_ci_if_error": true}},
+				"files": "coverage.out", "disable_search": true, "plugins": "noop", "fail_ci_if_error": true,
+			}},
 		},
 	}}) {
 		return fmt.Errorf("only successful Core main CI may publish its combined Go profile via OIDC")
