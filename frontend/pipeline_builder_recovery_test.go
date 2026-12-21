@@ -17,9 +17,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestEditing1052SaveRecovery(t *testing.T) {
+func TestPipelineEditingSaveConflictRecovery(t *testing.T) {
 	t.Parallel()
-	raw, current := editDraft1052(t)
+	raw, current := pipelineEditingDraftFixture(t)
 	for _, tc := range []struct {
 		name        string
 		retry       bool
@@ -27,12 +27,12 @@ func TestEditing1052SaveRecovery(t *testing.T) {
 		reply, want string
 	}{
 		{"expired retry", true, 401, "", "session has expired"},
-		{"competing retry", true, 409, editConflict1052, `"draft_preserved":true`},
-		{"denied retry", true, 403, editDenied1052, "ACCESS_DENIED"},
+		{"competing retry", true, 409, pipelineEditingConflictJSON, `"draft_preserved":true`},
+		{"denied retry", true, 403, pipelineEditingDeniedJSON, "ACCESS_DENIED"},
 		{"unknown retry", true, 503, "unavailable", "SAVE_FAILED"},
 		{"missing retry representation", true, 200, "", "new-hash"},
 		{"missing initial representation", false, 200, "", "new-hash"},
-		{"denied", false, 403, editDenied1052, "ACCESS_DENIED"},
+		{"denied", false, 403, pipelineEditingDeniedJSON, "ACCESS_DENIED"},
 		{"unknown", false, 503, "unavailable", "SAVE_FAILED"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -41,21 +41,21 @@ func TestEditing1052SaveRecovery(t *testing.T) {
 			if tc.retry {
 				writes++
 			}
-			status, body, _ := editRequest1052(t, (*Router).handleBuilderSave, "POST", editPath1052, raw, writes, func(w http.ResponseWriter, r *http.Request) {
+			status, body, _ := exercisePipelineEditingHandler(t, (*Router).handleBuilderSave, "POST", pipelineEditingPath, raw, writes, func(w http.ResponseWriter, r *http.Request) {
 				if r.Method == "GET" {
-					assert.Equal(t, editPipe1052, r.URL.Path)
+					assert.Equal(t, pipelineEditingPipelineAPIPath, r.URL.Path)
 					writeJSON(w, current)
 					return
 				}
 				assert.Equal(t, "PUT", r.Method)
-				assert.Equal(t, editPipe1052+"/draft", r.URL.Path)
+				assert.Equal(t, pipelineEditingPipelineAPIPath+"/draft", r.URL.Path)
 				var draft api.SavePipelineDraftJSONRequestBody
 				assert.NoError(t, json.NewDecoder(r.Body).Decode(&draft))
 				if attempts.Add(1) == 1 {
 					assert.Equal(t, new("old-hash"), draft.ExpectedSpecHash)
 					if tc.retry {
 						w.WriteHeader(409)
-						writeJSON(w, editConflict1052)
+						writeJSON(w, pipelineEditingConflictJSON)
 						return
 					}
 				} else {
@@ -79,12 +79,12 @@ func TestEditing1052SaveRecovery(t *testing.T) {
 	}
 }
 
-func TestEditing1052DraftResponses(t *testing.T) {
+func TestPipelineEditingDraftMutationResponses(t *testing.T) {
 	t.Parallel()
-	raw, current := editDraft1052(t)
+	raw, current := pipelineEditingDraftFixture(t)
 	for _, tc := range []struct {
 		name              string
-		handler           editHandler1052
+		handler           pipelineEditingHandler
 		endpoint, payload string
 		code              int
 		reply             string
@@ -93,16 +93,16 @@ func TestEditing1052DraftResponses(t *testing.T) {
 	}{
 		{"malformed publish", (*Router).handleBuilderPublishPipelineDraft, "", "{", 0, "", 400, "error"},
 		{"expired publish", (*Router).handleBuilderPublishPipelineDraft, "/draft:publish", "{}", 401, "", 401, "session has expired"},
-		{"denied publish", (*Router).handleBuilderPublishPipelineDraft, "/draft:publish", "{}", 403, editDenied1052, 403, "ACCESS_DENIED"},
+		{"denied publish", (*Router).handleBuilderPublishPipelineDraft, "/draft:publish", "{}", 403, pipelineEditingDeniedJSON, 403, "ACCESS_DENIED"},
 		{"unknown publish", (*Router).handleBuilderPublishPipelineDraft, "/draft:publish", "{}", 503, "down", 503, "PUBLISH_FAILED"},
 		{"corrupt publish", (*Router).handleBuilderPublishPipelineDraft, "/draft:publish", "{}", 200, "{", 500, "PUBLISH_FAILED"},
 		{"refreshed", (*Router).handleBuilderRefreshPipelineProposal, "/draft:refresh-proposal", "", 200, current, 200, "new-hash"},
-		{"denied refresh", (*Router).handleBuilderRefreshPipelineProposal, "/draft:refresh-proposal", "", 403, editDenied1052, 403, "ACCESS_DENIED"},
+		{"denied refresh", (*Router).handleBuilderRefreshPipelineProposal, "/draft:refresh-proposal", "", 403, pipelineEditingDeniedJSON, 403, "ACCESS_DENIED"},
 		{"corrupt refresh", (*Router).handleBuilderRefreshPipelineProposal, "/draft:refresh-proposal", "", 200, "{", 500, "PROPOSAL_REFRESH_FAILED"},
 		{"unavailable discard", (*Router).handleBuilderDiscardPipelineDraft, "/draft", "", 503, "", 503, "DISCARD_DRAFT_FAILED"},
 		{"corrupt save", (*Router).handleBuilderSave, "/draft", raw, 200, "{", 500, "SAVE_FAILED"},
-		{"expired discard", (*Router).handleBuilderDiscardPipelineDraft, "/draft", "", 401, editDenied1052, 401, "session has expired"},
-		{"denied discard", (*Router).handleBuilderDiscardPipelineDraft, "/draft", "", 403, editDenied1052, 403, "ACCESS_DENIED"},
+		{"expired discard", (*Router).handleBuilderDiscardPipelineDraft, "/draft", "", 401, pipelineEditingDeniedJSON, 401, "session has expired"},
+		{"denied discard", (*Router).handleBuilderDiscardPipelineDraft, "/draft", "", 403, pipelineEditingDeniedJSON, 403, "ACCESS_DENIED"},
 		{"malformed creation", (*Router).handleBuilderCreatePipeline, "", "{", 0, "", 422, "graph validation"},
 		{"corrupt creation", (*Router).handleBuilderCreatePipeline, "/pipeline-creations", raw, 200, "{", 502, "Retry the same definition"},
 		{"invalid creation slug", (*Router).handleBuilderCreatePipeline, "/pipeline-creations", raw, 200, `{"slug":"!","project_slug":"default","pipeline_slug":"acme-users-sync"}`, 502, "invalid identity"},
@@ -112,14 +112,14 @@ func TestEditing1052DraftResponses(t *testing.T) {
 			if tc.code == 0 {
 				writes = 0
 			}
-			status, body, _ := editRequest1052(t, tc.handler, "POST", editPath1052, tc.payload, writes, func(w http.ResponseWriter, r *http.Request) {
+			status, body, _ := exercisePipelineEditingHandler(t, tc.handler, "POST", pipelineEditingPath, tc.payload, writes, func(w http.ResponseWriter, r *http.Request) {
 				if tc.code == 0 {
 					http.NotFound(w, r)
 					return
 				}
-				target := editPipe1052
+				target := pipelineEditingPipelineAPIPath
 				if tc.endpoint == "/pipeline-creations" {
-					target = editProject1052
+					target = pipelineEditingProjectAPIPath
 				}
 				method := http.MethodPost
 				if tc.endpoint == "/draft" {
@@ -139,7 +139,7 @@ func TestEditing1052DraftResponses(t *testing.T) {
 	}
 }
 
-func TestEditing1052Mapping(t *testing.T) {
+func TestPipelineEditingMappingContractDiagnostics(t *testing.T) {
 	t.Parallel()
 	const shape = `{"name":"products","fields":[{"name":"sku","type":"string"}]}`
 	const suggest = `{"action":"suggest","source":` + shape + `,"destination":` + shape
@@ -161,8 +161,8 @@ func TestEditing1052Mapping(t *testing.T) {
 		{"wrong revision", fixture + ref + `,"org":"acme-hq","project":"default"}`, 422, "MAPPING_CONTRACT_UNAVAILABLE"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			status, body, _ := editRequest1052(t, (*Router).handleBuilderMapping, "POST", editPath1052, tc.payload, 0, func(w http.ResponseWriter, r *http.Request) {
-				assert.Equal(t, editProject1052+"/contracts/products/revisions/v1/inspection", r.URL.Path)
+			status, body, _ := exercisePipelineEditingHandler(t, (*Router).handleBuilderMapping, "POST", pipelineEditingPath, tc.payload, 0, func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, pipelineEditingProjectAPIPath+"/contracts/products/revisions/v1/inspection", r.URL.Path)
 				writeJSON(w, `{"revision":{"slug":"v2","digest":"other"},"schema_object_id":"product","document_valid":true,"projection_available":true,"shape":`+shape+`}`)
 			})
 			assert.Equal(t, tc.status, status, body)
@@ -171,7 +171,7 @@ func TestEditing1052Mapping(t *testing.T) {
 	}
 }
 
-func TestEditing1052BuilderPresentation(t *testing.T) {
+func TestPipelineEditingBuilderNodeAndConnectorPresentation(t *testing.T) {
 	t.Parallel()
 	installed := []api.ConnectorDescriptor{
 		{Id: "offline"},
@@ -205,10 +205,10 @@ func TestEditing1052BuilderPresentation(t *testing.T) {
 	assert.Equal(t, "rows", node.TransformOutputKind)
 }
 
-func TestEditing1052Schema(t *testing.T) {
+func TestPipelineEditingCachedSchemaProjection(t *testing.T) {
 	t.Parallel()
 	const object = `{"type":"stripe","schema_status":"ready","schema":{"schema_type":"object_api","type":"stripe","objects":[{"name":"charges","fields":[{"name":"id","type":"string"}]}]}}`
-	status, body, _ := editRequest1052(t, (*Router).handleBuilderSchema, "GET", editPath1052+"?org_slug=acme-hq&data_source_slug=billing", "", 0, func(w http.ResponseWriter, r *http.Request) {
+	status, body, _ := exercisePipelineEditingHandler(t, (*Router).handleBuilderSchema, "GET", pipelineEditingPath+"?org_slug=acme-hq&data_source_slug=billing", "", 0, func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/api/organizations/acme-hq/data-sources/billing", r.URL.Path)
 		writeJSON(w, object)
 	})
@@ -232,9 +232,9 @@ func TestEditing1052Schema(t *testing.T) {
 	}
 }
 
-func TestEditing1052MissingComparison(t *testing.T) {
+func TestPipelineEditingConflictWithoutComparableDraft(t *testing.T) {
 	t.Parallel()
-	raw, current := editDraft1052(t)
+	raw, current := pipelineEditingDraftFixture(t)
 	var pipeline api.Pipeline
 	require.NoError(t, json.Unmarshal([]byte(current), &pipeline))
 	pipeline.Draft = nil
@@ -242,7 +242,7 @@ func TestEditing1052MissingComparison(t *testing.T) {
 	require.NoError(t, err)
 	for _, tc := range []struct {
 		name    string
-		handler editHandler1052
+		handler pipelineEditingHandler
 		payload string
 		code    int
 		reply   string
@@ -253,14 +253,14 @@ func TestEditing1052MissingComparison(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var reads atomic.Int32
-			status, body, _ := editRequest1052(t, tc.handler, "POST", editPath1052, tc.payload, 1, func(w http.ResponseWriter, r *http.Request) {
+			status, body, _ := exercisePipelineEditingHandler(t, tc.handler, "POST", pipelineEditingPath, tc.payload, 1, func(w http.ResponseWriter, r *http.Request) {
 				if r.Method == "GET" {
 					reads.Add(1)
-					assert.Equal(t, editPipe1052, r.URL.Path)
-					editReply1052(w, tc.code, tc.reply)
+					assert.Equal(t, pipelineEditingPipelineAPIPath, r.URL.Path)
+					writePipelineEditingReply(w, tc.code, tc.reply)
 					return
 				}
-				editReply1052(w, 409, editConflict1052)
+				writePipelineEditingReply(w, 409, pipelineEditingConflictJSON)
 			})
 			assert.Equal(t, int32(1), reads.Load())
 			assert.Equal(t, 409, status)
@@ -270,16 +270,16 @@ func TestEditing1052MissingComparison(t *testing.T) {
 	}
 }
 
-func TestEditing1052ProposalStatus(t *testing.T) {
+func TestPipelineEditingProposalPublicationTimestamps(t *testing.T) {
 	t.Parallel()
-	_, current := editDraft1052(t)
+	_, current := pipelineEditingDraftFixture(t)
 	for _, tc := range []struct{ state, field, expected string }{
 		{"publish_failed", "failed_at", "failure recorded"},
 		{"publish_queued", "queued_at", "queued"},
 	} {
 		t.Run(tc.state, func(t *testing.T) {
 			reply := strings.Replace(current, `"draft":{`, fmt.Sprintf(`"draft":{"draft_state":%q,"%s":"2026-03-01T10:00:00+02:00","publication_mode":"repository_credential","initiating_member":"operator",`, tc.state, tc.field), 1)
-			status, body, _ := editRequest1052(t, (*Router).handleBuilderProposalReview, "GET", editPath1052, "", 0, func(w http.ResponseWriter, r *http.Request) {
+			status, body, _ := exercisePipelineEditingHandler(t, (*Router).handleBuilderProposalReview, "GET", pipelineEditingPath, "", 0, func(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, reply)
 			})
 			require.Equal(t, 200, status)
@@ -293,30 +293,30 @@ func TestEditing1052ProposalStatus(t *testing.T) {
 	}
 }
 
-func TestEditing1052OrganizationUnavailable(t *testing.T) {
+func TestPipelineEditingBuilderOrganizationLoadFailures(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		code, status int
 		reply, want  string
 	}{
-		{401, 303, editDenied1052, "login"},
+		{401, 303, pipelineEditingDeniedJSON, "login"},
 		{503, 200, "", "Failed to load organizations"},
 	} {
 		t.Run(http.StatusText(tc.code), func(t *testing.T) {
-			status, body, location := editRequest1052(t, (*Router).handleBuilderBlueprintPage, "GET", builderPath, "", 0, func(w http.ResponseWriter, r *http.Request) {
+			status, body, location := exercisePipelineEditingHandler(t, (*Router).handleBuilderBlueprintPage, "GET", builderPath, "", 0, func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/api/organizations" {
-					editReply1052(w, tc.code, tc.reply)
+					writePipelineEditingReply(w, tc.code, tc.reply)
 					return
 				}
 				http.NotFound(w, r)
 			})
 			assert.Equal(t, tc.status, status)
-			assertEditResponse1052(t, status, body, location, tc.want)
+			assertPipelineEditingResponse(t, status, body, location, tc.want)
 		})
 	}
 }
 
-func TestEditing1052Validation(t *testing.T) {
+func TestPipelineEditingTargetValidationFailures(t *testing.T) {
 	t.Parallel()
 	state, err := builderStateFromPipelineSpec("single-query.pipeline.yaml", mustReadPipelineFixture(t, "single-query.pipeline.yaml"))
 	require.NoError(t, err)
@@ -329,14 +329,14 @@ func TestEditing1052Validation(t *testing.T) {
 		code, status int
 		reply, want  string
 	}{
-		{403, 403, editDenied1052, "ACCESS_DENIED"},
+		{403, 403, pipelineEditingDeniedJSON, "ACCESS_DENIED"},
 		{200, 500, "{", "builder state could not be exported"},
 		{429, 429, "", "builder state could not be exported"},
 	} {
 		t.Run(http.StatusText(tc.code), func(t *testing.T) {
-			status, body, _ := editRequest1052(t, (*Router).handleBuilderValidate, "POST", editPath1052, string(raw), 1, func(w http.ResponseWriter, r *http.Request) {
-				assert.Equal(t, editProject1052+"/environments/dev/pipeline-validation", r.URL.Path)
-				editReply1052(w, tc.code, tc.reply)
+			status, body, _ := exercisePipelineEditingHandler(t, (*Router).handleBuilderValidate, "POST", pipelineEditingPath, string(raw), 1, func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, pipelineEditingProjectAPIPath+"/environments/dev/pipeline-validation", r.URL.Path)
+				writePipelineEditingReply(w, tc.code, tc.reply)
 			})
 			assert.Equal(t, tc.status, status)
 			assert.Contains(t, body, tc.want)
@@ -344,15 +344,15 @@ func TestEditing1052Validation(t *testing.T) {
 	}
 }
 
-func TestEditing1052RetryReadback(t *testing.T) {
+func TestPipelineEditingRetryRestoresVerifiedDraft(t *testing.T) {
 	t.Parallel()
-	raw, current := editDraft1052(t)
+	raw, current := pipelineEditingDraftFixture(t)
 	// The retry acknowledges the save without returning JSON. The immediate
 	// lookup fails, so only a verified draft on the next read can restore state.
 	var reads, writes atomic.Int32
-	status, body, _ := editRequest1052(t, (*Router).handleBuilderSave, "POST", editPath1052, raw, 2, func(w http.ResponseWriter, r *http.Request) {
+	status, body, _ := exercisePipelineEditingHandler(t, (*Router).handleBuilderSave, "POST", pipelineEditingPath, raw, 2, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" {
-			assert.Equal(t, editPipe1052, r.URL.Path)
+			assert.Equal(t, pipelineEditingPipelineAPIPath, r.URL.Path)
 			if reads.Add(1) == 2 {
 				w.WriteHeader(503)
 				return
@@ -360,10 +360,10 @@ func TestEditing1052RetryReadback(t *testing.T) {
 			writeJSON(w, current)
 			return
 		}
-		assert.Equal(t, editPipe1052+"/draft", r.URL.Path)
+		assert.Equal(t, pipelineEditingPipelineAPIPath+"/draft", r.URL.Path)
 		assert.Equal(t, http.MethodPut, r.Method)
 		if writes.Add(1) == 1 {
-			editReply1052(w, 409, editConflict1052)
+			writePipelineEditingReply(w, 409, pipelineEditingConflictJSON)
 			return
 		}
 		w.Header().Set("Content-Type", "text/plain")
