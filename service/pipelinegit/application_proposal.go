@@ -52,6 +52,18 @@ type ApplicationProposalGuard interface {
 	ReserveReview(ctx context.Context, job int64, digest string) (bool, error)
 }
 
+// ApplicationReviewProtection is required only for native review creation.
+// PinReviewHeads must exclude all writers to both refs at the supplied
+// commits until release. A queue lock alone cannot exclude external writers.
+// Return an error if the repository cannot enforce this guarantee.
+type ApplicationReviewProtection interface {
+	PinReviewHeads(ctx context.Context, job int64, digest string, heads ApplicationReviewHeads) (release func(), err error)
+}
+
+type ApplicationReviewHeads struct {
+	RepositoryID, SourceBranch, SourceCommit, TargetBranch, TargetCommit string
+}
+
 var applicationPath = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9._-]*$`)
 
 func validApplicationPath(name string) bool {
@@ -439,6 +451,21 @@ func (p ApplicationProposal) review(ctx context.Context, client gitprovider.Prop
 	if len(refs) == 1 {
 		ref = &refs[0]
 	} else {
+		if err := verify(); err != nil {
+			return err
+		}
+		protection, ok := guard.(ApplicationReviewProtection)
+		if !ok {
+			return ErrProviderProposalUnsupported
+		}
+		release, err := protection.PinReviewHeads(ctx, p.JobID, digest, ApplicationReviewHeads{
+			RepositoryID: p.Authority.ProviderRepositoryID, SourceBranch: p.Branch, SourceCommit: result.BranchHeadSHA,
+			TargetBranch: p.BaseBranch, TargetCommit: p.BaseCommit,
+		})
+		if err != nil || release == nil {
+			return ErrProviderProposalUnsupported
+		}
+		defer release()
 		if err := verify(); err != nil {
 			return err
 		}

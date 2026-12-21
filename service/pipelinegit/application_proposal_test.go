@@ -24,6 +24,8 @@ type applicationGuard struct {
 	saved, denied     string
 	revoked, reserved bool
 	afterPush         func() bool
+	pinned            bool
+	allowedHeads      ApplicationReviewHeads
 }
 
 func (g *applicationGuard) CurrentBinding(context.Context, int64) (ApplicationProposalBinding, error) {
@@ -37,8 +39,16 @@ func (g *applicationGuard) CheckPath(_ context.Context, job int64, name string, 
 	return nil
 }
 
+func (g *applicationGuard) PinReviewHeads(_ context.Context, job int64, digest string, heads ApplicationReviewHeads) (func(), error) {
+	if job != 42 || digest != g.saved || heads != g.allowedHeads {
+		return nil, ErrProposalBranchHeadConflict
+	}
+	g.pinned = true
+	return func() { g.pinned = false }, nil
+}
+
 func (g *applicationGuard) ReserveReview(context.Context, int64, string) (bool, error) {
-	if g.reserved {
+	if g.reserved || !g.pinned {
 		return false, nil
 	}
 	g.reserved = true
@@ -209,9 +219,14 @@ func TestApplicationReviewLostResponse(t *testing.T) {
 	c := &lostReview{}
 	result := &ProposalResult{Provider: "github", BranchHeadSHA: p.BaseCommit}
 	review := func() error { return p.review(t.Context(), c, g, g.saved, result, func() error { return nil }) }
+	require.ErrorIs(t, review(), ErrProviderProposalUnsupported)
+	require.Zero(t, c.calls)
+	require.False(t, g.reserved)
+	g.allowedHeads = ApplicationReviewHeads{RepositoryID: "123", SourceBranch: p.Branch, SourceCommit: result.BranchHeadSHA, TargetBranch: "main", TargetCommit: p.BaseCommit}
 	for range 2 {
 		require.ErrorIs(t, review(), gitprovider.ErrProposalWriteUncertain)
 	}
+	require.False(t, g.pinned)
 	c.refs = []gitprovider.ProposalRef{{Provider: repostore.ProviderGitHub, ID: "17", RepositoryID: "123", SourceBranch: p.Branch, TargetBranch: "main", State: gitprovider.ProposalStateOpen, HeadSHA: p.BaseCommit, URL: "private response"}}
 	require.NoError(t, review())
 	require.Equal(t, "17", result.ProposalID)
