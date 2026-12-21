@@ -19,7 +19,7 @@ import (
 	"github.com/Braidplane/braidplane-core/frontend/views"
 )
 
-func sourceRouter1050(t *testing.T, backend http.HandlerFunc) *Router {
+func newDataSourceConnectorTestRouter(t *testing.T, backend http.HandlerFunc) *Router {
 	t.Helper()
 	srv := httptest.NewServer(backend)
 	t.Cleanup(srv.Close)
@@ -28,15 +28,15 @@ func sourceRouter1050(t *testing.T, backend http.HandlerFunc) *Router {
 	return r
 }
 
-const descriptors1050 = `{"connectors":[{"id":"demo/feed","name":"Demo feed","availability":{"code":"available"},
+const demoFeedConnectorDescriptorsJSON = `{"connectors":[{"id":"demo/feed","name":"Demo feed","availability":{"code":"available"},
 "config":[{"key":"region","label":"Region","required":true,"type":"string"},{"key":"limit","label":"Limit","type":"integer"},{"key":"sync","label":"Sync","type":"boolean"}],
 "methods":[{"id":"token","availability":{"code":"available"},"secrets":[{"key":"key","label":"Key","required":true,"type":"string"}]}],
 "operations":[{"key":"list"},{"key":"find","fields":[{"key":"id"}]}]}]}`
 
-func TestRegisteredSource1050(t *testing.T) {
-	r := sourceRouter1050(t, func(w http.ResponseWriter, req *http.Request) {
+func TestDataSourceConnectorHandler_RegisteredSourceLifecycle(t *testing.T) {
+	r := newDataSourceConnectorTestRouter(t, func(w http.ResponseWriter, req *http.Request) {
 		assert.Equal(t, "/api/organizations/acme/connector-descriptors", req.URL.Path)
-		writeJSON(w, descriptors1050)
+		writeJSON(w, demoFeedConnectorDescriptorsJSON)
 	})
 	v := url.Values{"name": {"Feed"}, "slug": {"events"}, "type": {"demo/feed"}, "connector_id": {"demo/feed"}, "registered_config_region": {"west"}, "registered_config_limit": {"15"}, "registered_config_sync": {"false"}, "registered_secret_key": {"fixture-secret"}, "registered_config_extra": {"ignored"}}
 	withDatasourceFormContext(t, v, func(c fiber.Ctx) {
@@ -119,8 +119,8 @@ func TestRegisteredSource1050(t *testing.T) {
 	}
 }
 
-func TestUnavailableConnectorImpact1050(t *testing.T) {
-	r := sourceRouter1050(t, func(w http.ResponseWriter, req *http.Request) {
+func TestDataSourceConnectorHandler_UnavailableConnectorPipelineImpact(t *testing.T) {
+	r := newDataSourceConnectorTestRouter(t, func(w http.ResponseWriter, req *http.Request) {
 		switch strings.TrimPrefix(req.URL.Path, "/api/organizations/acme/projects") {
 		case "":
 			writeJSON(w, `{"projects":[{"slug":"billing"},{"slug":"other"}]}`)
@@ -142,12 +142,12 @@ func TestUnavailableConnectorImpact1050(t *testing.T) {
 	})
 }
 
-func requestSource1050(t *testing.T, h fiber.Handler, method, suffix, form string, status int) (http.Header, string) {
+func requestWarehouseDataSource(t *testing.T, h fiber.Handler, method, suffix, form string, status int) (http.Header, string) {
 	t.Helper()
-	return sourcePath1050(t, h, method, "/orgs/acme/data-sources/warehouse"+suffix, form, status)
+	return requestDataSourceHandlerAtPath(t, h, method, "/orgs/acme/data-sources/warehouse"+suffix, form, status)
 }
 
-func sourcePath1050(t *testing.T, h fiber.Handler, method, path, form string, status int) (http.Header, string) {
+func requestDataSourceHandlerAtPath(t *testing.T, h fiber.Handler, method, path, form string, status int) (http.Header, string) {
 	t.Helper()
 	app := fiber.New()
 	app.All("/orgs/:slug/data-sources/:dsSlug", h)
@@ -166,7 +166,7 @@ func sourcePath1050(t *testing.T, h fiber.Handler, method, path, form string, st
 	return resp.Header, string(raw)
 }
 
-func TestRejectedSourceSaves1050(t *testing.T) {
+func TestDataSourceConnectorHandler_RejectedSettingsAndCredentialSaves(t *testing.T) {
 	for _, tc := range []struct {
 		section, form, message string
 		load                   int
@@ -176,7 +176,7 @@ func TestRejectedSourceSaves1050(t *testing.T) {
 		{"credentials", "username=test&password=fixture-secret", "Failed to load data source", 403},
 	} {
 		t.Run(tc.message, func(t *testing.T) {
-			r := sourceRouter1050(t, func(w http.ResponseWriter, req *http.Request) {
+			r := newDataSourceConnectorTestRouter(t, func(w http.ResponseWriter, req *http.Request) {
 				if req.Method == "GET" && tc.load == 200 {
 					writeJSON(w, `{"type":"postgres","slug":"warehouse"}`)
 					return
@@ -187,7 +187,7 @@ func TestRejectedSourceSaves1050(t *testing.T) {
 			if tc.section == "settings" {
 				handler = r.handleUpdateDataSourceSubmit
 			}
-			headers, body := requestSource1050(t, handler, "POST", "?section=settings", tc.form+"&host=db.test&database=sales", 200)
+			headers, body := requestWarehouseDataSource(t, handler, "POST", "?section=settings", tc.form+"&host=db.test&database=sales", 200)
 			target := "#data-source-" + tc.section + "-feedback"
 			assert.Equal(t, target, headers.Get("HX-Retarget"))
 			assert.Equal(t, target, headers.Get("HX-Reselect"))
@@ -197,7 +197,7 @@ func TestRejectedSourceSaves1050(t *testing.T) {
 	}
 }
 
-func TestSourceReviewOutcomes1050(t *testing.T) {
+func TestDataSourceConnectorHandler_WriteModeReviewOutcomes(t *testing.T) {
 	digest := "sha256:" + strings.Repeat("a", 64)
 	for _, tc := range []struct {
 		method        string
@@ -211,7 +211,7 @@ func TestSourceReviewOutcomes1050(t *testing.T) {
 		{"POST", 200, `{"read_only":false,"is_active":true}`, "source is writable"},
 	} {
 		t.Run(tc.message, func(t *testing.T) {
-			r := sourceRouter1050(t, func(w http.ResponseWriter, req *http.Request) {
+			r := newDataSourceConnectorTestRouter(t, func(w http.ResponseWriter, req *http.Request) {
 				if tc.method == "POST" {
 					var payload map[string]any
 					assert.NoError(t, json.NewDecoder(req.Body).Decode(&payload))
@@ -223,14 +223,14 @@ func TestSourceReviewOutcomes1050(t *testing.T) {
 				}
 				w.WriteHeader(tc.status)
 			})
-			_, body := requestSource1050(t, r.handleDataSourceWriteModeReview, tc.method, "?review="+url.QueryEscape(digest), "", tc.status)
+			_, body := requestWarehouseDataSource(t, r.handleDataSourceWriteModeReview, tc.method, "?review="+url.QueryEscape(digest), "", tc.status)
 			assert.Contains(t, body, tc.message)
 		})
 	}
 }
 
-func TestSourceSessionExpired1050(t *testing.T) {
-	r := sourceRouter1050(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(401) })
+func TestDataSourceConnectorHandler_ExpiredSessionRedirect(t *testing.T) {
+	r := newDataSourceConnectorTestRouter(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(401) })
 	review := "?review=sha256:" + strings.Repeat("b", 64)
 	for _, tc := range []struct {
 		name, method, suffix, form string
@@ -256,7 +256,7 @@ func TestSourceSessionExpired1050(t *testing.T) {
 		{"confirm write", "POST", review, "", r.handleDataSourceWriteModeReview},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			headers, _ := requestSource1050(t, tc.h, tc.method, tc.suffix, tc.form, 303)
+			headers, _ := requestWarehouseDataSource(t, tc.h, tc.method, tc.suffix, tc.form, 303)
 			location, err := url.Parse(headers.Get("Location"))
 			require.NoError(t, err)
 			assert.Equal(t, "/auth/login", location.Path)
@@ -266,7 +266,7 @@ func TestSourceSessionExpired1050(t *testing.T) {
 	}
 }
 
-func TestSnowflakeIdentity1050(t *testing.T) {
+func TestDataSourceConnectorHandler_SnowflakeIdentityChanges(t *testing.T) {
 	for _, tc := range []struct {
 		enabled   string
 		status    int
@@ -278,7 +278,7 @@ func TestSnowflakeIdentity1050(t *testing.T) {
 		{"false", 403, "error", "Could not disable"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
-			r := sourceRouter1050(t, func(w http.ResponseWriter, req *http.Request) {
+			r := newDataSourceConnectorTestRouter(t, func(w http.ResponseWriter, req *http.Request) {
 				var patch map[string]bool
 				assert.NoError(t, json.NewDecoder(req.Body).Decode(&patch))
 				assert.Equal(t, map[string]bool{"is_active": tc.enabled == "true"}, patch)
@@ -288,7 +288,7 @@ func TestSnowflakeIdentity1050(t *testing.T) {
 				}
 				w.WriteHeader(tc.status)
 			})
-			headers, _ := requestSource1050(t, r.handleSnowflakeIdentity, "POST", "", "enabled="+tc.enabled, 303)
+			headers, _ := requestWarehouseDataSource(t, r.handleSnowflakeIdentity, "POST", "", "enabled="+tc.enabled, 303)
 			location, err := url.Parse(headers.Get("Location"))
 			require.NoError(t, err)
 			assert.Contains(t, location.Query().Get(tc.key), tc.want)
@@ -296,8 +296,8 @@ func TestSnowflakeIdentity1050(t *testing.T) {
 	}
 }
 
-func TestSnowflakeStaleReview1050(t *testing.T) {
-	r := sourceRouter1050(t, func(w http.ResponseWriter, req *http.Request) {
+func TestDataSourceConnectorHandler_StaleSnowflakeReview(t *testing.T) {
+	r := newDataSourceConnectorTestRouter(t, func(w http.ResponseWriter, req *http.Request) {
 		if req.Method == "POST" {
 			w.WriteHeader(409)
 			return
@@ -305,15 +305,15 @@ func TestSnowflakeStaleReview1050(t *testing.T) {
 		writeJSON(w, `{"review_digest":"stale"}`)
 	})
 	for _, method := range []string{"GET", "POST"} {
-		_, body := requestSource1050(t, r.handleSnowflakeActivationReview, method, "?review=sha256:"+strings.Repeat("a", 64), "", 409)
+		_, body := requestWarehouseDataSource(t, r.handleSnowflakeActivationReview, method, "?review=sha256:"+strings.Repeat("a", 64), "", 409)
 		assert.Contains(t, body, "changed")
 		assert.NotContains(t, body, "<form")
 	}
 }
 
-func TestSourceRepositorySelection1050(t *testing.T) {
+func TestDataSourceConnectorHandler_RepositorySelection(t *testing.T) {
 	for _, status := range []int{200, 403} {
-		r := sourceRouter1050(t, func(w http.ResponseWriter, req *http.Request) {
+		r := newDataSourceConnectorTestRouter(t, func(w http.ResponseWriter, req *http.Request) {
 			if req.Method != "GET" {
 				var body map[string]string
 				assert.NoError(t, json.NewDecoder(req.Body).Decode(&body))
@@ -334,7 +334,7 @@ func TestSourceRepositorySelection1050(t *testing.T) {
 				assert.Contains(t, form.ProviderRepositoryLoadError, "Retry")
 			}
 		})
-		headers, _ := requestSource1050(t, r.handleSelectDataSourceProviderRepositorySubmit, "POST", "", "repository_id=+42+", 303)
+		headers, _ := requestWarehouseDataSource(t, r.handleSelectDataSourceProviderRepositorySubmit, "POST", "", "repository_id=+42+", 303)
 		u, err := url.Parse(headers.Get("Location"))
 		require.NoError(t, err)
 		if status == 200 {
@@ -345,14 +345,14 @@ func TestSourceRepositorySelection1050(t *testing.T) {
 	}
 }
 
-func TestSourceSetupRejected1050(t *testing.T) {
+func TestDataSourceConnectorHandler_FailedSetupRetainsPublicValues(t *testing.T) {
 	for _, tc := range []struct{ kind, fields, want string }{
 		{"hubspot", "hubspot_auth_type=private_app&private_app_token=fixture-secret&timeout_seconds=23", "23"},
 		{"demo/feed", "registered_config_region=us-central&registered_secret_key=fixture-secret", "us-central"},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			posted := make(chan string, 1)
-			r := sourceRouter1050(t, func(w http.ResponseWriter, req *http.Request) {
+			r := newDataSourceConnectorTestRouter(t, func(w http.ResponseWriter, req *http.Request) {
 				switch {
 				case req.Method == "POST":
 					raw, err := io.ReadAll(req.Body)
@@ -373,12 +373,12 @@ func TestSourceSetupRejected1050(t *testing.T) {
 						w.WriteHeader(404)
 						return
 					}
-					writeJSON(w, descriptors1050)
+					writeJSON(w, demoFeedConnectorDescriptorsJSON)
 				default:
 					w.WriteHeader(403)
 				}
 			})
-			_, body := requestSource1050(t, r.handleCreateDataSourceSubmit, "POST", "", "setup_only=true&name=RetainedName&type="+tc.kind+"&"+tc.fields, 409)
+			_, body := requestWarehouseDataSource(t, r.handleCreateDataSourceSubmit, "POST", "", "setup_only=true&name=RetainedName&type="+tc.kind+"&"+tc.fields, 409)
 			select {
 			case payload := <-posted:
 				assert.Contains(t, payload, "fixture-secret")
@@ -391,24 +391,24 @@ func TestSourceSetupRejected1050(t *testing.T) {
 	}
 }
 
-func TestSourceInvalidActions1050(t *testing.T) {
-	r := sourceRouter1050(t, func(w http.ResponseWriter, _ *http.Request) {
+func TestDataSourceConnectorHandler_InvalidActions(t *testing.T) {
+	r := newDataSourceConnectorTestRouter(t, func(w http.ResponseWriter, _ *http.Request) {
 		t.Error("invalid action reached backend")
 		w.WriteHeader(500)
 	})
 	for _, h := range []fiber.Handler{r.handleDataSourceWriteModeReview, r.handleSnowflakeActivationReview} {
 		for _, digest := range []string{"bad", "sha256:" + strings.Repeat("g", 64)} {
-			requestSource1050(t, h, "POST", "?review="+digest, "", 400)
+			requestWarehouseDataSource(t, h, "POST", "?review="+digest, "", 400)
 		}
 	}
-	requestSource1050(t, r.handleSnowflakeIdentity, "POST", "", "enabled=yes", 400)
-	requestSource1050(t, r.handleDataSourceWriteModeReview, "POST", "?review=sha256:"+strings.Repeat("b", 64), "intent=unknown", 400)
-	headers, _ := requestSource1050(t, r.handleSelectDataSourceProviderRepositorySubmit, "POST", "", "repository_id=+", 303)
+	requestWarehouseDataSource(t, r.handleSnowflakeIdentity, "POST", "", "enabled=yes", 400)
+	requestWarehouseDataSource(t, r.handleDataSourceWriteModeReview, "POST", "?review=sha256:"+strings.Repeat("b", 64), "intent=unknown", 400)
+	headers, _ := requestWarehouseDataSource(t, r.handleSelectDataSourceProviderRepositorySubmit, "POST", "", "repository_id=+", 303)
 	assert.Contains(t, headers.Get("Location"), "Choose+a+repository")
 }
 
-func TestSourceInvalidRouteParameters1050(t *testing.T) {
-	r := sourceRouter1050(t, func(w http.ResponseWriter, _ *http.Request) {
+func TestDataSourceConnectorHandler_InvalidRouteParameters(t *testing.T) {
+	r := newDataSourceConnectorTestRouter(t, func(w http.ResponseWriter, _ *http.Request) {
 		t.Error("invalid route reached backend")
 		w.WriteHeader(500)
 	})
@@ -435,15 +435,15 @@ func TestSourceInvalidRouteParameters1050(t *testing.T) {
 		{"identity", r.handleSnowflakeIdentity, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			sourcePath1050(t, tc.handler, "POST", "/orgs/bad_org/data-sources/warehouse", "", 400)
+			requestDataSourceHandlerAtPath(t, tc.handler, "POST", "/orgs/bad_org/data-sources/warehouse", "", 400)
 			if tc.requiresSource {
-				sourcePath1050(t, tc.handler, "POST", "/orgs/acme/data-sources/bad_source", "", 400)
+				requestDataSourceHandlerAtPath(t, tc.handler, "POST", "/orgs/acme/data-sources/bad_source", "", 400)
 			}
 		})
 	}
 }
 
-func TestSourceURIInference1050(t *testing.T) {
+func TestDataSourceConnectorHandler_URIInference(t *testing.T) {
 	r := new(Router)
 	for _, tc := range []struct {
 		selected, uri, kind, port string
@@ -459,7 +459,7 @@ func TestSourceURIInference1050(t *testing.T) {
 		{"postgres", "", "postgres", "", 400},
 	} {
 		t.Run(tc.selected+"/"+tc.uri, func(t *testing.T) {
-			_, body := requestSource1050(t, r.handleCreateDataSourceParseURI, "POST", "", url.Values{"type": {tc.selected}, "uri": {tc.uri}}.Encode(), tc.status)
+			_, body := requestWarehouseDataSource(t, r.handleCreateDataSourceParseURI, "POST", "", url.Values{"type": {tc.selected}, "uri": {tc.uri}}.Encode(), tc.status)
 			var parsed dataSourceURIParseJSONResponse
 			require.NoError(t, json.Unmarshal([]byte(body), &parsed))
 			assert.Equal(t, tc.kind, parsed.Type)
@@ -473,10 +473,10 @@ func TestSourceURIInference1050(t *testing.T) {
 	}
 }
 
-func TestSourceProviderInstall1050(t *testing.T) {
+func TestDataSourceConnectorHandler_ProviderInstall(t *testing.T) {
 	for _, kind := range []string{"google_workspace", "stripe"} {
 		t.Run(kind, func(t *testing.T) {
-			r := sourceRouter1050(t, func(w http.ResponseWriter, req *http.Request) {
+			r := newDataSourceConnectorTestRouter(t, func(w http.ResponseWriter, req *http.Request) {
 				var payload api.StartProviderDataSourceInstallJSONRequestBody
 				assert.NoError(t, json.NewDecoder(req.Body).Decode(&payload))
 				assert.Equal(t, kind, string(payload.Type))
@@ -487,15 +487,15 @@ func TestSourceProviderInstall1050(t *testing.T) {
 				_, _ = io.WriteString(w, `{"install":{"authorization_url":"https://provider.test/start"}}`)
 			})
 			h := func(c fiber.Ctx) error { return r.handleStartProviderDataSourceOAuthSubmit(c, kind, kind) }
-			headers, _ := requestSource1050(t, h, "POST", "", "name=Reports&more_time=true&workspace_write=true&stripe_mode=test&type="+kind, 303)
+			headers, _ := requestWarehouseDataSource(t, h, "POST", "", "name=Reports&more_time=true&workspace_write=true&stripe_mode=test&type="+kind, 303)
 			assert.Equal(t, "https://provider.test/start", headers.Get("Location"))
 		})
 	}
 }
 
-func TestSourceProviderReconnectFailure1050(t *testing.T) {
+func TestDataSourceConnectorHandler_ProviderReconnectFailure(t *testing.T) {
 	for _, status := range []int{401, 403} {
-		r := sourceRouter1050(t, func(w http.ResponseWriter, req *http.Request) {
+		r := newDataSourceConnectorTestRouter(t, func(w http.ResponseWriter, req *http.Request) {
 			if req.Method == "GET" {
 				writeJSON(w, `{"type":"google_workspace","config":{"access_mode":"selected_files"}}`)
 				return
@@ -506,8 +506,8 @@ func TestSourceProviderReconnectFailure1050(t *testing.T) {
 			assert.Equal(t, new(true), payload.MoreTime)
 			w.WriteHeader(status)
 		})
-		requestSource1050(t, r.handleStartExistingWorkspaceOAuthSubmit, "POST", "", "workspace_access_mode=all", 400)
-		headers, _ := requestSource1050(t, r.handleStartExistingWorkspaceOAuthSubmit, "POST", "", "more_time=true", 303)
+		requestWarehouseDataSource(t, r.handleStartExistingWorkspaceOAuthSubmit, "POST", "", "workspace_access_mode=all", 400)
+		headers, _ := requestWarehouseDataSource(t, r.handleStartExistingWorkspaceOAuthSubmit, "POST", "", "more_time=true", 303)
 		location, err := url.Parse(headers.Get("Location"))
 		require.NoError(t, err)
 		if status == 401 {
@@ -519,20 +519,20 @@ func TestSourceProviderReconnectFailure1050(t *testing.T) {
 	}
 }
 
-func TestSourceReviewMalformedResponse1050(t *testing.T) {
-	r := sourceRouter1050(t, func(w http.ResponseWriter, _ *http.Request) {
+func TestDataSourceConnectorHandler_TruncatedReviewResponse(t *testing.T) {
+	r := newDataSourceConnectorTestRouter(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Length", "10")
 		writeJSON(w, `{`)
 	})
 	for _, h := range []fiber.Handler{r.handleDataSourceWriteModeReview, r.handleSnowflakeActivationReview} {
 		for _, method := range []string{"GET", "POST"} {
-			requestSource1050(t, h, method, "?review=sha256:"+strings.Repeat("c", 64), "", 502)
+			requestWarehouseDataSource(t, h, method, "?review=sha256:"+strings.Repeat("c", 64), "", 502)
 		}
 	}
 }
 
-func TestSourceBackendUnavailable1050(t *testing.T) {
-	r := sourceRouter1050(t, func(w http.ResponseWriter, _ *http.Request) {
+func TestDataSourceConnectorHandler_BackendUnavailable(t *testing.T) {
+	r := newDataSourceConnectorTestRouter(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Length", "10")
 		writeJSON(w, `{`)
 	})
@@ -549,7 +549,7 @@ func TestSourceBackendUnavailable1050(t *testing.T) {
 		{"HTTP", r.handleConnectHTTPOAuthSubmit, "", "Could not connect"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			headers, _ := requestSource1050(t, tc.handler, "POST", "", tc.form, 303)
+			headers, _ := requestWarehouseDataSource(t, tc.handler, "POST", "", tc.form, 303)
 			location, err := url.Parse(headers.Get("Location"))
 			require.NoError(t, err)
 			assert.Contains(t, location.Query().Get("error"), tc.want)
@@ -571,7 +571,7 @@ func TestSourceBackendUnavailable1050(t *testing.T) {
 	})
 }
 
-func TestSourceAccessFilter1050(t *testing.T) {
+func TestDataSourceConnectorHandler_AccessFilter(t *testing.T) {
 	r := new(Router)
 	sources := []api.DataSource{{Slug: "inactive"}, {Slug: "reader", IsActive: true, ReadOnly: true}, {Slug: "writer", IsActive: true}}
 	for filter, want := range map[string][]api.DataSource{"": sources, views.DataSourceListFilterReadWrite: sources[2:], views.DataSourceListFilterReadOnly: sources[1:2]} {
@@ -582,7 +582,7 @@ func TestSourceAccessFilter1050(t *testing.T) {
 	}
 }
 
-func TestSourceFormConstraints1050(t *testing.T) {
+func TestDataSourceConnectorHandler_SettingsValidation(t *testing.T) {
 	for _, tc := range []struct{ fields, want string }{
 		{"type=mysql", "name"},
 		{"name=Demo", "type"},

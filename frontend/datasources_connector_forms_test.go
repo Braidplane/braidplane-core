@@ -14,7 +14,7 @@ import (
 	"github.com/Braidplane/braidplane-core/frontend/views"
 )
 
-func TestDataSourceSettingsRoundTrip1050(t *testing.T) {
+func TestDataSourceConnectorForm_SettingsRoundTrip(t *testing.T) {
 	for _, tc := range []struct {
 		kind, fields, secret, key, value string
 		edit                             func(views.DataSourceUpdateFormData) string
@@ -89,7 +89,7 @@ func TestDataSourceSettingsRoundTrip1050(t *testing.T) {
 	}
 }
 
-func TestDataSourceInvalidSettings1050(t *testing.T) {
+func TestDataSourceConnectorForm_InvalidSettings(t *testing.T) {
 	for _, tc := range []struct{ kind, fields, want string }{
 		{"postgres", "", "host"},
 		{"mysql", "", "host"},
@@ -129,7 +129,7 @@ func TestDataSourceInvalidSettings1050(t *testing.T) {
 	}
 }
 
-func TestDataSourceMissingRotation1050(t *testing.T) {
+func TestDataSourceConnectorForm_MissingRotationCredentials(t *testing.T) {
 	for _, kind := range []string{"postgres", "mongodb", "mysql", "ftp", "snowflake", "hubspot", "stripe", "http", "s3", "unknown"} {
 		t.Run(kind, func(t *testing.T) {
 			withDatasourceFormContext(t, url.Values{"snowflake_auth_type": {"password"}}, func(c fiber.Ctx) {
@@ -140,7 +140,7 @@ func TestDataSourceMissingRotation1050(t *testing.T) {
 	}
 }
 
-func TestSourceUnreadableConfig1050(t *testing.T) {
+func TestDataSourceConnectorForm_UnreadableConfig(t *testing.T) {
 	// A malformed config must not populate settings or invent connection details.
 	for _, kind := range []api.DataSourceType{"mysql", "postgres", "mongodb", "ftp", "git", "http", "s3", "snowflake", "hubspot", "bigquery", "google_workspace", "registered", "stripe"} {
 		t.Run(string(kind), func(t *testing.T) {
@@ -157,7 +157,7 @@ func TestSourceUnreadableConfig1050(t *testing.T) {
 	}
 }
 
-func TestSourceProviderFeedback1050(t *testing.T) {
+func TestDataSourceConnectorForm_ProviderFeedbackRequiresActiveGrant(t *testing.T) {
 	for _, tc := range []struct {
 		kind  api.DataSourceType
 		label string
@@ -185,7 +185,7 @@ func TestSourceProviderFeedback1050(t *testing.T) {
 	}
 }
 
-func TestSourceSchemaResults1050(t *testing.T) {
+func TestDataSourceConnectorForm_SchemaResults(t *testing.T) {
 	for _, tc := range []struct{ raw, want string }{
 		{`{"schema_type":"document","collections":[{"name":"sales","fields":[{"name":"total","type":"number"}]},{"name":"empty"}]}`, "collection sales\n  - total (number)\ncollection empty\n  (no fields)"},
 		{`{"schema_type":"document"}`, "No collections discovered."},
@@ -213,7 +213,7 @@ func TestSourceSchemaResults1050(t *testing.T) {
 	}
 }
 
-func TestSourceProviderRepositoryDraft1050(t *testing.T) {
+func TestDataSourceConnectorForm_ManagedRepositoryDraft(t *testing.T) {
 	for _, kind := range []string{"github", "gitlab"} {
 		v := url.Values{"type": {kind}, "name": {"Source"}, "git_base_path": {" src "}, kind + "_access_mode": {"write"}}
 		withDatasourceFormContext(t, v, func(c fiber.Ctx) {
@@ -261,7 +261,7 @@ func TestSourceProviderRepositoryDraft1050(t *testing.T) {
 	}
 }
 
-func TestSourceInvalidCredentials1050(t *testing.T) {
+func TestDataSourceConnectorForm_InvalidCredentials(t *testing.T) {
 	for _, tc := range []struct{ kind, fields, want string }{
 		{"stripe", "stripe_mode=unknown", "mode"},
 		{"stripe", "stripe_mode=test", "API key"},
