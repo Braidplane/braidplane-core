@@ -178,7 +178,8 @@ internal integration point. It adds no editor, queue consumer or MCP route.
    for plain Git. Native review also returns the provider, review ID and state.
 
 The executor stages raw blobs against the pinned base and pushes one commit.
-A retry rebuilds the same commit and checks both remote heads. A different
+A create-only Git lease rejects even a fast-forward if another writer creates
+the proposal branch first. A retry rebuilds the same commit and checks both remote heads. A different
 head requires a new comparison. Git cannot lock the tracked branch during
 a proposal push. If it advances during the push, the branch may remain,
 and the executor withholds success.
@@ -196,3 +197,7 @@ all attempts. After a lost response, retry with the same job. The executor
 looks up the exact open review by repository, branches and commit.
 If a reservation exists but the review is missing, inspect the provider
 before starting another proposal. Never reset a reservation automatically.
+
+Application jobs pin the provider credential revision through recovery.
+Rotation or GitLab OAuth renewal stops the attempt, even under the same grant.
+Inspect the branch and any existing review before authorizing a fresh job.

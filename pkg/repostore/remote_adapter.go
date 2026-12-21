@@ -2,6 +2,7 @@ package repostore
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -358,6 +359,19 @@ func (gitRemoteAdapter) PushRemote(
 	safeRepoURL := SanitizeRemoteURL(repoURL)
 
 	args := []string{"push"}
+	if opts.CreateOnly {
+		oid, ref, ok := strings.Cut(opts.Refspec, ":")
+		_, decodeErr := hex.DecodeString(oid)
+		if opts.Force || !ok || decodeErr != nil || len(oid) != 40 && len(oid) != 64 || !strings.HasPrefix(ref, "refs/heads/") {
+			return ErrInvalidPath
+		}
+		if _, err := runGitCommand(ctx, repoDir, nil, "check-ref-format", ref); err != nil {
+			return ErrInvalidPath
+		}
+		// An empty expected value requires a missing ref. Git cannot
+		// advance or overwrite any existing branch under this lease.
+		args = append(args, "--no-follow-tags", "--force-with-lease="+ref+":", "--")
+	}
 	if opts.Force {
 		args = append(args, "--force")
 	}

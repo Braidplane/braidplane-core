@@ -326,3 +326,34 @@ func TestApplicationReviewFiles(t *testing.T) {
 	_, err = p.authorize(t.Context(), g)
 	require.ErrorIs(t, err, ErrProposalAuthorityInvalid)
 }
+
+type competingPush struct {
+	repostore.RemoteGit
+	create func()
+}
+
+func (r competingPush) PushRemote(ctx context.Context, dir, url string, env []string, opts repostore.PushOptions) error {
+	r.create()
+	return r.RemoteGit.PushRemote(ctx, dir, url, env, opts)
+}
+
+func TestApplicationConcurrentBranchCreation(t *testing.T) {
+	p, g, r := applicationFixture(t)
+	a, err := p.authorize(t.Context(), g)
+	require.NoError(t, err)
+	auth, err := r.ResolveGitAuth(t.Context(), p.Organization, p.DataSource)
+	require.NoError(t, err)
+	remote := competingPush{repostore.NewRemoteGit(), func() {
+		appGit(t, auth.RepoURL, "branch", p.Branch, p.BaseCommit)
+	}}
+	e := proposalExecutor{remoteGit: remote, beforeMutation: a.check}
+	ctx := providercall.WithCheck(t.Context(), a.check)
+	result, err := e.publishApplication(ctx, auth, p, a.files, a.digest, nil, g)
+	require.ErrorIs(t, err, gitprovider.ErrProposalWriteUncertain)
+	require.Nil(t, result)
+	require.Equal(t, p.BaseCommit+"\n", appGit(t, auth.RepoURL, "rev-parse", p.Branch))
+	p.BaseBranch = "refs/heads/main"
+	p.Authority.GitBaseRef = "refs/heads/" + p.BaseBranch
+	_, err = p.Digest()
+	require.ErrorIs(t, err, repostore.ErrInvalidPath)
+}

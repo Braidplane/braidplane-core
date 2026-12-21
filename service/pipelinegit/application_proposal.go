@@ -94,7 +94,7 @@ func (p ApplicationProposal) Digest() (string, error) {
 		return "", ErrProposalAuthorityInvalid
 	}
 	if !validApplicationPath(p.Root) || !strings.Contains(p.Root, "/") || !validApplicationPath(p.Branch) || !strings.HasPrefix(p.Branch, "braidplane/applications/") ||
-		p.Branch == p.BaseBranch || !validApplicationPath(p.BaseBranch) || (!validProposalHash(p.BaseCommit, 40) && !validProposalHash(p.BaseCommit, 64)) ||
+		p.BaseBranch != gitprovider.NormalizeBranchName(p.BaseBranch) || p.Branch == p.BaseBranch || !validApplicationPath(p.BaseBranch) || (!validProposalHash(p.BaseCommit, 40) && !validProposalHash(p.BaseCommit, 64)) ||
 		len(p.Files) == 0 || len(p.Files) > 64 {
 		return "", repostore.ErrInvalidPath
 	}
@@ -410,7 +410,7 @@ func (e *proposalExecutor) publishApplication(ctx context.Context, auth *datasou
 		if err := e.beforeMutation(ctx); err != nil {
 			return nil, ErrProposalAuthorityInvalid
 		}
-		if err := e.remoteGit.PushRemote(ctx, dir, auth.RepoURL, auth.Env, repostore.PushOptions{Refspec: commit + ":refs/heads/" + p.Branch}); err != nil {
+		if err := e.remoteGit.PushRemote(ctx, dir, auth.RepoURL, auth.Env, repostore.PushOptions{CreateOnly: true, Refspec: commit + ":refs/heads/" + p.Branch}); err != nil {
 			return nil, gitprovider.ErrProposalWriteUncertain
 		}
 	}
