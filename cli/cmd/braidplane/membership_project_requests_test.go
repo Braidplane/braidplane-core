@@ -14,14 +14,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func runMembership1059(t *testing.T, server, command string) (string, error) {
+func runMembershipProjectCommand(t *testing.T, server, command string) (string, error) {
 	t.Helper()
 	t.Setenv("BRAIDPLANE_PAT", "")
 	stdout, _, err := runCLIForEnvironmentTest(t, server, append([]string{"braidplane"}, strings.Fields(command)...))
 	return stdout, err
 }
 
-func TestMembership1059Requests(t *testing.T) {
+func TestMembershipAndProjectRequestContracts(t *testing.T) {
 	const org = "/organizations/acme"
 	const pat = " --pat xto_pat_test"
 	const page = " --limit 7 --cursor a+b --direction prev --order desc --sort-by "
@@ -60,7 +60,7 @@ func TestMembership1059Requests(t *testing.T) {
 		{"project-environment enable stage --project reports", "PUT", org + "/projects/reports/environments/stage", `{}`, 200, `{"environment_slug":"stage","is_default":false}`},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
-			checkFailure1059(t, tc.command, tc.status)
+			checkMembershipProjectAPIFailures(t, tc.command, tc.status)
 			target, err := url.Parse("/api" + tc.target)
 			require.NoError(t, err)
 			var calls atomic.Int32
@@ -84,7 +84,7 @@ func TestMembership1059Requests(t *testing.T) {
 				_, _ = io.WriteString(w, tc.response)
 			}))
 			defer server.Close()
-			stdout, err := runMembership1059(t, server.URL, tc.command)
+			stdout, err := runMembershipProjectCommand(t, server.URL, tc.command)
 			require.NoError(t, err)
 			require.EqualValues(t, 1, calls.Load())
 			if tc.response == "" {
@@ -106,7 +106,7 @@ func TestMembership1059Requests(t *testing.T) {
 	}
 }
 
-func TestMembership1059APIFailures(t *testing.T) {
+func TestMembershipAndProjectAPIFailures(t *testing.T) {
 	const project = " --project reports"
 	const pipeline = project + " --pipeline sync"
 	const env = " --environment stage"
@@ -152,11 +152,11 @@ func TestMembership1059APIFailures(t *testing.T) {
 		{"project delete reports", 204},
 		{"project pipeline-backend set reports --data-source repo --tracked-branch main --mode adopt_existing", 200},
 	} {
-		t.Run(tc.command, func(t *testing.T) { checkFailure1059(t, tc.command, tc.status) })
+		t.Run(tc.command, func(t *testing.T) { checkMembershipProjectAPIFailures(t, tc.command, tc.status) })
 	}
 }
 
-func checkFailure1059(t *testing.T, command string, status int) {
+func checkMembershipProjectAPIFailures(t *testing.T, command string, status int) {
 	t.Helper()
 	for _, failure := range []struct {
 		name                    string
@@ -177,7 +177,7 @@ func checkFailure1059(t *testing.T, command string, status int) {
 				_, _ = io.WriteString(w, failure.body)
 			}))
 			defer server.Close()
-			stdout, err := runMembership1059(t, server.URL, command)
+			stdout, err := runMembershipProjectCommand(t, server.URL, command)
 			require.ErrorContains(t, err, failure.want)
 			require.Empty(t, stdout)
 			require.NotContains(t, err.Error(), "synthetic-value")
@@ -185,7 +185,7 @@ func checkFailure1059(t *testing.T, command string, status int) {
 	}
 }
 
-func TestMembership1059RejectsInvalidFlagsBeforeHTTP(t *testing.T) {
+func TestMembershipAndProjectFlagsRejectedBeforeHTTP(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 	}))
@@ -220,14 +220,14 @@ func TestMembership1059RejectsInvalidFlagsBeforeHTTP(t *testing.T) {
 		{"data-source-ref update orders --project reports --pipeline sync --name Orders --data-source-type postgres --capability unknown", "capability must"},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
-			stdout, err := runMembership1059(t, server.URL, tc.command)
+			stdout, err := runMembershipProjectCommand(t, server.URL, tc.command)
 			require.ErrorContains(t, err, tc.want)
 			require.Empty(t, stdout)
 		})
 	}
 }
 
-func TestMembership1059EnvironmentProtection(t *testing.T) {
+func TestEnvironmentUpdateProtectionTransitions(t *testing.T) {
 	for _, tc := range []struct {
 		flags           string
 		current         bool
@@ -258,7 +258,7 @@ func TestMembership1059EnvironmentProtection(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			stdout, err := runMembership1059(t, server.URL, "environment update stage --name Stage "+tc.flags)
+			stdout, err := runMembershipProjectCommand(t, server.URL, "environment update stage --name Stage "+tc.flags)
 			if tc.wantError != "" {
 				require.ErrorContains(t, err, tc.wantError)
 				require.Empty(t, stdout)
