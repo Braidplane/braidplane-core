@@ -16,18 +16,18 @@ import (
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 )
 
-const privateDetail1065 = "synthetic-private-provider-detail"
+const identityServicePrivateDetail = "synthetic-private-provider-detail"
 
-func sanitizedFailure1065(t *testing.T, resp *http.Response) {
+func assertRedactedIdentityServiceFailure(t *testing.T, resp *http.Response) {
 	t.Helper()
 	data, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusInternalServerError, resp.StatusCode, string(data))
 	require.JSONEq(t, `{"error":{"code":"INTERNAL_ERROR","message":"internal error"}}`, string(data))
-	require.NotContains(t, string(data), privateDetail1065)
+	require.NotContains(t, string(data), identityServicePrivateDetail)
 }
 
-func TestAlertRemoval1065(t *testing.T) {
+func TestAlertDeletionScopesActorAndSanitizesFailures(t *testing.T) {
 	for _, resource := range []string{"alert-destinations", "alert-policies"} {
 		for _, fail := range []bool{false, true} {
 			status := http.StatusNoContent
@@ -42,7 +42,7 @@ func TestAlertRemoval1065(t *testing.T) {
 					assert.Equal(t, slug.Slug("acme"), org)
 					assert.Equal(t, slug.Slug("ops"), target)
 					if fail {
-						return xerror.Unexpected().Detail(privateDetail1065)
+						return xerror.Unexpected().Detail(identityServicePrivateDetail)
 					}
 					return nil
 				}
@@ -52,11 +52,11 @@ func TestAlertRemoval1065(t *testing.T) {
 				} else {
 					svc.DeleteAlertDestinationFn = remove
 				}
-				resp := identityResponse1065(t, testServerConfig{notificationsService: svc}, "DELETE /organizations/acme/"+resource+"/ops", nil)
+				resp := authenticatedIdentityRouteResponse(t, testServerConfig{notificationsService: svc}, "DELETE /organizations/acme/"+resource+"/ops", nil)
 				defer func() { require.NoError(t, resp.Body.Close()) }()
 				require.True(t, called)
 				if fail {
-					sanitizedFailure1065(t, resp)
+					assertRedactedIdentityServiceFailure(t, resp)
 					return
 				}
 				require.Equal(t, status, resp.StatusCode)
@@ -68,8 +68,8 @@ func TestAlertRemoval1065(t *testing.T) {
 	}
 }
 
-func TestNotificationFailures1065(t *testing.T) {
-	failure := xerror.Unexpected().Detail(privateDetail1065)
+func TestNotificationHandlersRedactDeliveryAndSettingsErrors(t *testing.T) {
+	failure := xerror.Unexpected().Detail(identityServicePrivateDetail)
 	svc := &fakeNotificationsService{
 		ListNotificationsFn: func(_ context.Context, org slug.Slug, _ notificationsvc.ListNotificationsFilters, _ model.ListRequest) (model.ListResponse[*model.NotificationListItem], error) {
 			assert.Equal(t, slug.Slug("acme"), org)
@@ -138,14 +138,14 @@ func TestNotificationFailures1065(t *testing.T) {
 		{"PUT /organizations/acme/alert-policies/errors", policy},
 	} {
 		t.Run(tc.route, func(t *testing.T) {
-			resp := identityResponse1065(t, testServerConfig{notificationsService: svc}, tc.route, tc.body)
+			resp := authenticatedIdentityRouteResponse(t, testServerConfig{notificationsService: svc}, tc.route, tc.body)
 			defer func() { require.NoError(t, resp.Body.Close()) }()
-			sanitizedFailure1065(t, resp)
+			assertRedactedIdentityServiceFailure(t, resp)
 		})
 	}
 }
 
-func TestAlertPolicyBindingDenied1065(t *testing.T) {
+func TestAlertPolicyUpdateRejectsUnreadableDestination(t *testing.T) {
 	var checked []slug.Slug
 	updated := false
 	cfg := testServerConfig{
@@ -168,7 +168,7 @@ func TestAlertPolicyBindingDenied1065(t *testing.T) {
 			},
 		},
 	}
-	resp := identityResponse1065(t, cfg, "PUT /organizations/acme/alert-policies/errors", map[string]any{"name": "Errors", "scope": "organization", "destination_slugs": []string{"ops", "restricted"}})
+	resp := authenticatedIdentityRouteResponse(t, cfg, "PUT /organizations/acme/alert-policies/errors", map[string]any{"name": "Errors", "scope": "organization", "destination_slugs": []string{"ops", "restricted"}})
 	defer func() { require.NoError(t, resp.Body.Close()) }()
 	require.Equal(t, http.StatusForbidden, resp.StatusCode)
 	require.Equal(t, []slug.Slug{"ops", "restricted"}, checked)

@@ -19,8 +19,8 @@ import (
 	"github.com/Braidplane/braidplane-core/service/patssvc"
 )
 
-func TestIdentityServiceErrors1065(t *testing.T) {
-	failure := xerror.Unexpected().Detail(privateDetail1065)
+func TestIdentityAndEventHandlersRedactServiceErrors(t *testing.T) {
+	failure := xerror.Unexpected().Detail(identityServicePrivateDetail)
 	cfg := testServerConfig{
 		membersService: &fakeMembersService{
 			ListMembersFn: func(context.Context, slug.Slug, model.ListRequest) (model.ListResponse[model.Member], error) {
@@ -48,7 +48,7 @@ func TestIdentityServiceErrors1065(t *testing.T) {
 			},
 			AcceptMemberInvitationFn: func(_ context.Context, user slug.Slug, token string, _ model.EventActor) (*model.MemberInvitationAcceptance, error) {
 				assert.Equal(t, slug.Slug("alice"), user)
-				assert.Equal(t, privateDetail1065, token)
+				assert.Equal(t, identityServicePrivateDetail, token)
 				return nil, failure
 			},
 			DeclineMemberInvitationFn: func(context.Context, slug.Slug, string, model.EventActor) (*model.MemberInvitation, error) {
@@ -130,19 +130,19 @@ func TestIdentityServiceErrors1065(t *testing.T) {
 			switch route {
 			case "POST /member-invitations/accept",
 				"POST /member-invitations/decline":
-				body = map[string]string{"token": privateDetail1065}
+				body = map[string]string{"token": identityServicePrivateDetail}
 			case "POST /organizations/acme/member-invitations",
 				"POST /organizations/acme/api-keys":
 				body = map[string]string{"role": "viewer"}
 			}
-			resp := identityResponse1065(t, cfg, route, body)
+			resp := authenticatedIdentityRouteResponse(t, cfg, route, body)
 			defer func() { require.NoError(t, resp.Body.Close()) }()
-			sanitizedFailure1065(t, resp)
+			assertRedactedIdentityServiceFailure(t, resp)
 		})
 	}
 }
 
-func TestAPIKeyManagementBoundaries1065(t *testing.T) {
+func TestAPIKeyManagerRejectsRoleMismatchAndCapabilityChanges(t *testing.T) {
 	for _, tc := range []struct {
 		route, role string
 		body        any
@@ -161,29 +161,29 @@ func TestAPIKeyManagementBoundaries1065(t *testing.T) {
 					assert.Equal(t, slug.Slug("acme"), org)
 					lookups++
 					assert.Equal(t, slug.Slug("deploy"), key)
-					return &model.APIKey{Slug: key, Role: slug.Slug(tc.role), Name: privateDetail1065}, nil
+					return &model.APIKey{Slug: key, Role: slug.Slug(tc.role), Name: identityServicePrivateDetail}, nil
 				}},
 			}
-			resp := identityResponse1065(t, cfg, tc.route, tc.body)
+			resp := authenticatedIdentityRouteResponse(t, cfg, tc.route, tc.body)
 			defer func() { require.NoError(t, resp.Body.Close()) }()
 			require.Equal(t, http.StatusForbidden, resp.StatusCode)
 			require.Equal(t, 1, lookups)
 			result := parseResponse[apierror.ErrorResponse](t, resp)
 			require.NotNil(t, result.Error)
-			require.NotContains(t, result.Error.Message, privateDetail1065)
+			require.NotContains(t, result.Error.Message, identityServicePrivateDetail)
 		})
 	}
 }
 
-func TestAuditExportStalledCursor1065(t *testing.T) {
+func TestSecurityAuditExportRejectsRepeatedCursor(t *testing.T) {
 	var cursors []string
 	cfg := testServerConfig{eventsService: &fakeEventsService{ListEventsFn: func(_ context.Context, org slug.Slug, _ eventssvc.ListEventsFilters, req model.ListRequest) (model.ListResponse[*model.Event], error) {
 		assert.Equal(t, slug.Slug("acme"), org)
 		cursors = append(cursors, req.Cursor)
 		next := "page-two"
-		return model.ListResponse[*model.Event]{Items: []*model.Event{{Slug: "event-one", Metadata: map[string]any{"note": privateDetail1065}}}, HasMore: true, NextCursor: &next}, nil
+		return model.ListResponse[*model.Event]{Items: []*model.Event{{Slug: "event-one", Metadata: map[string]any{"note": identityServicePrivateDetail}}}, HasMore: true, NextCursor: &next}, nil
 	}}}
-	resp := identityResponse1065(t, cfg, "GET /organizations/acme/security-audit-events/export", nil)
+	resp := authenticatedIdentityRouteResponse(t, cfg, "GET /organizations/acme/security-audit-events/export", nil)
 	defer func() { require.NoError(t, resp.Body.Close()) }()
 	require.Equal(t, []string{"", "page-two"}, cursors)
 	require.Empty(t, resp.Header.Get("Content-Disposition"))
@@ -191,7 +191,7 @@ func TestAuditExportStalledCursor1065(t *testing.T) {
 	assertErrorResponse(t, resp, apierror.InternalServerError())
 }
 
-func TestIdentityPrincipalFailures1065(t *testing.T) {
+func TestInvitationAndPermissionPrincipalErrors(t *testing.T) {
 	cfg := testServerConfig{middleware: []fiber.Handler{apiKeyPrincipalMiddleware(reqctx.APIKeyPrincipal{Slug: "automation", OrgSlug: "acme", Role: "viewer"})}}
 	for _, route := range []string{
 		"GET /member-invitations",
@@ -199,7 +199,7 @@ func TestIdentityPrincipalFailures1065(t *testing.T) {
 		"POST /member-invitations/decline",
 	} {
 		t.Run(route, func(t *testing.T) {
-			resp := identityResponse1065(t, cfg, route, nil)
+			resp := authenticatedIdentityRouteResponse(t, cfg, route, nil)
 			defer func() { require.NoError(t, resp.Body.Close()) }()
 			require.Equal(t, http.StatusForbidden, resp.StatusCode)
 			assertErrorResponse(t, resp, apierror.UserPrincipalRequired())
@@ -208,15 +208,15 @@ func TestIdentityPrincipalFailures1065(t *testing.T) {
 	cfg = testServerConfig{authService: fakeAuthService{EffectivePermissionsFn: func(_ context.Context, input authorization.Input) ([]model.RolePermission, error) {
 		assert.Equal(t, slug.Slug("alice"), input.UserSlug)
 		assert.Equal(t, new(slug.Slug("acme")), input.OrgSlug)
-		return nil, xerror.Unexpected().Detail(privateDetail1065)
+		return nil, xerror.Unexpected().Detail(identityServicePrivateDetail)
 	}}}
-	resp := identityResponse1065(t, cfg, "GET /organizations/acme/authorization/permissions", nil)
+	resp := authenticatedIdentityRouteResponse(t, cfg, "GET /organizations/acme/authorization/permissions", nil)
 	defer func() { require.NoError(t, resp.Body.Close()) }()
 	require.Equal(t, "private, no-store", resp.Header.Get("Cache-Control"))
-	sanitizedFailure1065(t, resp)
+	assertRedactedIdentityServiceFailure(t, resp)
 }
 
-func TestBearerRejections1065(t *testing.T) {
+func TestBearerMiddlewareRejectsMissingTokenAndPATLookupFailure(t *testing.T) {
 	for _, tc := range []struct {
 		name, header string
 		status       int
@@ -227,7 +227,7 @@ func TestBearerRejections1065(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app := fiber.New(fiber.Config{ErrorHandler: apierror.Middleware()})
-			app.Use(NewBearerAuthMiddleware(fakeAPIKeyAuthenticator{}, fakePATAuthenticator{err: xerror.Unexpected().Detail(privateDetail1065)}))
+			app.Use(NewBearerAuthMiddleware(fakeAPIKeyAuthenticator{}, fakePATAuthenticator{err: xerror.Unexpected().Detail(identityServicePrivateDetail)}))
 			app.Get("/probe", func(c fiber.Ctx) error { return c.SendStatus(http.StatusNoContent) })
 			req := jsonRequest(t, http.MethodGet, "/probe", nil)
 			req.Header.Set("Authorization", tc.header)
@@ -240,7 +240,7 @@ func TestBearerRejections1065(t *testing.T) {
 	}
 }
 
-func TestPATMutationFailures1065(t *testing.T) {
+func TestPersonalTokenMutationsScopeAndRedactFailures(t *testing.T) {
 	for _, tc := range []struct {
 		route string
 		body  any
@@ -256,7 +256,7 @@ func TestPATMutationFailures1065(t *testing.T) {
 				calls++
 				assert.Equal(t, slug.Slug("alice"), user)
 				assert.Equal(t, slug.Slug("deploy"), key)
-				return xerror.Unexpected().Detail(privateDetail1065)
+				return xerror.Unexpected().Detail(identityServicePrivateDetail)
 			}
 			cfg := testServerConfig{patsService: &fakePATsService{
 				CreatePersonalAccessTokenFn: func(_ context.Context, user slug.Slug, input model.NewPersonalAccessToken) (*model.PersonalAccessTokenWithToken, error) {
@@ -270,15 +270,15 @@ func TestPATMutationFailures1065(t *testing.T) {
 					return nil, reject(user, key)
 				},
 			}}
-			resp := identityResponse1065(t, cfg, tc.route, tc.body)
+			resp := authenticatedIdentityRouteResponse(t, cfg, tc.route, tc.body)
 			defer func() { require.NoError(t, resp.Body.Close()) }()
-			sanitizedFailure1065(t, resp)
+			assertRedactedIdentityServiceFailure(t, resp)
 			require.Equal(t, 1, calls)
 		})
 	}
 }
 
-func TestExplicitRoleSlug1065(t *testing.T) {
+func TestCreateOrganizationRolePreservesExplicitSlug(t *testing.T) {
 	cfg := testServerConfig{rolesService: &fakeRolesService{
 		CreateRoleWithPermissionsFn: func(_ context.Context, org slug.Slug, actor model.EventActor, role model.NewRole, _ []model.RolePermission) (*model.OrgRole, error) {
 			assert.Equal(t, slug.Slug("acme"), org)
@@ -288,7 +288,7 @@ func TestExplicitRoleSlug1065(t *testing.T) {
 			return &model.OrgRole{Slug: role.Slug, Name: role.Name}, nil
 		},
 	}}
-	resp := identityResponse1065(t, cfg, "POST /organizations/acme/roles", map[string]string{"name": "Operators", "slug": "night-shift"})
+	resp := authenticatedIdentityRouteResponse(t, cfg, "POST /organizations/acme/roles", map[string]string{"name": "Operators", "slug": "night-shift"})
 	defer func() { require.NoError(t, resp.Body.Close()) }()
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
 	result := parseResponse[map[string]any](t, resp)

@@ -10,7 +10,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 )
 
-func identityResponse1065(t *testing.T, cfg testServerConfig, route string, body any) *http.Response {
+func authenticatedIdentityRouteResponse(t *testing.T, cfg testServerConfig, route string, body any) *http.Response {
 	t.Helper()
 	method, path, ok := strings.Cut(route, " ")
 	require.True(t, ok)
@@ -19,9 +19,9 @@ func identityResponse1065(t *testing.T, cfg testServerConfig, route string, body
 	return resp
 }
 
-func invalidInput1065(t *testing.T, route string, body any, field string) {
+func assertIdentityRouteValidationError(t *testing.T, route string, body any, field string) {
 	t.Helper()
-	resp := identityResponse1065(t, testServerConfig{}, route, body)
+	resp := authenticatedIdentityRouteResponse(t, testServerConfig{}, route, body)
 	defer func() { require.NoError(t, resp.Body.Close()) }()
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	result := parseResponse[apierror.ErrorResponse](t, resp)
@@ -30,7 +30,7 @@ func invalidInput1065(t *testing.T, route string, body any, field string) {
 	require.Contains(t, strings.ToLower(result.Error.Message), field)
 }
 
-func TestAlertPolicySelectors1065(t *testing.T) {
+func TestAlertPolicyCreateAndUpdateRejectInvalidSelectors(t *testing.T) {
 	for _, tc := range []struct{ key, field string }{
 		{"scope", "scope"},
 		{"notification_type", "notification type"},
@@ -49,13 +49,13 @@ func TestAlertPolicySelectors1065(t *testing.T) {
 			if tc.key == "destination_slugs" {
 				body[tc.key] = []string{"ops", "bad!"}
 			}
-			invalidInput1065(t, "POST /organizations/acme/alert-policies", body, tc.field)
-			invalidInput1065(t, "PUT /organizations/acme/alert-policies/errors", body, tc.field)
+			assertIdentityRouteValidationError(t, "POST /organizations/acme/alert-policies", body, tc.field)
+			assertIdentityRouteValidationError(t, "PUT /organizations/acme/alert-policies/errors", body, tc.field)
 		})
 	}
 }
 
-func TestIdentityInvalidPaths1065(t *testing.T) {
+func TestOrganizationHandlersRejectMalformedTenantSlug(t *testing.T) {
 	// Exercise the handler checks independently of schema validation.
 	for _, route := range []string{
 		"GET /organizations/bad!",
@@ -92,12 +92,12 @@ func TestIdentityInvalidPaths1065(t *testing.T) {
 		"DELETE /organizations/bad!/runtime-variable-definitions/REGION",
 	} {
 		t.Run(route, func(t *testing.T) {
-			invalidInput1065(t, route, nil, "organization")
+			assertIdentityRouteValidationError(t, route, nil, "organization")
 		})
 	}
 }
 
-func TestIdentityInvalidTargets1065(t *testing.T) {
+func TestIdentityAndAlertHandlersRejectMalformedTargetSlugs(t *testing.T) {
 	for _, tc := range []struct{ route, field string }{
 		{"GET /organizations/acme/notifications/bad!", "notification"},
 		{"POST /organizations/acme/notifications/bad!/resolve", "notification"},
@@ -132,15 +132,15 @@ func TestIdentityInvalidTargets1065(t *testing.T) {
 		{"POST /users/profile/personal-access-tokens/bad!/delete", "pat"},
 	} {
 		t.Run(tc.route, func(t *testing.T) {
-			invalidInput1065(t, tc.route, nil, tc.field)
+			assertIdentityRouteValidationError(t, tc.route, nil, tc.field)
 			if strings.Contains(tc.route, "/acme/") {
-				invalidInput1065(t, strings.NewReplacer("/acme/", "/bad!/", "/bad!", "/valid").Replace(tc.route), nil, "organization")
+				assertIdentityRouteValidationError(t, strings.NewReplacer("/acme/", "/bad!/", "/bad!", "/valid").Replace(tc.route), nil, "organization")
 			}
 		})
 	}
 }
 
-func TestIdentityMalformedBodies1065(t *testing.T) {
+func TestIdentityAndAlertMutationsRejectNonObjectBodies(t *testing.T) {
 	for _, route := range []string{
 		"POST /organizations",
 		"PUT /organizations/acme",
@@ -162,21 +162,21 @@ func TestIdentityMalformedBodies1065(t *testing.T) {
 		"PUT /organizations/acme/roles/viewer",
 		"POST /users/profile/personal-access-tokens",
 	} {
-		t.Run(route, func(t *testing.T) { invalidInput1065(t, route, "wrong shape", "body") })
+		t.Run(route, func(t *testing.T) { assertIdentityRouteValidationError(t, route, "wrong shape", "body") })
 	}
 }
 
-func TestEventFilterValidation1065(t *testing.T) {
+func TestActivityAndSecurityAuditRejectInvalidFilters(t *testing.T) {
 	for _, page := range []string{"events", "security-audit-events"} {
 		for _, key := range []string{"actor_type", "actor_slug", "entity_type", "entity_slug", "action"} {
 			t.Run(page+"/"+key, func(t *testing.T) {
-				invalidInput1065(t, "GET /organizations/acme/"+page+"?"+key+"=bad!", nil, strings.ReplaceAll(key, "_", " "))
+				assertIdentityRouteValidationError(t, "GET /organizations/acme/"+page+"?"+key+"=bad!", nil, strings.ReplaceAll(key, "_", " "))
 			})
 		}
 	}
 }
 
-func TestIdentityInvalidFields1065(t *testing.T) {
+func TestIdentityAndAlertHandlersRejectInvalidFields(t *testing.T) {
 	for _, tc := range []struct {
 		route string
 		body  any
@@ -210,11 +210,11 @@ func TestIdentityInvalidFields1065(t *testing.T) {
 		{"PUT /organizations/acme/runtime-variable-definitions/REGION", map[string]bool{}, "required"},
 		{"PUT /organizations/acme/runtime-variable-definitions/REGION", map[string]any{"required": true, "value_type": "not-a-value-type"}, "value type"},
 	} {
-		t.Run(tc.route+"/"+tc.field, func(t *testing.T) { invalidInput1065(t, tc.route, tc.body, tc.field) })
+		t.Run(tc.route+"/"+tc.field, func(t *testing.T) { assertIdentityRouteValidationError(t, tc.route, tc.body, tc.field) })
 	}
 }
 
-func TestRejectMismatchedGrant1065(t *testing.T) {
+func TestRoleGrantRejectsInvalidSubjectsAndScopeMismatch(t *testing.T) {
 	for _, tc := range []struct{ key, value, field string }{
 		{"subject_kind", "invalid", "subject kind"},
 		{"subject_slug", "bad!", "subject slug"},
@@ -227,12 +227,12 @@ func TestRejectMismatchedGrant1065(t *testing.T) {
 		t.Run(tc.field, func(t *testing.T) {
 			body := map[string]string{"subject_kind": "member", "subject_slug": "alice", "role_slug": "viewer", "scope": "organization"}
 			body[tc.key] = tc.value
-			invalidInput1065(t, "POST /organizations/acme/authorization/grants", body, tc.field)
+			assertIdentityRouteValidationError(t, "POST /organizations/acme/authorization/grants", body, tc.field)
 		})
 	}
 }
 
-func TestPermissionTargetValidation1065(t *testing.T) {
+func TestEffectivePermissionTargetsAndRuntimeConfirmationsRejectInvalidInput(t *testing.T) {
 	for _, tc := range []struct{ query, field string }{
 		{"target_kind=projects", "kind and slug"},
 		{"target_kind=projects&target_slug=bad!", "target slug"},
@@ -241,8 +241,8 @@ func TestPermissionTargetValidation1065(t *testing.T) {
 		{"project_slug=bad!", "target slug"},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
-			invalidInput1065(t, "GET /organizations/acme/authorization/permissions?"+tc.query, nil, tc.field)
+			assertIdentityRouteValidationError(t, "GET /organizations/acme/authorization/permissions?"+tc.query, nil, tc.field)
 		})
 	}
-	invalidInput1065(t, "PUT /organizations/acme/runtime-variable-definitions/REGION", map[string]any{"required": true, "value_type": "text", "protected_environment_confirmations": []string{"bad!"}}, "confirmation")
+	assertIdentityRouteValidationError(t, "PUT /organizations/acme/runtime-variable-definitions/REGION", map[string]any{"required": true, "value_type": "text", "protected_environment_confirmations": []string{"bad!"}}, "confirmation")
 }

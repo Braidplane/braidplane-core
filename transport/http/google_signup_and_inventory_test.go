@@ -25,7 +25,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/userssvc"
 )
 
-func TestPendingSignup1065(t *testing.T) {
+func TestPendingGoogleSignupValidatesStateAndRedirects(t *testing.T) {
 	const identity = `{"Provider":"google","ProviderID":"fixture","Email":"alice@example.test"}`
 	for _, tc := range []struct {
 		name, pending string
@@ -36,7 +36,7 @@ func TestPendingSignup1065(t *testing.T) {
 		{"missing CSRF", identity, false, nil, ""},
 		{"corrupt state", "{", true, nil, "/auth/error?error=invalid_state"},
 		{"duplicate email", identity, true, userssvc.ErrEmailAlreadyExists, "/auth/error?error=email_already_exists"},
-		{"service failure", identity, true, xerror.Unexpected().Detail(privateDetail1065), "/auth/error?error=authentication_failed"},
+		{"service failure", identity, true, xerror.Unexpected().Detail(identityServicePrivateDetail), "/auth/error?error=authentication_failed"},
 		{"default return", identity, true, nil, "/workspace?return_to=%2Fdashboard"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -101,17 +101,17 @@ func TestPendingSignup1065(t *testing.T) {
 	}
 }
 
-type inventoryRead1065 struct {
+type failingInventoryPageReader struct {
 	postgres.TransactionManager
 	calls int
 }
 
-func (r *inventoryRead1065) RunRead(context.Context, func(context.Context, postgres.DBTX) error) error {
+func (r *failingInventoryPageReader) RunRead(context.Context, func(context.Context, postgres.DBTX) error) error {
 	r.calls++
-	return xerror.Unexpected().Detail(privateDetail1065)
+	return xerror.Unexpected().Detail(identityServicePrivateDetail)
 }
 
-func TestInventoryPages1065(t *testing.T) {
+func TestInventoryPagesValidateBeforeReadAndRedactErrors(t *testing.T) {
 	for _, tc := range []struct{ path, invalid, field string }{
 		{"users", "users?slug=bad!", "Invalid user slug"},
 		{"organizations", "organizations?cursor=bad!", "Invalid inventory cursor"},
@@ -121,7 +121,7 @@ func TestInventoryPages1065(t *testing.T) {
 		{"organizations/acme/deployments", "organizations/acme/deployments?cursor=project:bad!:pipeline", "Invalid inventory cursor"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
-			reads := &inventoryRead1065{}
+			reads := &failingInventoryPageReader{}
 			auth := allowAuthorizationService()
 			srv := &server{inventoryService: inventorysvc.New(reads), authorizationService: &auth}
 			app := fiber.New(fiber.Config{ErrorHandler: apierror.Middleware()})
@@ -139,13 +139,13 @@ func TestInventoryPages1065(t *testing.T) {
 			require.Zero(t, reads.calls)
 			failed := get(tc.path)
 			defer func() { require.NoError(t, failed.Body.Close()) }()
-			sanitizedFailure1065(t, failed)
+			assertRedactedIdentityServiceFailure(t, failed)
 			require.Equal(t, 1, reads.calls)
 		})
 	}
 }
 
-func TestSignupDisabled1065(t *testing.T) {
+func TestGoogleSignupDisabledRejectsBeforeRedirect(t *testing.T) {
 	app, _ := newTestApp(t, testServerConfig{selfServiceRegistrationEnabled: new(false)})
 	resp, err := app.Test(jsonRequest(t, http.MethodPost, "/auth/google", nil))
 	require.NoError(t, err)
