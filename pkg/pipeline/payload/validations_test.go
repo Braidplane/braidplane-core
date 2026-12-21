@@ -499,7 +499,10 @@ func TestValidateContractFieldValues_UniqueScalarIdentity(t *testing.T) {
 			}
 			require.Nil(t, payload.ValidateContractFieldValues(contract, rows))
 			for _, value := range tc.duplicates {
-				rows = append(rows, map[string]any{"id": value})
+				// An unsupported key also counts as a violation, even in isolation.
+				row := map[string]any{"id": value}
+				require.Nilf(t, payload.ValidateContractFieldValues(contract, []map[string]any{row}), "standalone %T", value)
+				rows = append(rows, row)
 			}
 			require.Equal(t, &payload.ContractFieldValidationError{
 				ContractName: "events", FieldName: "id", ExpectedType: tc.kind,
