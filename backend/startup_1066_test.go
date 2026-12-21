@@ -3,6 +3,7 @@ package backend
 import (
 	"context"
 	"io"
+	"log"
 	"log/slog"
 	"net"
 	"os"
@@ -22,11 +23,20 @@ func startupConfig1066(t *testing.T) *backendconfig.Config {
 	t.Helper()
 	// Load real defaults without inheriting operator credentials or exporters.
 	clearConfigEnv1066(t, reflect.TypeFor[backendconfig.Config]())
-	t.Setenv("PGSERVICE", "")
-	t.Setenv("PGREQUIREAUTH", "")
+	// pgx also reads libpq settings outside the backend config loader.
+	for _, entry := range os.Environ() {
+		key, _, _ := strings.Cut(entry, "=")
+		if strings.HasPrefix(key, "PG") {
+			t.Setenv(key, "")
+		}
+	}
+	writer, flags := log.Writer(), log.Flags()
 	logger, provider, propagator := slog.Default(), otel.GetTracerProvider(), otel.GetTextMapPropagator()
 	t.Cleanup(func() {
 		slog.SetDefault(logger)
+		// Restoring slog's default handler leaves the standard logger redirected.
+		log.SetOutput(writer)
+		log.SetFlags(flags)
 		otel.SetTracerProvider(provider)
 		otel.SetTextMapPropagator(propagator)
 	})
