@@ -32,6 +32,7 @@ type RemoteBranch struct {
 
 // PushOptions controls git push behavior for PushRemote.
 type PushOptions struct {
+	CreateOnly        bool // Require an absent destination even for a fast-forward.
 	Force             bool
 	Refspec           string
 	ReportUnconfirmed bool // Report a missing ref update reply for ordinary file writes.
