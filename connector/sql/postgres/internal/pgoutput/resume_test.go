@@ -35,10 +35,11 @@ func TestInterruptedStreamDiscardsCommittedPrefix(t *testing.T) {
 				}
 				return nil, io.ErrClosedPipe
 			}
-			header := make([]byte, 25)
-			header[0] = 'w'
+			frame := make([]byte, 25+len(frames[i]))
+			frame[0] = 'w'
+			copy(frame[25:], frames[i])
 			i++
-			return append(header, frames[i-1]...), nil
+			return frame, nil
 		})
 		cancel()
 		require.Nil(t, commits)
@@ -65,8 +66,10 @@ func TestFeedbackWriteFailures(t *testing.T) {
 func TestRelationDriftRejectsCheckpoint(t *testing.T) {
 	t.Parallel()
 	w, frames := fixture(t)
-	r := Relation{publicationName: "feed", Publication: Publication{PublicationOID: 3, TableOID: 16385},
-		Layout: Layout{TableOID: 16385, Columns: 2, Key: []int{0}}, Message: w.Relation}
+	r := Relation{
+		publicationName: "feed", Publication: Publication{PublicationOID: 3, TableOID: 16385},
+		Layout: Layout{TableOID: 16385, Columns: 2, Key: []int{0}}, Message: w.Relation,
+	}
 	p := Primary{SystemID: "123", Timeline: 1, Database: "sales", DatabaseOID: 2, LoginOID: 4, Slot: "orders"}
 	commits, err := w.ReadChanges(t.Context(), r, sequence(frames...))
 	require.NoError(t, err)

@@ -2,7 +2,6 @@ package postgres_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -18,7 +17,7 @@ import (
 // succeeds. This includes checks after I/O without fixing their number or order.
 func retryWithRevocation(t *testing.T, parent context.Context, attempt func(context.Context) error) {
 	t.Helper()
-	denied := errors.New("capture permission revoked")
+	denied := xerror.New(xerror.KindForbidden, "TEST_CAPTURE_REVOKED", "capture permission revoked")
 	for stop := 1; ; stop++ {
 		checks := 0
 		ctx := providercall.WithCheck(parent, func(context.Context) error {
