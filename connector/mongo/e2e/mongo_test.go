@@ -1205,3 +1205,24 @@ func TestPipelineUpsertManyByStringKey(t *testing.T) {
 	require.NoError(t, docs.FindOne(ctx, bson.M{"_id": "four", "value": "fourth"}, exact).Err())
 	require.NoError(t, docs.FindOne(ctx, bson.M{"_id": "five", "value": "fifth"}, exact).Err())
 }
+
+func TestCaptureRejectsStandaloneMongoDB(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping E2E test in short mode")
+	}
+	t.Parallel()
+	ctx := transportsecurity.WithPlaintext(t.Context())
+	conn, err := mongoconnector.New(ctx, testMongoConfig(), testMongoCredentials())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+
+	limits := types.ExecutionLimits{ReadOnly: true, ConnectorTimeout: 5 * time.Second, MaxResultRows: 1, MaxResponseBytes: 4096}
+	snapshot, err := conn.ReadCollectionSnapshot(ctx, "items", nil, limits)
+	require.ErrorIs(t, err, xerror.SourceQueryInvalid())
+	require.ErrorContains(t, err, "require a replica set")
+	require.Nil(t, snapshot)
+	changes, err := conn.ReadCollectionChanges(ctx, "items", mongoconnector.ChangePosition{}, limits)
+	require.ErrorIs(t, err, xerror.SourceQueryInvalid())
+	require.ErrorContains(t, err, "require a replica set")
+	require.Nil(t, changes)
+}
