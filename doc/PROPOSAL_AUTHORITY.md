@@ -149,3 +149,42 @@ integration; tests must not require private source or credentials.
 | Data source schema refresh | Verify the provider calls used for schema discovery, including credential renewal, pagination and revocation during discovery. Check partial or uncertain results before writing the cache. |
 | Saved-query execution | Verify the saved query, data source, parameter and credential scope at dispatch and follow-up calls. Test expiry or revocation and distinguish an unconfirmed outcome from a confirmed refusal. |
 | Other provider effects | Record the destination, credential revision, operation and outcome for each effect. Cover revocation at its provider boundary and the recovery path if the effect cannot be confirmed. |
+
+## Application proposal execution
+
+The [Applications executor](../service/pipelinegit/application_proposal.go)
+accepts a validated source map from one application directory. This is an
+internal integration point. It adds no editor, queue consumer or MCP route.
+
+1. Validate the entire definition and resolve file ownership before admission.
+   Include the manifest and every required input, even unchanged files.
+   Supply the original SHA-256 for each existing file. An empty digest
+   requires a new path. Supply bytes only for creates and edits. The executor
+   accepts up to 64 YAML or JSON files, 1 MiB per edit and 4 MiB of edits
+   in total. It supports neither deletion nor moves.
+2. Use `ReviewFiles` to show the full comparison. Bind the confirmed bytes
+   and destination to one job and one unique branch under
+   `braidplane/applications/`. Save the operation digest separately from
+   the payload. Keep the job ID and admission time stable across retries.
+3. Implement `ApplicationProposalGuard` against the live claim. Verify the
+   member, tenant, project, repository, principal and application policy.
+   Authorize every path against the validated source map. For delegated jobs,
+   check the initiating grant and original access credential hash. Only
+   member jobs without delegation leave both fields empty.
+4. Call `ResolveApplicationProposalAuth` on the control worker and
+   `ExecuteResolvedApplicationProposal` on the isolated executor. Protect
+   the request with the existing encrypted boundary. Recheck the claim
+   when saving or disclosing the result. Return only the branch and commit
+   for plain Git. Native review also returns the provider, review ID and state.
+
+The executor stages raw blobs against the pinned base and pushes one commit.
+A retry rebuilds the same commit and checks both remote heads. A different
+head requires a new comparison. Git cannot lock the tracked branch during
+a proposal push. If it advances during the push, the branch may remain,
+and the executor withholds success.
+
+Before creating a PR or MR, persist a single reservation per proposal across
+all attempts. After a lost response, retry with the same job. The executor
+looks up the exact open review by repository, branches and commit.
+If a reservation exists but the review is missing, inspect the provider
+before starting another proposal. Never reset a reservation automatically.
