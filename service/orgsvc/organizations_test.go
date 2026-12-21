@@ -192,18 +192,15 @@ func TestCreateOrganization(t *testing.T) {
 			wantSlug: "my-org",
 		},
 		{
-			name:     "FailsClosedWhenSlugLookupReturnsUnexpectedError",
+			name:     "PropagatesUnexpectedInsertFailure",
 			userSlug: must.Slug("alice"),
 			newOrg:   model.NewOrganization{Name: "My Org", Slug: "my-org"},
 			setup: func(orgs *testutil.FakeOrgsRepo, _ *fakes.MembersService) {
-				orgs.FindBySlugFn = func(_ context.Context, _ postgres.DBTX, _ slug.Slug) (*organizations.Organization, error) {
-					return nil, xerror.Unexpected().Detail("organization slug lookup failed")
-				}
 				orgs.CreateFn = func(_ context.Context, _ postgres.DBTX, _ *organizations.CreateParams) (*organizations.Organization, error) {
-					return nil, xerror.Unexpected().Detail("unexpected create organization call")
+					return nil, xerror.Unexpected().Detail("organization insert failed")
 				}
 			},
-			wantErrContains: "organization slug lookup failed",
+			wantErrContains: "organization insert failed",
 		},
 		{
 			name:     "PropagatesMemberCreationError",

@@ -193,9 +193,34 @@ func TestService_ProofLifecycleRequiresExactHeadAndTenant_Integration(t *testing
 			require.Empty(t, links)
 		})
 	}
+	t.Run("RemovedReceiptCannotPointAtNewEvidence", func(t *testing.T) {
+		target, err := receipts.FindCandidateTarget(ctx, pool, orgA, wrongReceipt.ID)
+		require.NoError(t, err)
+		var evidenceID int64
+		require.NoError(t, pool.QueryRow(ctx, `DELETE FROM proof_receipts
+			WHERE organization_id=$1 AND slug=$2 RETURNING evidence_id`, target.OrganizationID, wrongReceipt.ID).Scan(&evidenceID))
+		// A new key would bypass the normal per-key idempotency check.
+		_, err = receipts.Create(ctx, pool, target, proofreceipts.CreateReceiptParams{
+			Receipt: wrongReceipt, ReceiptKey: "new-receipt-key", EvidenceID: evidenceID,
+		})
+		require.ErrorIs(t, err, proofreceipts.ErrReceiptSlugTaken)
+		_, err = receipts.FindBySlug(ctx, pool, orgA, defaultProjectSlug, environment, wrongReceipt.ID)
+		require.ErrorIs(t, err, proofreceipts.ErrReceiptNotFound)
+	})
 	exactSpec, canonical := makeVersion(orgA, head, "Exact source version")
 	exact := makeReceipt("proof-exact-head", exactSpec, canonical)
 	require.Equal(t, model.ProofVerdictPassed, exact.AggregateVerdict)
+	t.Run("RebindingTheSameLogicalRefCannotReuseProof", func(t *testing.T) {
+		original := resolutions[0]
+		defer func() { resolutions[0] = original }()
+		resolutions[0].DataSourceSlug = "replacement-db"
+		_, err := svc.Deploy(ctx, orgA, defaultProjectSlug, environment, pipelineSlug, actor,
+			pipelinesvc.DeployPipelineRequest{SpecHash: *exactSpec.CurrentVersionSpecHash, ProofReceiptSlug: &exact.ID})
+		require.ErrorIs(t, err, pipelinesvc.ErrProofReceiptLinkMismatch)
+		links, err := receipts.ListLifecycleLinksByReceipt(ctx, pool, orgA, defaultProjectSlug, environment, exact.ID)
+		require.NoError(t, err)
+		require.Empty(t, links)
+	})
 	deployment, err := svc.Deploy(ctx, orgA, defaultProjectSlug, environment, pipelineSlug, actor,
 		pipelinesvc.DeployPipelineRequest{SpecHash: *exactSpec.CurrentVersionSpecHash, ProofReceiptSlug: &exact.ID})
 	require.NoError(t, err)
@@ -291,6 +316,15 @@ func TestService_ProofLifecycleRequiresExactHeadAndTenant_Integration(t *testing
 	_, err = receipts.FindBySlug(ctx, pool, orgA, defaultProjectSlug, environment, exact.ID)
 	require.NoError(t, err, "required project audit failure rolls back cascading deletion")
 	require.NoError(t, deletion.DeleteProject(ctx, orgA, defaultProjectSlug, model.DeleteProjectOptions{}, system))
+	_, err = deletion.CreateProject(ctx, orgA, model.NewProject{Name: "Replacement", Slug: defaultProjectSlug}, system)
+	require.ErrorIs(t, err, projects.ErrSlugTaken)
+	fresh, err := deletion.CreateProject(ctx, orgA, model.NewProject{Name: defaultProjectSlug.String()}, system)
+	require.NoError(t, err)
+	require.Regexp(t, "^"+defaultProjectSlug.String()+"-[a-z0-9]{6}$", fresh.Slug)
+	_, err = deletion.GetProject(ctx, orgA, defaultProjectSlug)
+	require.ErrorIs(t, err, projects.ErrNotFound)
+	_, err = receipts.FindBySlug(ctx, pool, orgA, defaultProjectSlug, environment, exact.ID)
+	require.ErrorIs(t, err, proofreceipts.ErrReceiptNotFound)
 	for _, table := range []string{"proof_observation_jobs", "proof_observation_policies", "proof_lifecycle_links", "proof_receipts", "proof_evidence", "proof_change_candidates", "proof_change_candidate_mappings"} {
 		var count int
 		require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM "+table+" WHERE organization_id=(SELECT id FROM organizations WHERE slug=$1)", orgA).Scan(&count))

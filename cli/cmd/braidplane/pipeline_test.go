@@ -1778,7 +1778,7 @@ steps:
 	require.Contains(t, stdout.String(), `"name": "ACME Users Sync v2"`)
 }
 
-func TestRunWithArgsPipelineUpdateRejectsMismatchedSpecSlug(t *testing.T) {
+func TestRunWithArgsPipelineWritesRejectMismatchedSpecSlug(t *testing.T) {
 	specPath := filepath.Join(t.TempDir(), "update.pipeline.yaml")
 	require.NoError(t, os.WriteFile(specPath, []byte(`
 metadata:
@@ -1805,21 +1805,18 @@ steps:
 	t.Cleanup(server.Close)
 	t.Setenv("BRAIDPLANE_SERVER_URL", server.URL+"/api")
 
-	var stdout bytes.Buffer
-	var stderr bytes.Buffer
-	err := runWithRuntime(
-		[]string{"braidplane", "pipeline", "update", "acme-users-sync", "--file", specPath},
-		&stdout,
-		&stderr,
-		cliRuntime{configPath: filepath.Join(t.TempDir(), "braidplane.toml")},
-	)
-
-	require.Error(t, err)
-	require.ErrorContains(t, err, "pipeline slug mismatch")
-	require.ErrorContains(t, err, "acme-users-sync")
-	require.ErrorContains(t, err, "nightly-export")
-	require.Empty(t, stdout.String())
-	require.Empty(t, stderr.String())
+	for _, args := range [][]string{
+		{"braidplane", "pipeline", "update", "acme-users-sync", "--file", specPath},
+		{"braidplane", "pipeline", "draft", "save", "acme-users-sync", "--file", specPath, "--project", "data-pipelines"},
+	} {
+		var stdout, stderr bytes.Buffer
+		err := runWithRuntime(args, &stdout, &stderr, cliRuntime{configPath: filepath.Join(t.TempDir(), "braidplane.toml")})
+		require.ErrorContains(t, err, "pipeline slug mismatch")
+		require.ErrorContains(t, err, "acme-users-sync")
+		require.ErrorContains(t, err, "nightly-export")
+		require.Empty(t, stdout.String())
+		require.Empty(t, stderr.String())
+	}
 	require.Zero(t, requestCount)
 }
 

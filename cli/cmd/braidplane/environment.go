@@ -31,7 +31,7 @@ type dataSourceRefCommand struct {
 	Get    getDataSourceRefCommand    `cmd:"" help:"Get a pipeline logical data-source reference."`
 	Create createDataSourceRefCommand `cmd:"" help:"Create a pipeline logical data-source reference."`
 	Update updateDataSourceRefCommand `cmd:"" help:"Update a pipeline logical data-source reference."`
-	Delete deleteDataSourceRefCommand `cmd:"" help:"Delete a pipeline logical data-source reference."`
+	Delete deleteDataSourceRefCommand `cmd:"" help:"Delete a logical reference and reserve its slug. To change sources, update the binding."`
 }
 
 type dataSourceBindingCommand struct {

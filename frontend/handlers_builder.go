@@ -468,6 +468,9 @@ func (r *Router) handleBuilderBlueprintPage(c fiber.Ctx) error {
 			saveOrganizationSlug,
 			saveProjectSlug,
 		)
+		if builderState.DeepLinkPipelineSlug != "" {
+			builderState.SaveURL += "?pipeline_slug=" + builderState.DeepLinkPipelineSlug
+		}
 	} else if canSave {
 		builderState.SaveReason = "Save to Braidplane is unavailable until an active organization and project are selected."
 	}
@@ -657,6 +660,9 @@ func (r *Router) handleBuilderSave(c fiber.Ctx) error {
 	}
 
 	pipelineSlug := strings.TrimSpace(state.PipelineSpec.Metadata.Slug.String())
+	if selected := c.Query("pipeline_slug"); selected != "" && selected != pipelineSlug {
+		return writeBuilderAPIError(c, builderStateInvalidAPIError("The pipeline slug must match the pipeline you opened."))
+	}
 	if pipelineSlug == "" || pipelineSlug == views.BuilderDraftPipelineSlug {
 		_, saveReason := builderSaveAvailability(
 			views.BuilderBlueprintState{PipelineSlug: pipelineSlug},

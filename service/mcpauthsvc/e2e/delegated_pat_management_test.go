@@ -16,6 +16,8 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/postgres"
+	patrepo "github.com/Braidplane/braidplane-core/postgres/pats"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
 	"github.com/Braidplane/braidplane-core/service/patssvc"
@@ -138,4 +140,18 @@ WHERE grant_id=(SELECT grant_id FROM mcp_oauth_credentials WHERE credential_hash
 	require.ErrorIs(t, err, patssvc.ErrInvalidToken)
 	_, err = pats.Authenticate(t.Context(), foreign.Token)
 	require.NoError(t, err)
+
+	require.NoError(t, pats.DeleteRevokedPersonalAccessToken(t.Context(), owner, nativeTarget.Slug))
+	_, err = pats.CreatePersonalAccessToken(t.Context(), owner, model.NewPersonalAccessToken{Slug: nativeTarget.Slug, Name: "Replacement"})
+	require.ErrorIs(t, err, patrepo.ErrSlugAlreadyExists)
+	require.NoError(t, postgres.NewTransactionManager(db).RunInTx(t.Context(), func(ctx context.Context, _ postgres.DBTX) error {
+		next, err := pats.CreatePersonalAccessToken(ctx, owner, model.NewPersonalAccessToken{Name: nativeTarget.Slug.String()})
+		if err != nil {
+			return err
+		}
+		require.Regexp(t, "^native-revoke-[a-z0-9]{6}$", next.Slug)
+		return nil
+	}))
+	requireMCPErrorCode(t, newMCPFixtureCall(t, server, tokens)(reader, getTool, tokenArgs(nativeTarget.Slug), http.StatusOK), "NOT_FOUND")
+	require.Equal(t, nativeTarget.Slug, create(other, nativeTarget.Slug, false).Slug)
 }

@@ -21,7 +21,7 @@ type alertDestinationCommand struct {
 	Create createAlertDestinationCommand `cmd:"" help:"Create an alert destination."`
 	Update updateAlertDestinationCommand `cmd:"" help:"Update an alert destination."`
 	Test   testAlertDestinationCommand   `cmd:"" help:"Send a test notification through an alert destination."`
-	Delete deleteAlertDestinationCommand `cmd:"" help:"Delete an alert destination."`
+	Delete deleteAlertDestinationCommand `cmd:"" help:"Delete an alert destination. Its slug stays reserved."`
 }
 
 type alertPolicyCommand struct {
@@ -29,7 +29,7 @@ type alertPolicyCommand struct {
 	Show           showAlertPolicyCommand               `cmd:"" help:"Show one alert policy."`
 	Create         createAlertPolicyCommand             `cmd:"" help:"Create an alert policy."`
 	Update         updateAlertPolicyCommand             `cmd:"" help:"Update an alert policy."`
-	Delete         deleteAlertPolicyCommand             `cmd:"" help:"Delete an alert policy."`
+	Delete         deleteAlertPolicyCommand             `cmd:"" help:"Delete an alert policy. Its slug stays reserved."`
 	SourceMetadata listAlertPolicySourceMetadataCommand `cmd:"" name:"source-metadata" help:"List API-discoverable alert policy source metadata."`
 }
 

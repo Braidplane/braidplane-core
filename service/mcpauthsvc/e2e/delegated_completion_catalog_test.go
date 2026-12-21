@@ -9,6 +9,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
+
+	"github.com/Braidplane/braidplane-core/postgres"
 )
 
 func checkCompletionCatalog(t *testing.T, db *pgxpool.Pool, user, machine string, request func(*testing.T, string, string, string, string, int) string, call func(string, string, string, int) string) {
@@ -167,9 +169,9 @@ VALUES (10,19,NULL,133,'resource','datasources',151),(10,NULL,15,133,'resource',
 		}
 	}
 	exec(`
-UPDATE data_sources SET slug='retired-artifact-source',deleted_at=now() WHERE id=151;
+UPDATE data_sources SET deleted_at=now() WHERE id=151;
 INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config,is_active)
-VALUES (152,10,152,'artifact-source','Replacement artifact source','ftp','{}',true);
+VALUES (152,10,152,'replacement-artifact-source','Replacement artifact source','ftp','{}',true);
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,133,'resource','datasources',152),(10,NULL,15,133,'resource','datasources',152);
 `)
@@ -178,17 +180,19 @@ VALUES (10,19,NULL,133,'resource','datasources',152),(10,NULL,15,133,'resource',
 			require.NotContains(t, parity(token, "retained", route), receipt)
 		}
 	}
-	exec(`
-DELETE FROM pipeline_runs WHERE project_environment_id=71 AND run_slug='connected-child';
-INSERT INTO pipeline_runs (project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,
+	exec(`DELETE FROM pipeline_runs WHERE project_environment_id=71 AND run_slug='connected-child'`)
+	const replacement = `INSERT INTO pipeline_runs (project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,
     pipeline_slug,run_slug,source_environment_slug,status,duration_ms,step_count,step_slug,started_at,timeline)
-VALUES (11,71,78,repeat('c',64),'v1','completion-target','connected-child','catalog-qa','running',0,1,'read-orders',now(),'{}');
-`)
+VALUES (11,71,78,repeat('c',64),'v1','completion-target',$1,'catalog-qa','running',0,1,'read-orders',now(),'{}')`
+	_, err := db.Exec(t.Context(), replacement, "connected-child")
+	require.True(t, postgres.IsUniqueViolation(err, "pipeline_runs_project_environment_id_run_slug_key"), "%v", err)
+	_, err = db.Exec(t.Context(), replacement, "new-child")
+	require.NoError(t, err)
 	for _, token := range []string{user, machine} {
-		request(t, http.MethodGet, runs+"/connected-child", token, "", http.StatusOK)
+		request(t, http.MethodGet, runs+"/new-child", token, "", http.StatusOK)
 		for _, route := range []string{"/completion", "/connected"} {
 			require.NotContains(t, parity(token, "retained", route), `"child_run_slug":"connected-child"`)
-			require.NotContains(t, request(t, http.MethodGet, runs+"/connected-child"+route, token, "", http.StatusOK), "retained-trigger")
+			require.NotContains(t, request(t, http.MethodGet, runs+"/new-child"+route, token, "", http.StatusOK), "retained-trigger")
 		}
 	}
 	t.Run("retry history separates recorded trigger and run authority", func(t *testing.T) {
@@ -202,11 +206,10 @@ func mcpRetainedRunArgs(run string) string {
 
 func checkDelegatedRetryHistory(t *testing.T, db *pgxpool.Pool, runs, user, machine string, request func(*testing.T, string, string, string, string, int) string, call func(string, string, string, int) string) {
 	t.Helper()
-	const retryPath = "/retry-root/trigger-retry-attempts"
-	parity := func(token string) string {
+	parity := func(token, run string) string {
 		t.Helper()
-		expected := request(t, http.MethodGet, runs+retryPath, token, "", http.StatusOK)
-		actual := call(token, "list_pipeline_run_trigger_retry_attempts", mcpRetainedRunArgs("retry-root"), http.StatusOK)
+		expected := request(t, http.MethodGet, runs+"/"+run+"/trigger-retry-attempts", token, "", http.StatusOK)
+		actual := call(token, "list_pipeline_run_trigger_retry_attempts", mcpRetainedRunArgs(run), http.StatusOK)
 		require.JSONEq(t, expected, mcpStructuredResult(t, actual))
 		return expected
 	}
@@ -245,7 +248,7 @@ VALUES (71,134,'pending-schedule-retry','queued',2,'catalog','latest_deployed',r
         NULL,'completion-retry-root','completion-retry-root','reserved-completion-retry',2,now(),NULL,NULL,'recreated-trigger');
 `)
 	for _, token := range []string{user, machine} {
-		require.JSONEq(t, `{"retry_attempts":[]}`, parity(token))
+		require.JSONEq(t, `{"retry_attempts":[]}`, parity(token, "retry-root"))
 		completion := request(t, http.MethodGet, runs+"/completion-retry-root/trigger-retry-attempts", token, "", http.StatusOK)
 		require.Contains(t, completion, "pending-completion-retry")
 		require.NotContains(t, completion, "reserved-completion-retry")
@@ -256,7 +259,7 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 VALUES (10,19,NULL,132,'resource','pipelines',71),(10,NULL,15,132,'resource','pipelines',71);
 `)
 	for _, token := range []string{user, machine} {
-		retries := parity(token)
+		retries := parity(token, "retry-root")
 		require.Contains(t, retries, "pending-schedule-retry")
 		require.NotContains(t, retries, "reserved-retry-run")
 		require.NotContains(t, retries, "private-")
@@ -267,7 +270,7 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 VALUES (10,19,NULL,132,'resource','pipeline_triggers',134),(10,NULL,15,132,'resource','pipeline_triggers',134);
 `)
 	for _, token := range []string{user, machine} {
-		retries := parity(token)
+		retries := parity(token, "retry-root")
 		require.NotContains(t, retries, "historical-schedule-retry")
 	}
 	exec(`
@@ -277,22 +280,25 @@ FROM pipeline_runs r CROSS JOIN (VALUES (19,NULL::bigint),(NULL::integer,15)) a(
 WHERE r.project_environment_id=71 AND r.run_slug='persisted-retry';
 `)
 	for _, token := range []string{user, machine} {
-		retries := parity(token)
+		retries := parity(token, "retry-root")
 		require.Contains(t, retries, "historical-schedule-retry")
 		require.Contains(t, retries, `"run_slug":"persisted-retry"`)
 		request(t, http.MethodPost, runs+"/retry-root:recover", token, "{}", http.StatusForbidden)
 	}
-	exec(`
-DELETE FROM pipeline_runs WHERE project_environment_id=71 AND run_slug='retry-root';
-INSERT INTO pipeline_runs (project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,
+	exec(`DELETE FROM pipeline_runs WHERE project_environment_id=71 AND run_slug='retry-root'`)
+	const replacement = `INSERT INTO pipeline_runs (project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,
     pipeline_slug,run_slug,source_environment_slug,status,duration_ms,step_count,step_slug,started_at,timeline)
-VALUES (11,71,71,repeat('a',64),'v1','catalog','retry-root','catalog-qa','running',0,1,'read-orders',now(),'{}');
-INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (11,71,71,repeat('a',64),'v1','catalog',$1,'catalog-qa','running',0,1,'read-orders',now(),'{}')`
+	_, err := db.Exec(t.Context(), replacement, "retry-root")
+	require.True(t, postgres.IsUniqueViolation(err, "pipeline_runs_project_environment_id_run_slug_key"), "%v", err)
+	_, err = db.Exec(t.Context(), replacement, "new-root")
+	require.NoError(t, err)
+	exec(`INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 SELECT 10,a.member_id,a.api_key_id,131,'resource','runs',r.id
 FROM pipeline_runs r CROSS JOIN (VALUES (19,NULL::bigint),(NULL::integer,15)) a(member_id,api_key_id)
-WHERE r.project_environment_id=71 AND r.run_slug='retry-root';
+WHERE r.project_environment_id=71 AND r.run_slug='new-root';
 `)
 	for _, token := range []string{user, machine} {
-		require.JSONEq(t, `{"retry_attempts":[]}`, parity(token))
+		require.JSONEq(t, `{"retry_attempts":[]}`, parity(token, "new-root"))
 	}
 }

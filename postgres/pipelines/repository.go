@@ -690,6 +690,9 @@ func (r *repository) UpsertSpec(
 		LastAppliedCommit: stringValue(params.LastAppliedCommit),
 	})
 	if err != nil {
+		if postgres.IsUniqueViolation(err, "uq_data_source_refs_pipeline_slug") {
+			return nil, xerror.AlreadyExists(xerror.DataSourceRef).With(err)
+		}
 		return nil, err
 	}
 

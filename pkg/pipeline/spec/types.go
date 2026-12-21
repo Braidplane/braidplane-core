@@ -88,6 +88,7 @@ func (input *StepInput) UnmarshalYAML(value *yaml.Node) error {
 }
 
 // SinkSpec configures pipeline output delivery for kind=sink steps.
+// DataSourceSlug identifies the logical ref in authored specs and the bound source in executable copies.
 type SinkSpec struct {
 	ArtifactDelivery bool                 `json:"artifact_delivery,omitempty" yaml:"artifact_delivery,omitempty"`
 	EmptyInputPolicy string               `json:"empty_input_policy,omitempty" yaml:"empty_input_policy,omitempty" validate:"omitempty,oneof=skip reject"`
@@ -166,6 +167,7 @@ type IncrementalSourceContract struct {
 
 // QueryRef identifies the operation to execute.
 // Specs must define operation_type plus exactly one of operation_ref or operation_inline.
+// DataSourceSlug identifies the logical ref in authored specs and the bound source in executable copies.
 //
 // Parameter values may be plain values or step output references of the form
 // $steps.<step-slug>.<field> (e.g. $steps.fetch-users.rows). References are

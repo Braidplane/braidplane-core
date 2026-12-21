@@ -112,6 +112,23 @@ func TestApplicationProposalRevocation(t *testing.T) {
 	exec("DELETE FROM role_permissions WHERE role_id=787 AND permission_id IN (SELECT id FROM permissions WHERE resource='queries')")
 	require.Error(t, step())
 	require.Equal(t, 2, calls)
-	exec("UPDATE application_targets SET retired_at=now(); INSERT INTO application_targets(organization_id,project_id,project_environment_id,slug) VALUES(785,785,785,'daily')")
-	require.Error(t, a.CheckCurrent(delegated, txm, policy))
+
+	// Restore query access so only the application identity changes.
+	exec("INSERT INTO role_permissions(role_id,permission_id) SELECT 787,id FROM permissions WHERE resource='queries' AND action='read'")
+	require.NoError(t, step())
+	exec("UPDATE application_targets SET retired_at=now() WHERE slug='daily'")
+	const create = "INSERT INTO application_targets(organization_id,project_id,project_environment_id,slug) VALUES(785,785,785,$1)"
+	_, err = db.Exec(ctx, create, "daily")
+	require.True(t, postgres.IsUniqueViolation(err, "application_targets_active_slug"), "%v", err)
+	require.ErrorIs(t, a.CheckCurrent(delegated, txm, policy), authorization.ErrApplicationUnavailable)
+
+	replacement := a
+	replacement.Application.Target.Slug = "daily-next"
+	require.NoError(t, db.QueryRow(ctx, create+" RETURNING 'applications:' || id", "daily-next").Scan(&replacement.Application.ID))
+	require.ErrorIs(t, replacement.CheckCurrent(delegated, txm, policy), authorization.ErrApplicationUnavailable)
+	exec(`INSERT INTO authorization_scoped_grants(organization_id,member_id,role_id,scope,target_kind,target_id)
+ SELECT 785,785,786,'resource','applications',id FROM application_targets WHERE slug='daily-next'`)
+	require.NoError(t, replacement.CheckCurrent(delegated, txm, policy))
+	require.Error(t, step(), "the queued proposal still belongs to the retired application")
+	require.Equal(t, 3, calls)
 }

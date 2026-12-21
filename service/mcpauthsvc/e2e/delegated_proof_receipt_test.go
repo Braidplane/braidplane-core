@@ -13,6 +13,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/postgres"
 )
 
 func checkProofReceiptCatalog(t *testing.T, db *pgxpool.Pool, user, machine, native string, request func(*testing.T, string, string, string, string, int) string, call func(string, string, string, int) string) {
@@ -184,11 +185,12 @@ WHEN (NEW.metadata->>'proof_receipt_slug' = 'delegated-proof') EXECUTE FUNCTION 
 		require.Contains(t, call(token, getTool, getArgs, http.StatusOK), "AUTH_FORBIDDEN")
 		require.NotContains(t, request(t, http.MethodGet, path, token, "", http.StatusOK), "delegated-proof")
 	}
-	exec(`
-UPDATE data_sources SET slug='retired-proof-repository',deleted_at=now() WHERE id=191;
-INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config)
-VALUES (193,10,193,'proof-repository','Replacement source','github','{"repository":{"id":"42"}}');
-`)
+	exec(`UPDATE data_sources SET deleted_at=now() WHERE id=191`)
+	const replacement = `INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config)
+VALUES (193,10,193,$1,'Replacement source','github','{"repository":{"id":"42"}}')`
+	_, err := db.Exec(t.Context(), replacement, "proof-repository")
+	require.True(t, postgres.IsUniqueViolation(err, "data_sources_organization_id_slug_key"), "%v", err)
+	exec(replacement, "replacement-proof-repository")
 	for _, token := range []string{user, machine} {
 		request(t, http.MethodGet, receiptPath, token, "", http.StatusForbidden)
 		require.Contains(t, call(token, getTool, getArgs, http.StatusOK), "AUTH_FORBIDDEN")

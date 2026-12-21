@@ -201,7 +201,6 @@ func TestService_CreateProject(t *testing.T) {
 	tests := []struct {
 		name       string
 		newProject model.NewProject
-		findBySlug func(ctx context.Context, tx postgres.DBTX, orgSlug, projectSlug slug.Slug) (*projects.Project, error)
 		create     func(ctx context.Context, tx postgres.DBTX, params *projects.CreateParams) (*projects.Project, error)
 		assertErr  func(t *testing.T, err error)
 		assertGot  func(t *testing.T, project *model.Project)
@@ -210,11 +209,6 @@ func TestService_CreateProject(t *testing.T) {
 			name: "CreatesProjectWithGeneratedSlug",
 			newProject: model.NewProject{
 				Name: "Ops Workspace",
-			},
-			findBySlug: func(_ context.Context, _ postgres.DBTX, gotOrgSlug, gotProjectSlug slug.Slug) (*projects.Project, error) {
-				require.Equal(t, orgSlug, gotOrgSlug)
-				require.Equal(t, baseSlug, gotProjectSlug)
-				return nil, projects.ErrNotFound
 			},
 			create: func(_ context.Context, _ postgres.DBTX, params *projects.CreateParams) (*projects.Project, error) {
 				require.Equal(t, orgSlug, params.OrgSlug)
@@ -238,12 +232,11 @@ func TestService_CreateProject(t *testing.T) {
 			newProject: model.NewProject{
 				Name: "Ops Workspace",
 			},
-			findBySlug: func(_ context.Context, _ postgres.DBTX, _, _ slug.Slug) (*projects.Project, error) {
-				return &projects.Project{Slug: baseSlug}, nil
-			},
 			create: func(_ context.Context, _ postgres.DBTX, params *projects.CreateParams) (*projects.Project, error) {
 				require.Equal(t, orgSlug, params.OrgSlug)
-				require.NotEqual(t, baseSlug, params.Slug)
+				if params.Slug == baseSlug {
+					return nil, projects.ErrSlugTaken
+				}
 				assert.True(t, strings.HasPrefix(params.Slug.String(), "ops-workspace-"))
 				return &projects.Project{
 					Slug:      params.Slug,
@@ -258,26 +251,20 @@ func TestService_CreateProject(t *testing.T) {
 			},
 		},
 		{
-			name: "FailsClosedWhenSlugLookupReturnsUnexpectedError",
+			name: "PropagatesUnexpectedInsertFailure",
 			newProject: model.NewProject{
 				Name: "Ops Workspace",
 			},
-			findBySlug: func(context.Context, postgres.DBTX, slug.Slug, slug.Slug) (*projects.Project, error) {
-				return nil, xerror.Unexpected().Detail("project slug lookup failed")
-			},
 			create: func(context.Context, postgres.DBTX, *projects.CreateParams) (*projects.Project, error) {
-				return nil, xerror.Unexpected().Detail("unexpected create project call")
+				return nil, xerror.Unexpected().Detail("project insert failed")
 			},
 			assertErr: func(t *testing.T, err error) {
-				require.ErrorContains(t, err, "project slug lookup failed")
+				require.ErrorContains(t, err, "project insert failed")
 			},
 		},
 		{
 			name:       "ReturnsValidationErrorWhenNameIsEmpty",
 			newProject: model.NewProject{},
-			findBySlug: func(context.Context, postgres.DBTX, slug.Slug, slug.Slug) (*projects.Project, error) {
-				return nil, errUnexpectedProjectRepoCall
-			},
 			create: func(context.Context, postgres.DBTX, *projects.CreateParams) (*projects.Project, error) {
 				return nil, errUnexpectedProjectRepoCall
 			},
@@ -291,9 +278,6 @@ func TestService_CreateProject(t *testing.T) {
 			newProject: model.NewProject{
 				Name: "Ops Workspace",
 				Slug: baseSlug,
-			},
-			findBySlug: func(context.Context, postgres.DBTX, slug.Slug, slug.Slug) (*projects.Project, error) {
-				return nil, projects.ErrNotFound
 			},
 			create: func(context.Context, postgres.DBTX, *projects.CreateParams) (*projects.Project, error) {
 				return nil, projects.ErrSlugTaken
@@ -310,8 +294,7 @@ func TestService_CreateProject(t *testing.T) {
 			t.Parallel()
 
 			svc := newTestService(&fakeProjectsRepo{
-				createFn:     tt.create,
-				findBySlugFn: tt.findBySlug,
+				createFn: tt.create,
 				listByOrgFn: func(context.Context, postgres.DBTX, slug.Slug, model.ListRequest) ([]*projects.Project, error) {
 					return nil, errUnexpectedProjectRepoCall
 				},

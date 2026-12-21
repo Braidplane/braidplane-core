@@ -875,7 +875,7 @@ templ RoleArchiveConfirmModal(modalID string, roleName string, roleSlug string, 
 			>
 				<div class="rounded-lg border border-base-300 bg-base-200/35 p-3">
 					<p class="text-sm font-semibold text-base-content">{ roleName }</p>
-					<p class="mt-1 text-xs text-base-content/60">Archived roles are hidden from assignment and stop granting permissions until restored.</p>
+					<p class="mt-1 text-xs text-base-content/60">Archived roles are hidden from assignment and stop granting permissions until restored. The role slug stays reserved.</p>
 				</div>
 				<label class="form-control mt-4 w-full">
 					<div class="label py-1">
@@ -1324,8 +1324,8 @@ templ OrganizationProjectDetailPanel(organization api.Organization, project api.
 						hx-select={ ProjectDetailHTMXTarget(fullPage) }
 						hx-swap="outerHTML show:none focus-scroll:false"
 						data-preserve-scroll
-						hx-confirm={ DestructiveConfirmation("Delete", "project", DestructiveResourceLabel(string(project.Name), string(project.Slug)), "Project deletion is permanent and removes project-owned resources.") }
-						data-destructive-confirm={ DestructiveConfirmation("Delete", "project", DestructiveResourceLabel(string(project.Name), string(project.Slug)), "Project deletion is permanent and removes project-owned resources.") }
+						hx-confirm={ DestructiveConfirmation("Delete", "project", DestructiveResourceLabel(string(project.Name), string(project.Slug)), "This permanently deletes the project and its resources. The project slug stays reserved.") }
+						data-destructive-confirm={ DestructiveConfirmation("Delete", "project", DestructiveResourceLabel(string(project.Name), string(project.Slug)), "This permanently deletes the project and its resources. The project slug stays reserved.") }
 					>
 						<button class="btn btn-error btn-outline btn-sm" type="submit">Delete project</button>
 					</form>
@@ -1887,7 +1887,7 @@ templ OrganizationSecurityPageContent(organization api.Organization, apiKeys []a
 									APIKeyDeleteModalID(key),
 									"Remove API key",
 									"Permanently delete this revoked organization API key.",
-									"This removes the retained metadata from the visible list. The bearer token remains revoked and cannot be recovered.",
+									"This removes the key metadata from the list. The token stays revoked and the key slug stays reserved.",
 									string(key.Name),
 									string(key.Slug),
 									"/organizations/"+string(organization.Slug)+"/security/api-keys/"+string(key.Slug)+"/delete",

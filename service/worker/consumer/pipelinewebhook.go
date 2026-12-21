@@ -48,8 +48,8 @@ func (w *pipelineWebhookDeliveryWorker) Work(ctx context.Context, job *river.Job
 		if xerror.Is(err, authorization.ErrQueuedDelegationDenied) || xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
 			return cancelQueuedOperation(err)
 		}
-		if hold := snoozePausedPipeline(err); hold != nil {
-			return hold
+		if control := pipelineJobControl(err); control != nil {
+			return control
 		}
 		return err
 	}

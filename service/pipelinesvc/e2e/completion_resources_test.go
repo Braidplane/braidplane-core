@@ -766,7 +766,8 @@ WHERE snapshot.id=$1 AND run.status='queued'`, canceledID).Scan(&canceledRun, &c
 	})
 	t.Run("shared source without a completion trigger creates no child", func(t *testing.T) {
 		exec(`INSERT INTO pipeline_specs(project_id,slug,name,spec_hash,spec_jsonb,source_path,source_ref,last_applied_commit)
-            SELECT project_id,'shared-source','Shared source','shared-source-hash',spec_jsonb,'pipelines/shared-source.json',source_ref,last_applied_commit
+            SELECT project_id,'shared-source','Shared source','shared-source-hash',
+                jsonb_set(spec_jsonb,'{metadata,slug}','"shared-source"'),'pipelines/shared-source.json',source_ref,last_applied_commit
             FROM pipeline_specs WHERE project_id=(SELECT project_id FROM project_environments WHERE id=$1) AND slug='upstream'`, env)
 		exec(`INSERT INTO pipeline_versions(project_id,pipeline_slug,spec_hash)
             SELECT project_id,'shared-source','shared-source-hash' FROM project_environments WHERE id=$1`, env)
@@ -782,6 +783,27 @@ WHERE snapshot.id=$1 AND run.status='queued'`, canceledID).Scan(&canceledRun, &c
 	})
 	t.Run("dispatch persistence", func(t *testing.T) {
 		testCompletionDispatchPersistence(t, pool, org, project, environment, env, closeRoot("dispatch-parent"), svc)
+	})
+	t.Run("a retired child address refuses the completion once", func(t *testing.T) {
+		id := closeRoot("retired-child-parent")
+		child := fmt.Sprintf("completion-%d", id)
+		exec(`INSERT INTO pipeline_runs(project_id,project_environment_id,api_version,pipeline_slug,run_slug,
+                source_environment_slug,status,duration_ms,step_slug,timeline)
+            SELECT pe.project_id,pe.id,'v1','upstream',$2,$3,'queued',0,'','{}'
+            FROM project_environments pe WHERE pe.id=$1`, env, child, environment)
+		exec(`DELETE FROM pipeline_runs WHERE project_environment_id=$1 AND run_slug=$2`, env, child)
+		executor, producer := newCompletionTestExecutor(t, pool)
+		dispatcher, err := pipelinetriggersvc.NewCompletionDispatcher(true, txm, pipelinetriggers.NewRepository(), svc, executor, producer)
+		require.NoError(t, err)
+		require.NoError(t, dispatcher.Dispatch(ctx))
+		require.NoError(t, dispatcher.Dispatch(ctx))
+		var refused bool
+		require.NoError(t, pool.QueryRow(ctx, `
+			SELECT state='refused' AND decision_reason='run_slug_reserved' AND child_run_slug IS NULL
+			   AND NOT EXISTS (SELECT FROM pipeline_runs WHERE project_environment_id=$2 AND run_slug=$3)
+			   AND NOT EXISTS (SELECT FROM river_job WHERE args->>'organization_slug'=$4 AND args->>'run_slug'=$3)
+			FROM pipeline_completion_snapshots WHERE id=$1`, id, env, child, org).Scan(&refused))
+		require.True(t, refused)
 	})
 	t.Run("runtime admission", func(t *testing.T) {
 		testCompletionDispatcherAdmission(t, pool, org, project, environment, env, closeRoot("runtime-parent"), closeRoot("dispatch-failed"), closeRoot("revoked-before-execution"), closeRoot("retired-before-execution"), svc)
@@ -932,14 +954,17 @@ WHERE snapshot.id=$1 AND run.status='queued'`, canceledID).Scan(&canceledRun, &c
 		check("reauthorized-member", true)
 
 		key := slug.Slug("completion-key")
-		addKey := func(hash string) {
-			exec(`INSERT INTO api_keys(organization_id,slug,name,token_hash,token_prefix,role_id) SELECT r.organization_id,$2,'Completion key',$3,'test',r.id FROM roles r JOIN organizations o ON o.id=r.organization_id WHERE o.slug=$1 AND r.slug='completion-owner'`, org, key, hash)
+		addKey := func(hash string) error {
+			_, err := pool.Exec(ctx, `INSERT INTO api_keys(organization_id,slug,name,token_hash,token_prefix,role_id) SELECT r.organization_id,$2,'Completion key',$3,'test',r.id FROM roles r JOIN organizations o ON o.id=r.organization_id WHERE o.slug=$1 AND r.slug='completion-owner'`, org, key, hash)
+			return err
 		}
-		addKey("synthetic-a-" + suffix)
+		require.NoError(t, addKey("synthetic-a-"+suffix))
 		edit(model.APIKeyEventActor(key))
 		check("original-key", true)
 		exec(`DELETE FROM api_keys k USING organizations o WHERE k.organization_id=o.id AND o.slug=$1 AND k.slug=$2`, org, key)
-		addKey("synthetic-b-" + suffix)
+		require.True(t, postgres.IsUniqueViolation(addKey("synthetic-b-"+suffix), "uq_api_keys_org_slug"))
+		key = "fresh-completion-key"
+		require.NoError(t, addKey("synthetic-b-"+suffix))
 		check("replaced-key", false)
 		edit(model.APIKeyEventActor(key))
 		check("reauthorized-key", true)
@@ -1062,7 +1087,13 @@ WHERE snapshot.id=$1 AND run.status='queued'`, canceledID).Scan(&canceledRun, &c
 	input.Enabled = false
 	input.CompletionConfig.ExecutionGrantEnabled = true
 	_, err = svc.CreatePipelineTrigger(ctx, org, project, environment, input, actor)
-	require.NoError(t, err, "a recreated slug has a distinct resource identity")
+	require.ErrorIs(t, err, pipelinetriggersvc.ErrPipelineTriggerSlugTaken)
+	input.Slug = ""
+	replacement, err := svc.CreatePipelineTrigger(ctx, org, project, environment, input, actor)
+	require.NoError(t, err)
+	require.Regexp(t, "^after-upstream-[a-z0-9]{6}$", replacement.Slug)
+	require.NoError(t, pool.QueryRow(ctx, `SELECT trigger_configuration FROM pipeline_completion_snapshots WHERE id=$1`, accepted).Scan(&detail))
+	require.NotContains(t, string(detail), replacement.Slug.String())
 }
 
 func TestCompletionClosureDoesNotDeadlockConcurrentRunInserts(t *testing.T) {

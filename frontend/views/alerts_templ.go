@@ -3519,14 +3519,14 @@ func AlertDeleteConfirmModal(modalID string, title string, name string, resource
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 334, "\"> <label class=\"form-control w-full\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Type <span class=\"font-mono font-semibold text-error\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 334, "\"><p class=\"text-sm\">The slug stays reserved after deletion.</p><label class=\"form-control w-full\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Type <span class=\"font-mono font-semibold text-error\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var188 string
 		templ_7745c5c3_Var188, templ_7745c5c3_Err = templ.JoinStringErrs(resourceSlug)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/alerts.templ`, Line: 696, Col: 107}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/alerts.templ`, Line: 697, Col: 107}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var188))
 		if templ_7745c5c3_Err != nil {
@@ -3539,7 +3539,7 @@ func AlertDeleteConfirmModal(modalID string, title string, name string, resource
 		var templ_7745c5c3_Var189 string
 		templ_7745c5c3_Var189, templ_7745c5c3_Err = templ.ResolveAttributeValue(confirmationField)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/alerts.templ`, Line: 701, Col: 30}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/alerts.templ`, Line: 702, Col: 30}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var189)
 		if templ_7745c5c3_Err != nil {
@@ -3552,7 +3552,7 @@ func AlertDeleteConfirmModal(modalID string, title string, name string, resource
 		var templ_7745c5c3_Var190 string
 		templ_7745c5c3_Var190, templ_7745c5c3_Err = templ.ResolveAttributeValue(resourceSlug)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/alerts.templ`, Line: 703, Col: 32}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/alerts.templ`, Line: 704, Col: 32}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var190)
 		if templ_7745c5c3_Err != nil {
@@ -3565,7 +3565,7 @@ func AlertDeleteConfirmModal(modalID string, title string, name string, resource
 		var templ_7745c5c3_Var191 string
 		templ_7745c5c3_Var191, templ_7745c5c3_Err = templ.ResolveAttributeValue(resourceSlug)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/alerts.templ`, Line: 706, Col: 38}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/alerts.templ`, Line: 707, Col: 38}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var191)
 		if templ_7745c5c3_Err != nil {
@@ -3578,7 +3578,7 @@ func AlertDeleteConfirmModal(modalID string, title string, name string, resource
 		var templ_7745c5c3_Var192 string
 		templ_7745c5c3_Var192, templ_7745c5c3_Err = templ.ResolveAttributeValue(modalID)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/alerts.templ`, Line: 710, Col: 93}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/alerts.templ`, Line: 711, Col: 93}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var192)
 		if templ_7745c5c3_Err != nil {
@@ -3638,7 +3638,7 @@ func AlertDestinationConfigFields(form AlertDestinationFormData, connections []a
 		var templ_7745c5c3_Var196 string
 		templ_7745c5c3_Var196, templ_7745c5c3_Err = templ.ResolveAttributeValue(form.To)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/alerts.templ`, Line: 725, Col: 93}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/alerts.templ`, Line: 726, Col: 93}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var196)
 		if templ_7745c5c3_Err != nil {
@@ -3712,7 +3712,7 @@ func AlertDestinationConfigFields(form AlertDestinationFormData, connections []a
 			var templ_7745c5c3_Var199 string
 			templ_7745c5c3_Var199, templ_7745c5c3_Err = templ.ResolveAttributeValue(form.ConnectionSlug)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/alerts.templ`, Line: 734, Col: 40}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/alerts.templ`, Line: 735, Col: 40}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var199)
 			if templ_7745c5c3_Err != nil {
@@ -3725,7 +3725,7 @@ func AlertDestinationConfigFields(form AlertDestinationFormData, connections []a
 			var templ_7745c5c3_Var200 string
 			templ_7745c5c3_Var200, templ_7745c5c3_Err = templ.JoinStringErrs(form.ConnectionSlug)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/alerts.templ`, Line: 734, Col: 73}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/alerts.templ`, Line: 735, Col: 73}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var200))
 			if templ_7745c5c3_Err != nil {
@@ -3745,7 +3745,7 @@ func AlertDestinationConfigFields(form AlertDestinationFormData, connections []a
 				var templ_7745c5c3_Var201 string
 				templ_7745c5c3_Var201, templ_7745c5c3_Err = templ.ResolveAttributeValue(connection.Slug)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/alerts.templ`, Line: 738, Col: 37}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/alerts.templ`, Line: 739, Col: 37}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var201)
 				if templ_7745c5c3_Err != nil {
@@ -3774,7 +3774,7 @@ func AlertDestinationConfigFields(form AlertDestinationFormData, connections []a
 				var templ_7745c5c3_Var202 string
 				templ_7745c5c3_Var202, templ_7745c5c3_Err = templ.JoinStringErrs(connection.Name)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/alerts.templ`, Line: 738, Col: 208}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/alerts.templ`, Line: 739, Col: 208}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var202))
 				if templ_7745c5c3_Err != nil {
@@ -3787,7 +3787,7 @@ func AlertDestinationConfigFields(form AlertDestinationFormData, connections []a
 				var templ_7745c5c3_Var203 string
 				templ_7745c5c3_Var203, templ_7745c5c3_Err = templ.JoinStringErrs(NotificationConnectionDescription(connection))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/alerts.templ`, Line: 738, Col: 261}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/alerts.templ`, Line: 739, Col: 261}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var203))
 				if templ_7745c5c3_Err != nil {
@@ -3800,7 +3800,7 @@ func AlertDestinationConfigFields(form AlertDestinationFormData, connections []a
 				var templ_7745c5c3_Var204 string
 				templ_7745c5c3_Var204, templ_7745c5c3_Err = templ.JoinStringErrs(string(connection.Status))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/alerts.templ`, Line: 738, Col: 292}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/alerts.templ`, Line: 739, Col: 292}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var204))
 				if templ_7745c5c3_Err != nil {

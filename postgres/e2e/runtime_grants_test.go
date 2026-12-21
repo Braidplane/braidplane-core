@@ -74,10 +74,19 @@ func TestSelfHostedRuntimeGrantsDenySchemaAndLedgerChanges(t *testing.T) {
 	preflight, err := postgres.NewMigrationPreflight(conn, "core_schema_migrations", version)
 	require.NoError(t, err)
 	require.NoError(t, preflight.Check(t.Context()), "runtime role must support startup schema preflight")
+	reserved := "runtime-slug-test-" + suffix
+	_, err = conn.Exec(t.Context(), "INSERT INTO organizations(slug, name) VALUES ($1, 'Example')", reserved)
+	require.NoError(t, err)
+	_, err = conn.Exec(t.Context(), "DELETE FROM organizations WHERE slug=$1", reserved)
+	require.NoError(t, err)
+	_, err = conn.Exec(t.Context(), "INSERT INTO organizations(slug, name) VALUES ($1, 'Replacement')", reserved)
+	require.True(t, postgres.IsUniqueViolation(err, "organizations_slug_key"), "%v", err)
 	for _, denied := range []string{
 		"CREATE TABLE public.fixture_forbidden(id int)",
 		"ALTER TABLE public.fixture_runtime_grants ADD COLUMN forbidden text",
 		"DELETE FROM public.core_schema_migrations",
+		"SELECT * FROM braidplane_admin.resource_slug_reservations",
+		"DELETE FROM braidplane_admin.resource_slug_reservations",
 		"UPDATE braidplane_admin.pipeline_artifact_activation SET enabled = true",
 		"DELETE FROM braidplane_admin.ftp_artifact_qualifications",
 	} {

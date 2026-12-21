@@ -10,6 +10,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	reponotifications "github.com/Braidplane/braidplane-core/postgres/notifications"
+	"github.com/Braidplane/braidplane-core/service/internal/slugcreate"
 )
 
 // CreateAlertDestination validates and stores an alert destination with only
@@ -55,7 +56,6 @@ func (s *service) createAlertDestination(
 	if err := validateCreateAlertDestinationInput(params); err != nil {
 		return nil, err
 	}
-	slugWasProvided := params.Slug != ""
 	destinationSlug, err := params.Slug.ValidateOrGenerate(params.Name)
 	if err != nil {
 		return nil, ErrInvalidInput.With(err)
@@ -65,23 +65,17 @@ func (s *service) createAlertDestination(
 		return nil, xerror.Wrapf("normalize non-secret alert destination config: %w", err)
 	}
 
-	createParams := reponotifications.CreateAlertDestinationParams{
-		OrgSlug:         params.OrgSlug,
-		Slug:            destinationSlug,
-		Name:            params.Name,
-		Type:            params.Type,
-		NonSecretConfig: nonSecretConfig,
-		Enabled:         true,
-	}
-	destination, err := s.repo.CreateAlertDestination(ctx, tx, createParams)
-	if err != nil && xerror.Is(err, ErrDestinationSlugTaken) && !slugWasProvided {
-		// Generated slugs get one repo-standard collision fallback; explicit slugs report the conflict.
-		createParams.Slug, err = slug.WithRandomSuffix(destinationSlug, 6)
-		if err != nil {
-			return nil, ErrInvalidInput.With(err)
-		}
-		destination, err = s.repo.CreateAlertDestination(ctx, tx, createParams)
-	}
+	destination, err := slugcreate.Insert(ctx, tx, destinationSlug, params.Slug == "", ErrDestinationSlugTaken,
+		func(db postgres.DBTX, candidate slug.Slug) (*reponotifications.AlertDestination, error) {
+			return s.repo.CreateAlertDestination(ctx, db, reponotifications.CreateAlertDestinationParams{
+				OrgSlug:         params.OrgSlug,
+				Slug:            candidate,
+				Name:            params.Name,
+				Type:            params.Type,
+				NonSecretConfig: nonSecretConfig,
+				Enabled:         true,
+			})
+		})
 	if err != nil {
 		return nil, xerror.Wrapf("create alert destination: %w", err)
 	}
@@ -135,37 +129,29 @@ func (s *service) createAlertPolicy(
 	if err := validateCreateAlertPolicyInput(params); err != nil {
 		return nil, err
 	}
-	slugWasProvided := params.Slug != ""
 	policySlug, err := params.Slug.ValidateOrGenerate(params.Name)
 	if err != nil {
 		return nil, ErrInvalidInput.With(err)
 	}
 
-	createParams := reponotifications.CreateAlertPolicyParams{
-		OrgSlug:          params.OrgSlug,
-		Slug:             policySlug,
-		Name:             params.Name,
-		Scope:            params.Scope,
-		ProjectSlug:      params.ProjectSlug,
-		EnvironmentSlug:  params.EnvironmentSlug,
-		NotificationType: params.NotificationType,
-		Severity:         params.Severity,
-		LifecycleState:   params.LifecycleState,
-		SourceKind:       params.SourceKind,
-		SourceAction:     params.SourceAction,
-		SourceRef:        params.SourceRef,
-		Enabled:          true,
-	}
-	policy, err := s.repo.CreateAlertPolicy(ctx, tx, createParams)
-	if err != nil && xerror.Is(err, ErrAlertPolicySlugTaken) && !slugWasProvided {
-		// Generated slugs get one repo-standard collision fallback; explicit slugs report the conflict.
-		createParams.Slug, err = slug.WithRandomSuffix(policySlug, 6)
-		if err != nil {
-			return nil, ErrInvalidInput.With(err)
-		}
-		policySlug = createParams.Slug
-		policy, err = s.repo.CreateAlertPolicy(ctx, tx, createParams)
-	}
+	policy, err := slugcreate.Insert(ctx, tx, policySlug, params.Slug == "", ErrAlertPolicySlugTaken,
+		func(db postgres.DBTX, candidate slug.Slug) (*reponotifications.AlertPolicy, error) {
+			return s.repo.CreateAlertPolicy(ctx, db, reponotifications.CreateAlertPolicyParams{
+				OrgSlug:          params.OrgSlug,
+				Slug:             candidate,
+				Name:             params.Name,
+				Scope:            params.Scope,
+				ProjectSlug:      params.ProjectSlug,
+				EnvironmentSlug:  params.EnvironmentSlug,
+				NotificationType: params.NotificationType,
+				Severity:         params.Severity,
+				LifecycleState:   params.LifecycleState,
+				SourceKind:       params.SourceKind,
+				SourceAction:     params.SourceAction,
+				SourceRef:        params.SourceRef,
+				Enabled:          true,
+			})
+		})
 	if err != nil {
 		return nil, xerror.Wrapf("create alert policy: %w", err)
 	}
@@ -173,7 +159,7 @@ func (s *service) createAlertPolicy(
 	for _, destinationSlug := range params.DestinationSlugs {
 		if bindErr := s.repo.BindAlertPolicyDestination(ctx, tx, reponotifications.BindAlertPolicyDestinationParams{
 			OrgSlug:         params.OrgSlug,
-			AlertPolicySlug: policySlug,
+			AlertPolicySlug: policy.Slug,
 			DestinationSlug: destinationSlug,
 		}); bindErr != nil {
 			return nil, xerror.Wrapf("bind alert policy destination: %w", bindErr)

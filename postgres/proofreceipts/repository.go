@@ -202,6 +202,9 @@ func (*repository) Create(ctx context.Context, db postgres.DBTX, target *Candida
 		RetainUntil:          postgres.ToTimestamptz(params.Receipt.RetainUntil),
 	})
 	if err != nil {
+		if postgres.IsUniqueViolation(err, "uq_proof_receipts_org_slug") {
+			return nil, ErrReceiptSlugTaken.With(err)
+		}
 		if xerror.Is(err, pgx.ErrNoRows) {
 			return nil, ErrReceiptNotFound.With(err)
 		}

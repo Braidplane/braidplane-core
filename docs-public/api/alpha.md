@@ -17,6 +17,9 @@ release notes.
 Public Beta releases may change APIs, generated clients and CLI behavior without a
 deprecation period. Third-party clients currently have no compatibility guarantee.
 
+Before upgrading to Core migration 84, review the
+[slug reservations after deletion](resource-slugs.md#upgrading-an-existing-installation).
+
 The unversioned `/api` mount does not promise a stable v1 interface. On a
 self-hosted application, append `/api` to the application origin. A distribution
 may expose the API at the root of a separate API host. Use its documented base

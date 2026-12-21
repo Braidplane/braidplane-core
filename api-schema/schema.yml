@@ -7,6 +7,8 @@ info:
     query execution, and pipeline orchestration endpoints used by the SSR frontend.
     Protected operations accept bearer credentials or browser sessions unless overridden.
     Authentication does not grant resource permissions or bypass principal restrictions.
+    A resource keeps its slug within its scope, including after deletion.
+    Change its display name to relabel it. Use a fresh slug for a replacement.
     Public Beta authentication and retry contract: see docs-public/api/alpha.md in this release.
   version: 0.0.1
 
@@ -402,8 +404,9 @@ paths:
         is always the session user. Ownership conflicts leave access intact;
         otherwise access is revoked and processing cancellation begins. An accepted
         request remains pending until account-owned processing stops. The account
-        and its private data are then hard-deleted. Minimal legal-acceptance evidence
-        is retained independently. External provider resources and backups are not erased.
+        and its private data are then hard-deleted. Core keeps a digest to reserve
+        the account slug permanently. Minimal legal-acceptance evidence is retained
+        independently. External provider resources and backups are not erased.
         Save the returned request identifier before leaving the signed-out flow.
       operationId: requestAccountDeletion
       security:
@@ -500,6 +503,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: The authenticated principal cannot manage personal access tokens or attempted to delegate management capability
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The token slug is already in use or reserved for this account.
           content:
             application/json:
               schema:
@@ -660,7 +669,7 @@ paths:
   /users/profile/personal-access-tokens/{pat_slug}/delete:
     post:
       summary: Delete a revoked personal access token
-      description: Permanently deletes revoked personal access token metadata owned by the authenticated session user. This remains session-only. Active tokens must be revoked before deletion. Raw tokens and token hashes are never returned.
+      description: Permanently deletes revoked personal access token metadata owned by the authenticated session user. The slug stays reserved for this account. This remains session-only. Active tokens must be revoked before deletion. Raw tokens and token hashes are never returned.
       tags:
         - authentication
       operationId: deleteRevokedPersonalAccessToken
@@ -981,7 +990,8 @@ paths:
       summary: Create an organization
       description: >-
         Creates a new organization with default roles and environments. The authenticated user becomes its admin.
-        Use the slug returned by Core. Core may append a suffix if the requested or generated slug is taken.
+        A reserved slug returns HTTP 409. If you omit the slug, Core may add a suffix to the generated slug.
+        Use the slug returned by Core.
         For MCP, choose Read and make changes when authorizing account-only access. If a response is lost,
         check list_my_organizations before retrying. Authorize the new organization separately to use its
         organization-scoped tools.
@@ -1068,6 +1078,7 @@ paths:
       summary: Delete an organization
       description: >-
         Permanently removes the organization, its memberships and settings.
+        Its slug stays reserved across the installation.
         Remove projects and data sources first. Unresolved processing blocks deletion.
         Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes.
         This also removes the organization's security audit history. Minimal
@@ -2327,6 +2338,7 @@ paths:
       summary: Delete an environment
       description: >-
         Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects.
+        The environment slug stays reserved in the organization.
         Revokes stored secret credentials for the environment. Protected environments require the
         environment slug as confirmation.
       tags:
@@ -2541,6 +2553,7 @@ paths:
       summary: Delete a project
       description: >
         Permanently deletes a project and its owned project-scoped resources.
+        The project slug stays reserved in the organization.
         Set cleanup_remote to queue removal of the project's tracked Git pipeline files.
         Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git
         source, and an installation with isolated Git cleanup. It supports saved writable Git
@@ -3804,7 +3817,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Delete a logical data source ref
-      description: Deletes a pipeline-scoped logical data source reference and its environment bindings.
+      description: Deletes a pipeline-scoped logical data source reference and its environment bindings. The slug stays reserved in this pipeline. To switch sources, update the binding instead.
       tags:
         - data-sources
       operationId: deleteDataSourceRef
@@ -4644,7 +4657,7 @@ paths:
       description: >-
         Archives a custom role with a required audit record. Delegated users and machines need write consent
         and delete permission on the selected role. The default role is protected. Archived roles are unavailable
-        for normal role reads, updates, assignments, and authorization until restored.
+        for normal role reads, updates, assignments, and authorization until restored. Their slugs stay reserved.
       tags:
         - roles
       operationId: deleteRole
@@ -4732,6 +4745,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: The authenticated principal cannot manage API keys, attempted to delegate management capability, or selected a role exceeding its delegation boundary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The API key slug is already in use or reserved in this organization.
           content:
             application/json:
               schema:
@@ -4888,7 +4907,7 @@ paths:
   /organizations/{slug}/api-keys/{api_key_slug}/delete:
     post:
       summary: Delete a revoked API key
-      description: Permanently deletes revoked API key metadata for an organization. This remains session-only. Active API keys must be revoked before deletion. Raw tokens and token hashes are never returned.
+      description: Permanently deletes revoked API key metadata for an organization. The slug stays reserved in this organization. This remains session-only. Active API keys must be revoked before deletion. Raw tokens and token hashes are never returned.
       tags:
         - api-keys
       operationId: deleteRevokedAPIKey
@@ -7097,7 +7116,7 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/purge:
     delete:
       summary: Permanently purge a deleted query
-      description: Permanently deletes a soft-deleted query and its execution history. Active queries must be soft-deleted before purge.
+      description: Permanently deletes an archived query and its execution history. The data source keeps the query slug reserved.
       tags:
         - queries
       operationId: purgeQuery
@@ -9386,7 +9405,8 @@ paths:
       description: >-
         Deletes one environment-scoped trigger and its schedule fires, webhook
         deliveries, and directly attached retry attempts. Revokes webhook credentials and
-        marks retained completion trigger revisions as revoked.
+        marks retained completion trigger revisions as revoked. The trigger slug stays
+        reserved in this project and environment.
       tags:
         - pipelines
       operationId: deletePipelineTrigger
@@ -11294,7 +11314,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Delete an alert destination
-      description: Deletes an alert destination and removes policy bindings to it. Existing notification records remain unchanged.
+      description: Deletes an alert destination and removes policy bindings to it. The slug stays reserved in this organization. Existing notification records remain unchanged.
       tags:
         - notifications
       operationId: deleteAlertDestination
@@ -11590,7 +11610,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Delete an alert policy
-      description: Deletes an alert policy. Notification records selected by previous policy evaluations remain durable records.
+      description: Deletes an alert policy. The slug stays reserved in this organization. Notification records selected by previous policy evaluations remain durable records.
       tags:
         - notifications
       operationId: deleteAlertPolicy
@@ -24464,7 +24484,8 @@ components:
 
     PipelineMetadataUpdate:
       type: object
-      description: Mutable pipeline metadata for update operations.
+      description: Omit the slug when updating a pipeline or saving a draft. The URL identifies the pipeline.
+      additionalProperties: false
       properties:
         name:
           $ref: '#/components/schemas/Name'

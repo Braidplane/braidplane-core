@@ -59,19 +59,15 @@ func TestReadClaim(t *testing.T) {
 			}
 			rows := result.SQLResult{Rows: []map[string]any{{"operation": "insert"}}, RowCount: 1}
 			batch := capture.Batch{End: 20, Data: []byte("private")}
-			rename := func() {
-				_, err := pool.Exec(ctx, "UPDATE data_source_refs SET slug='renamed' WHERE id=$1", owner.DataSourceRefID)
+			setActive := func(active bool) {
+				_, err := pool.Exec(t.Context(), "UPDATE data_sources SET is_active=$1 WHERE id=$2", active, owner.DataSourceID)
 				require.NoError(t, err)
-				t.Cleanup(func() {
-					_, err := pool.Exec(context.WithoutCancel(ctx), "UPDATE data_source_refs SET slug='source' WHERE id=$1", owner.DataSourceRefID)
-					require.NoError(t, err)
-				})
 			}
 			called := false
 			out, d, err := store.Read(ctx, owner, generation, bound, func(ctx context.Context, progress func(context.Context) (uint64, error)) (result.SQLResult, capture.Batch, error) {
 				called = true
 				if mode == "before progress" {
-					rename()
+					setActive(false)
 					end, err := progress(ctx)
 					require.ErrorIs(t, err, postgrescapture.ErrOwnership)
 					require.Zero(t, end)
@@ -85,7 +81,7 @@ func TestReadClaim(t *testing.T) {
 				require.Equal(t, uint64(10), end)
 				switch mode {
 				case "before handoff":
-					rename()
+					setActive(false)
 				case "twice":
 					_, err = progress(ctx)
 					require.Error(t, err)
@@ -113,6 +109,7 @@ func TestReadClaim(t *testing.T) {
 				require.Nil(t, d)
 				require.Zero(t, out)
 			case "before handoff", "before progress":
+				setActive(true)
 				require.ErrorIs(t, err, postgrescapture.ErrOwnership)
 				require.Nil(t, d)
 				require.Zero(t, out)

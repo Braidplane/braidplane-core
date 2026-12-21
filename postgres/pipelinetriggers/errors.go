@@ -14,6 +14,9 @@ var (
 	// ErrPipelineTriggerSlugTaken indicates that a trigger slug already exists in the requested environment.
 	ErrPipelineTriggerSlugTaken = xerror.AlreadyExists(xerror.PipelineTrigger).Detail("pipeline trigger slug already exists")
 
+	// ErrFireSlugTaken covers a previously claimed occurrence, including after retention.
+	ErrFireSlugTaken = xerror.New(xerror.KindAlreadyExists, "SCHEDULE_FIRE_SLUG_TAKEN", "Schedule fire slug already reserved")
+
 	// ErrPipelineTriggerDependencyMissing indicates that trigger creation references a missing environment, pipeline, or version.
 	ErrPipelineTriggerDependencyMissing = xerror.InvalidInput(xerror.PipelineTrigger).Detail("pipeline trigger dependency is missing")
 

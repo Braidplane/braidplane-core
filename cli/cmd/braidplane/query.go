@@ -18,7 +18,7 @@ type queryCommand struct {
 	Update    updateQueryCommand    `cmd:"" help:"Replace a saved query."`
 	Delete    deleteQueryCommand    `cmd:"" help:"Soft-delete a saved query."`
 	Restore   restoreQueryCommand   `cmd:"" help:"Restore a soft-deleted saved query."`
-	Purge     purgeQueryCommand     `cmd:"" help:"Permanently purge a soft-deleted saved query."`
+	Purge     purgeQueryCommand     `cmd:"" help:"Purge a deleted query and its history. Its slug stays reserved on this data source."`
 	Execute   executeQueryCommand   `cmd:"" help:"Execute a saved query."`
 	Execution queryExecutionCommand `cmd:"" help:"Inspect saved-query execution history."`
 }

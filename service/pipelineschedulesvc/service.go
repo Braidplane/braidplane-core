@@ -16,6 +16,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinewebhooks"
 	"github.com/Braidplane/braidplane-core/service/authorization"
@@ -298,22 +299,37 @@ func (s *Service) DispatchDueSchedules(ctx context.Context, now time.Time) (Disp
 				return err
 			}
 			if ok && claim.result.Claimed && claim.claim.MisfireResult != model.PipelineTriggerScheduleMisfireResultSkipped {
-				queued, err := s.producer.EnqueueScheduleFireExecution(ctx, tx, jobs.PipelineScheduleFireExecutionArgs{
-					OrganizationSlug: claim.claim.OrgSlug,
-					ProjectSlug:      claim.claim.ProjectSlug,
-					EnvironmentSlug:  claim.claim.EnvironmentSlug,
-					TriggerSlug:      claim.claim.TriggerSlug,
-					TriggerRevision:  claim.claim.TriggerRevision,
-					ScheduledFireAt:  claim.claim.ScheduledFireAt,
+				// Retain the claim but roll back its job if intake cannot own
+				// this address. Other tenants' claims can still commit.
+				err := postgres.RunInSavepoint(ctx, tx, func(ctx context.Context, tx postgres.DBTX) error {
+					queued, err := s.producer.EnqueueScheduleFireExecution(ctx, tx, jobs.PipelineScheduleFireExecutionArgs{
+						OrganizationSlug: claim.claim.OrgSlug,
+						ProjectSlug:      claim.claim.ProjectSlug,
+						EnvironmentSlug:  claim.claim.EnvironmentSlug,
+						TriggerSlug:      claim.claim.TriggerSlug,
+						TriggerRevision:  claim.claim.TriggerRevision,
+						ScheduledFireAt:  claim.claim.ScheduledFireAt,
+					})
+					if err != nil {
+						return err
+					}
+					source := s.runSource(claim.trigger, claim.claim, claim.result.FireSlug, claim.actor)
+					return s.executor.AcceptQueuedRun(ctx, claim.claim.OrgSlug, claim.claim.ProjectSlug, claim.claim.EnvironmentSlug, claim.trigger.PipelineSlug, claim.result.FireSlug, source, claim.claim.ActualFireAt, queued.ID)
 				})
+				if pipelineruns.IsRunSlugConflict(err) {
+					failed := ClaimedScheduleFire{Trigger: trigger, Claim: claim.claim, FireSlug: claim.result.FireSlug}
+					cause := pipelineruns.ErrRunSlugReserved
+					if xerror.Is(err, pipelineruns.ErrRunAlreadyExists) {
+						cause = pipelineruns.ErrRunAlreadyExists
+					}
+					if err := s.completeExecutedFireTx(ctx, tx, failed, nil, cause); err != nil {
+						return err
+					}
+					continue
+				}
 				if err != nil {
 					return err
 				}
-				source := s.runSource(claim.trigger, claim.claim, claim.result.FireSlug, claim.actor)
-				if err := s.executor.AcceptQueuedRun(ctx, claim.claim.OrgSlug, claim.claim.ProjectSlug, claim.claim.EnvironmentSlug, claim.trigger.PipelineSlug, claim.result.FireSlug, source, claim.claim.ActualFireAt, queued.ID); err != nil {
-					return err
-				}
-
 				result.Enqueued++
 			}
 		}
@@ -364,16 +380,26 @@ func (s *Service) ExecuteClaimedScheduleFire(
 	if !fire.Resuming {
 		at := s.clock.Now().UTC()
 		source := s.runSource(fire.Trigger, fire.Claim, fire.FireSlug, model.SystemEventActor())
-		if err := s.executor.EnsureQueuedTriggerRun(ctx, fire.Claim.OrgSlug, fire.Claim.ProjectSlug, fire.Claim.EnvironmentSlug, fire.Trigger.PipelineSlug, fire.FireSlug, source, fire.Claim.ActualFireAt, args.WorkerJobID); err != nil {
-			return err
+		intakeErr := s.executor.EnsureQueuedTriggerRun(ctx, fire.Claim.OrgSlug, fire.Claim.ProjectSlug, fire.Claim.EnvironmentSlug, fire.Trigger.PipelineSlug, fire.FireSlug, source, fire.Claim.ActualFireAt, args.WorkerJobID)
+		retired := xerror.Is(intakeErr, pipelineruns.ErrRunSlugReserved)
+		if intakeErr != nil && !retired {
+			return intakeErr
 		}
 		if err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+			// A pre-intake job may outlive its run. Close the owner in the
+			// claim transaction without starting a replacement or attempting effects.
+			if retired {
+				return s.completeExecutedFireTx(ctx, tx, fire, nil, pipelineruns.ErrRunSlugReserved)
+			}
 			return s.markClaimedScheduleFireRunning(ctx, tx, fire, at)
 		}); err != nil {
 			if xerror.Is(err, pipelinetriggers.ErrPipelineTriggerNotFound) {
 				return nil
 			}
 			return err
+		}
+		if retired {
+			return nil
 		}
 	}
 	var run *pipelinesvc.PipelineRunDetail
@@ -463,16 +489,31 @@ func (s *Service) ExecuteTriggerRetryAttempt(
 	}
 	if attempt.Status != model.PipelineTriggerRetryAttemptStatusRunning {
 		at := s.clock.Now().UTC()
-		if err := s.executor.EnsureQueuedTriggerRun(ctx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug, attempt.PipelineSlug, attempt.RunSlug, attempt.Source, attempt.ScheduledAt, args.WorkerJobID); err != nil {
-			return err
+		intakeErr := s.executor.EnsureQueuedTriggerRun(ctx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug, attempt.PipelineSlug, attempt.RunSlug, attempt.Source, attempt.ScheduledAt, args.WorkerJobID)
+		retired := xerror.Is(intakeErr, pipelineruns.ErrRunSlugReserved)
+		if intakeErr != nil && !retired {
+			return intakeErr
 		}
 		if err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-			return s.markTriggerRetryRunning(ctx, tx, attempt, at)
+			if !retired {
+				return s.markTriggerRetryRunning(ctx, tx, attempt, at)
+			}
+			// Claim just the retry record. The previous failure is the last
+			// admitted run and needs a skipped decision to close its root.
+			if err := s.repo.MarkTriggerRetryAttemptRunning(ctx, tx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug, attempt.AttemptSlug); err != nil {
+				return err
+			}
+			summary := pipelineruns.ErrRunSlugReserved.Error()
+			return s.repo.CompleteTriggerRetryAttempt(ctx, tx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug,
+				attempt.AttemptSlug, model.PipelineTriggerRetryAttemptStatusSkipped, nil, &summary)
 		}); err != nil {
 			if xerror.Is(err, pipelinetriggers.ErrPipelineTriggerNotFound) {
 				return nil
 			}
 			return err
+		}
+		if retired {
+			return nil
 		}
 	}
 	var run *pipelinesvc.PipelineRunDetail
@@ -641,7 +682,18 @@ func (s *Service) claimDueTrigger(
 		ActualFireAt:    now,
 		MisfireResult:   decision.misfireResult,
 	}
-	claimResult, err := s.repo.ClaimScheduleFire(ctx, tx, claim)
+	var claimResult ScheduleFireClaimResult
+	err = postgres.RunInSavepoint(ctx, tx, func(ctx context.Context, tx postgres.DBTX) error {
+		var claimErr error
+		claimResult, claimErr = s.repo.ClaimScheduleFire(ctx, tx, claim)
+		return claimErr
+	})
+	// A past claim can outlive its fire row or belong to an older trigger
+	// revision. Do not redispatch it or roll back the other tenants' jobs.
+	if xerror.Is(err, pipelinetriggers.ErrFireSlugTaken) {
+		result.AlreadyClaimed++
+		return claimedScheduleFire{}, false, nil
+	}
 	if err != nil {
 		return claimedScheduleFire{}, false, err
 	}
@@ -899,25 +951,42 @@ func (s *Service) recordRetryDecisionInTx(
 		return notificationsvc.CreateCandidateParams{}, false, err
 	}
 
+	if shouldEnqueue {
+		err := postgres.RunInSavepoint(ctx, tx, func(ctx context.Context, tx postgres.DBTX) error {
+			return s.enqueueRetry(ctx, tx, record)
+		})
+		if !pipelineruns.IsRunSlugConflict(err) {
+			return notificationsvc.CreateCandidateParams{}, false, err
+		}
+		// Commit the failed owner and one terminal decision together.
+		record.Status = model.PipelineTriggerRetryAttemptStatusSkipped
+		record.DecisionReason = "run_slug_reserved"
+	}
+
 	attempt, err := s.repo.RecordTriggerRetryAttempt(ctx, tx, record)
 	if err != nil {
 		return notificationsvc.CreateCandidateParams{}, false, err
 	}
-	if !shouldEnqueue {
-		if s.notifier != nil {
-			candidate := notificationsvc.RunFailedCandidate(record.OrgSlug, record.ProjectSlug, record.EnvironmentSlug,
-				record.PipelineSlug, record.RetryOfRunSlug, record.RootRunSlug, input.BaseAt)
-			candidate.SourceEventSlug = record.SourceEventSlug
-			candidate.SourceRefs["trigger_slug"] = record.TriggerSlug.String()
-			candidate.SourceRefs["trigger_revision"] = strconv.FormatInt(record.TriggerRevision, 10)
-			if err := s.notifier.EnqueueCandidate(ctx, tx, candidate); err != nil {
-				return notificationsvc.CreateCandidateParams{}, false, err
-			}
+	if s.notifier != nil {
+		candidate := notificationsvc.RunFailedCandidate(record.OrgSlug, record.ProjectSlug, record.EnvironmentSlug,
+			record.PipelineSlug, record.RetryOfRunSlug, record.RootRunSlug, input.BaseAt)
+		candidate.SourceEventSlug = record.SourceEventSlug
+		candidate.SourceRefs["trigger_slug"] = record.TriggerSlug.String()
+		candidate.SourceRefs["trigger_revision"] = strconv.FormatInt(record.TriggerRevision, 10)
+		if err := s.notifier.EnqueueCandidate(ctx, tx, candidate); err != nil {
+			return notificationsvc.CreateCandidateParams{}, false, err
 		}
-		return retryDecisionNotificationCandidate(attempt, record), true, nil
+	}
+	return retryDecisionNotificationCandidate(attempt, record), true, nil
+}
+
+func (s *Service) enqueueRetry(ctx context.Context, tx postgres.DBTX, record TriggerRetryAttemptRecord) error {
+	attempt, err := s.repo.RecordTriggerRetryAttempt(ctx, tx, record)
+	if err != nil {
+		return err
 	}
 	if s.retryProducer == nil {
-		return notificationsvc.CreateCandidateParams{}, false, xerror.Unexpected().Detail("pipeline retry producer is required to enqueue trigger retry attempt")
+		return xerror.Unexpected().Detail("pipeline retry producer is required to enqueue trigger retry attempt")
 	}
 	queued, err := s.retryProducer.EnqueueTriggerRetryExecution(ctx, tx, jobs.PipelineTriggerRetryExecutionArgs{
 		OrganizationSlug: attempt.OrgSlug,
@@ -927,7 +996,7 @@ func (s *Service) recordRetryDecisionInTx(
 		ScheduledAt:      attempt.ScheduledAt,
 	})
 	if err != nil {
-		return notificationsvc.CreateCandidateParams{}, false, err
+		return err
 	}
 	source := attempt.Source
 	source.EnvironmentSlug = attempt.EnvironmentSlug
@@ -936,7 +1005,7 @@ func (s *Service) recordRetryDecisionInTx(
 	source.RetryOfRunSlug = &attempt.RetryOfRunSlug
 	err = s.executor.AcceptQueuedRun(ctx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug,
 		attempt.PipelineSlug, attempt.RunSlug, source, time.Now().UTC(), queued.ID)
-	return notificationsvc.CreateCandidateParams{}, false, err
+	return err
 }
 
 // createRetryDecisionNotification emits retry decision notifications after retry state commits.
@@ -1105,7 +1174,7 @@ func BuildRetryAttempt(input RetryDecisionInput) (TriggerRetryAttemptRecord, boo
 		shouldEnqueue = false
 	}
 
-	runSlug, err := retryRunSlug(rootRunSlug, nextAttemptNumber)
+	runSlug, err := pipelinetriggers.RetryRunSlug(rootRunSlug, nextAttemptNumber)
 	if err != nil {
 		return TriggerRetryAttemptRecord{}, false, err
 	}
@@ -1189,11 +1258,6 @@ func retryMaxElapsedExceeded(
 	return scheduledAt.Sub(startedAt) > time.Duration(*policy.MaxElapsedSeconds)*time.Second
 }
 
-// retryRunSlug derives the deterministic run slug reserved for a retry attempt.
-func retryRunSlug(rootRunSlug slug.Slug, attemptNumber int) (slug.Slug, error) {
-	return slug.FromName(fmt.Sprintf("%s-retry-%d", rootRunSlug, attemptNumber))
-}
-
 // completeRetryAttemptTx records terminal retry attempt execution state in the caller transaction.
 func (s *Service) completeRetryAttemptTx(
 	ctx context.Context,
@@ -1269,7 +1333,7 @@ func (s *Service) completeExecutedFireTx(
 		errorSummary = &summary
 	}
 
-	if run == nil && runErr != nil {
+	if run == nil && runErr != nil && !pipelineruns.IsRunSlugConflict(runErr) {
 		if err := s.executor.FailUnadmittedRun(ctx, fire.Claim.OrgSlug, fire.Claim.ProjectSlug, fire.Claim.EnvironmentSlug, fire.FireSlug); err != nil {
 			return err
 		}

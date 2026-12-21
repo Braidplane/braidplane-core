@@ -73,15 +73,12 @@ func newTestService(
 	)
 }
 
-func TestCreateRoleWithPermissions_FailsClosedWhenSlugLookupReturnsUnexpectedError(t *testing.T) {
+func TestCreateRoleWithPermissions_PropagatesUnexpectedInsertFailure(t *testing.T) {
 	t.Parallel()
 
 	rolesRepo := &testutil.FakeRolesRepo{
-		FindBySlugFn: func(_ context.Context, _ postgres.DBTX, _, _ slug.Slug) (*roles.Role, error) {
-			return nil, xerror.Unexpected().Detail("role slug lookup failed")
-		},
 		CreateFn: func(_ context.Context, _ postgres.DBTX, _ *roles.CreateParams) (*roles.Role, error) {
-			return nil, xerror.Unexpected().Detail("unexpected create role call")
+			return nil, xerror.Unexpected().Detail("role insert failed")
 		},
 	}
 	permsRepo := &testutil.FakePermissionsRepo{}
@@ -98,7 +95,7 @@ func TestCreateRoleWithPermissions_FailsClosedWhenSlugLookupReturnsUnexpectedErr
 		nil,
 	)
 
-	require.ErrorContains(t, err, "role slug lookup failed")
+	require.ErrorContains(t, err, "role insert failed")
 }
 
 func TestCreateDefaultRolesReconcilesExistingViewerNotificationPermissions(t *testing.T) {

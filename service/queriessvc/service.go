@@ -46,6 +46,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
+	"github.com/Braidplane/braidplane-core/service/internal/slugcreate"
 	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
 )
 
@@ -615,11 +616,9 @@ func (s *service) Create(
 	const maxAttempts = 3
 	var lastConflict error
 	for range maxAttempts {
-		attempt := *params
-		created, err := s.createOnce(ctx, orgSlug, dsSlug, actor, &attempt)
+		created, err := s.createOnce(ctx, orgSlug, dsSlug, actor, params)
 		var conflict *pgconn.PgError
 		if ctx.Err() != nil || !xerror.As(err, &conflict) || conflict.Code != "40001" {
-			params.Slug = attempt.Slug
 			return created, err
 		}
 		lastConflict = err
@@ -668,35 +667,9 @@ func (s *service) createOnce(
 		}
 	}
 
-	var err error
-
-	params.Slug, err = params.Slug.ValidateOrGenerate(params.Name)
+	baseSlug, err := params.Slug.ValidateOrGenerate(params.Name)
 	if err != nil {
 		return nil, ErrInvalidInput.Detailf("failed to generate slug: %w", err)
-	}
-
-	// One-time slug collision check: if the slug is already taken, append a short random suffix.
-	slugExists := false
-	slugCheckErr := s.txm.RunRead(ctx, func(ctx context.Context, db postgres.DBTX) error {
-		_, _, err := s.repo.FindBySlug(ctx, db, orgSlug, dsSlug, params.Slug)
-		if err == nil {
-			slugExists = true
-			return nil
-		}
-		if xerror.Is(err, repoq.ErrQueryNotFound) {
-			return nil
-		}
-		return xerror.Wrapf("check query slug collision: %w", err)
-	})
-	if slugCheckErr != nil {
-		return nil, slugCheckErr
-	}
-	if slugExists {
-		// A query with this slug already exists; append a suffix.
-		params.Slug, err = slug.WithRandomSuffix(params.Slug, 6)
-		if err != nil {
-			return nil, ErrInvalidInput.Detailf("failed to generate unique slug: %w", err)
-		}
 	}
 
 	repoParams, err := toRepoCreateParams(dsSlug, params)
@@ -707,15 +680,19 @@ func (s *service) createOnce(
 	var ret *Query
 
 	err = s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		repoQ, repoQParams, err := s.repo.Create(ctx, tx, orgSlug, dsSlug, repoParams)
+		created, err := slugcreate.Insert(ctx, tx, baseSlug, params.Slug == "", repoq.ErrSlugTaken,
+			func(db postgres.DBTX, candidate slug.Slug) (*Query, error) {
+				repoParams.Slug = candidate
+				repoQ, repoQParams, err := s.repo.Create(ctx, db, orgSlug, dsSlug, repoParams)
+				if err != nil {
+					return nil, xerror.Wrapf("create query in repo: %w", err)
+				}
+				return toQuery(repoQ, repoQParams)
+			})
 		if err != nil {
-			return xerror.Wrapf("create query in repo: %w", err)
+			return err
 		}
-
-		ret, err = toQuery(repoQ, repoQParams)
-		if err != nil {
-			return xerror.Wrapf("decode created query: %w", err)
-		}
+		ret = created
 		if err := s.recordQueryEvent(
 			ctx,
 			tx,
@@ -988,7 +965,7 @@ func (s *service) Update(
 		return nil, err
 	}
 
-	repoParams, err := toRepoUpdateParams(params, querySlug)
+	repoParams, err := toRepoUpdateParams(params)
 	if err != nil {
 		return nil, ErrInvalidInput.With(err)
 	}

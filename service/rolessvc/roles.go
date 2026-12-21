@@ -11,6 +11,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/permissions"
 	"github.com/Braidplane/braidplane-core/postgres/roles"
+	"github.com/Braidplane/braidplane-core/service/internal/slugcreate"
 )
 
 func (s *service) createRole(
@@ -28,30 +29,12 @@ func (s *service) createRole(
 		return nil, ErrInvalidRoleSlug.With(err)
 	}
 
-	// Pre-check if slug exists within this organization
-	if existingRole, err := s.rolesRepo.FindBySlug(
-		ctx,
-		tx,
-		orgSlug,
-		roleSlug,
-	); err == nil &&
-		existingRole != nil {
-		// Slug exists, append suffix once
-		nextSlug, genErr := slug.WithRandomSuffix(roleSlug, 6)
-		if genErr != nil {
-			return nil, xerror.Unexpected().With(genErr)
-		}
-		roleSlug = nextSlug
-	} else if err != nil && !xerror.Is(err, roles.ErrNotFound) {
-		return nil, xerror.Wrapf("check role slug collision: %w", err)
-	}
-
-	role, err := s.rolesRepo.Create(ctx, tx, &roles.CreateParams{
-		OrgSlug:   orgSlug,
-		Slug:      roleSlug,
-		Name:      newRole.Name,
-		IsDefault: newRole.IsDefault,
-	})
+	role, err := slugcreate.Insert(ctx, tx, roleSlug, newRole.Slug == "", roles.ErrSlugAlreadyExists,
+		func(db postgres.DBTX, candidate slug.Slug) (*roles.Role, error) {
+			return s.rolesRepo.Create(ctx, db, &roles.CreateParams{
+				OrgSlug: orgSlug, Slug: candidate, Name: newRole.Name, IsDefault: newRole.IsDefault,
+			})
+		})
 	if err != nil {
 		return nil, xerror.Wrapf("create role: %w", err)
 	}

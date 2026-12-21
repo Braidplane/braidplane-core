@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"maps"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -187,6 +188,22 @@ func InRead[T any](
 	}
 
 	return ret, nil
+}
+
+// RunInSavepoint isolates an operation that can call other services. Nested
+// calls must use the savepoint and may acquire locks that a rollback releases.
+// Keep checks made inside it separate from the outer transaction's checks.
+// Managers without an ambient transaction execute the callback directly.
+func RunInSavepoint(ctx context.Context, db DBTX, fn func(context.Context, DBTX) error) error {
+	if !HasTransaction(ctx) {
+		return fn(ctx, db)
+	}
+	return InSavepoint(ctx, db, func(savepoint DBTX) error {
+		nested := context.WithValue(ctx, txContextKey{}, savepoint)
+		verified, _ := ctx.Value(verifiedChecksKey{}).(verifiedChecks)
+		nested = context.WithValue(nested, verifiedChecksKey{}, maps.Clone(verified))
+		return fn(nested, savepoint)
+	})
 }
 
 // InSavepoint isolates an optional write inside a transaction's existing snapshot.

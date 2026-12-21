@@ -23,6 +23,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
+	"github.com/Braidplane/braidplane-core/service/internal/slugcreate"
 )
 
 // CreatePipelineTrigger validates and persists a new environment-scoped trigger resource.
@@ -75,12 +76,10 @@ func (s *service) CreatePipelineTrigger(
 		newTrigger.WebhookConfig.VerificationStrategy = "hmac_sha256"
 	}
 
-	slugWasProvided := newTrigger.Slug != ""
 	baseSlug, err := newTrigger.Slug.ValidateOrGenerate(newTrigger.Name)
 	if err != nil {
 		return nil, ErrInvalidPipelineTriggerInput.Detailf("failed to generate slug: %w", err)
 	}
-	newTrigger.Slug = baseSlug
 
 	var created *model.PipelineTrigger
 	err = s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
@@ -107,40 +106,23 @@ func (s *service) CreatePipelineTrigger(
 		}
 		newTrigger.VersionPolicy = resolvedVersionPolicy
 
-		repoTrigger, err := s.repo.CreatePipelineTrigger(ctx, tx, orgSlug, projectSlug, environmentSlug, pipelinetriggers.CreatePipelineTriggerParams{
-			Slug:             newTrigger.Slug,
-			Name:             newTrigger.Name,
-			Type:             newTrigger.Type,
-			Enabled:          newTrigger.Enabled,
-			PipelineSlug:     newTrigger.PipelineSlug,
-			VersionPolicy:    newTrigger.VersionPolicy,
-			RuntimeInputKeys: newTrigger.RuntimeInputKeys,
-			RetryPolicy:      newTrigger.RetryPolicy,
-			ScheduleConfig:   newTrigger.ScheduleConfig,
-			WebhookConfig:    newTrigger.WebhookConfig,
-			CompletionConfig: newTrigger.CompletionConfig,
-			Actor:            actor,
-		})
-		if err != nil && xerror.Is(err, ErrPipelineTriggerSlugTaken) && !slugWasProvided {
-			newTrigger.Slug, err = slug.WithRandomSuffix(baseSlug, 6)
-			if err != nil {
-				return ErrInvalidPipelineTriggerInput.Detailf("failed to generate slug: %w", err)
-			}
-			repoTrigger, err = s.repo.CreatePipelineTrigger(ctx, tx, orgSlug, projectSlug, environmentSlug, pipelinetriggers.CreatePipelineTriggerParams{
-				Slug:             newTrigger.Slug,
-				Name:             newTrigger.Name,
-				Type:             newTrigger.Type,
-				Enabled:          newTrigger.Enabled,
-				PipelineSlug:     newTrigger.PipelineSlug,
-				VersionPolicy:    newTrigger.VersionPolicy,
-				RuntimeInputKeys: newTrigger.RuntimeInputKeys,
-				RetryPolicy:      newTrigger.RetryPolicy,
-				ScheduleConfig:   newTrigger.ScheduleConfig,
-				WebhookConfig:    newTrigger.WebhookConfig,
-				CompletionConfig: newTrigger.CompletionConfig,
-				Actor:            actor,
+		repoTrigger, err := slugcreate.Insert(ctx, tx, baseSlug, newTrigger.Slug == "", ErrPipelineTriggerSlugTaken,
+			func(db postgres.DBTX, candidate slug.Slug) (*pipelinetriggers.PipelineTrigger, error) {
+				return s.repo.CreatePipelineTrigger(ctx, db, orgSlug, projectSlug, environmentSlug, pipelinetriggers.CreatePipelineTriggerParams{
+					Slug:             candidate,
+					Name:             newTrigger.Name,
+					Type:             newTrigger.Type,
+					Enabled:          newTrigger.Enabled,
+					PipelineSlug:     newTrigger.PipelineSlug,
+					VersionPolicy:    newTrigger.VersionPolicy,
+					RuntimeInputKeys: newTrigger.RuntimeInputKeys,
+					RetryPolicy:      newTrigger.RetryPolicy,
+					ScheduleConfig:   newTrigger.ScheduleConfig,
+					WebhookConfig:    newTrigger.WebhookConfig,
+					CompletionConfig: newTrigger.CompletionConfig,
+					Actor:            actor,
+				})
 			})
-		}
 		if err != nil {
 			return err
 		}

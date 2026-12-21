@@ -81,7 +81,8 @@ steps:
 ```
 
 `metadata.slug` and every step slug use lowercase letters, digits, and hyphens.
-Slugs are stable identifiers; names are display labels. `steps` must contain at
+[Resource slugs](../api/resource-slugs.md) stay fixed. Edit `metadata.name` to
+change the display label. `steps` must contain at
 least one step and form an acyclic graph.
 
 Before deployment or execution, every step must belong to one connected data
@@ -290,7 +291,7 @@ expires and all readers have stopped.
 
 ## Connections and operations
 
-`data_source_ref` is a logical name, not the slug of a saved connection.
+`data_source_ref` names a logical reference within the pipeline.
 Bind each logical reference to a compatible data source separately for every
 project environment. That keeps one specification portable across runtime
 targets.

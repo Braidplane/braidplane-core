@@ -1,8 +1,8 @@
 package pipelinetriggers
 
 import (
+	"crypto/sha256"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -95,19 +95,32 @@ type ScheduleFireClaim struct {
 	MisfireResult   model.PipelineTriggerScheduleMisfireResult
 }
 
-// FireSlug returns the deterministic external slug for a scheduled fire claim.
-func (c ScheduleFireClaim) FireSlug() slug.Slug {
-	const maxSlugLength = 100
+// Both "retry-<root>-10" and "<root>-retry-10" must fit in a 100-byte slug.
+const maxRetryRootLength = 100 - len("-retry-10")
 
+// FireSlug keeps the established identifier when it leaves space for retries.
+// Long names use a distinct prefix and the entire trigger slug for identity.
+func (c ScheduleFireClaim) FireSlug() slug.Slug {
 	timestamp := c.ScheduledFireAt.UTC().Format("20060102t150405z")
-	prefix := "fire-"
-	separator := "-"
-	triggerSlug := c.TriggerSlug.String()
-	maxTriggerLength := maxSlugLength - len(prefix) - len(separator) - len(timestamp)
-	if len(triggerSlug) > maxTriggerLength {
-		triggerSlug = strings.TrimRight(triggerSlug[:maxTriggerLength], "-")
+	fire := "fire-" + c.TriggerSlug.String() + "-" + timestamp
+	if len(fire) > maxRetryRootLength {
+		fire = fmt.Sprintf("scheduled-%x-%s", sha256.Sum256([]byte(c.TriggerSlug)), timestamp)
 	}
-	return slug.Slug(fmt.Sprintf("%s%s%s%s", prefix, triggerSlug, separator, timestamp))
+	return slug.Slug(fire)
+}
+
+// Older fires can already occupy the full slug length. Keep their original
+// root in history and shorten only the names of newly created attempts.
+func retryRootSegment(root slug.Slug) string {
+	if len(root) > maxRetryRootLength {
+		return fmt.Sprintf("run-%x", sha256.Sum256([]byte(root)))
+	}
+	return root.String()
+}
+
+// RetryRunSlug derives the name of a new run without losing its attempt number.
+func RetryRunSlug(root slug.Slug, attempt int) (slug.Slug, error) {
+	return slug.New(fmt.Sprintf("%s-retry-%d", retryRootSegment(root), attempt))
 }
 
 // ScheduleFireClaimResult reports whether this dispatcher claimed the fire.

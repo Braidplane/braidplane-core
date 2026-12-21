@@ -76,6 +76,9 @@ func (r *repository) EnsureDefault(
 		Name:     pgtype.Text{String: params.Name, Valid: params.Name != ""},
 	})
 	if err != nil {
+		if postgres.IsUniqueViolation(err, "uq_organization_role_slug") {
+			return nil, ErrSlugAlreadyExists.With(err)
+		}
 		if xerror.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound.With(err)
 		}

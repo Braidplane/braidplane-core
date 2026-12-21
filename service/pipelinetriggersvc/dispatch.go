@@ -14,6 +14,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
+	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
@@ -117,7 +118,15 @@ func (s *CompletionDispatcher) accept(ctx context.Context, ref pipelinetriggers.
 		if err != nil {
 			return err
 		}
-		args, err := s.executor.AcceptCompletionRun(ctx, ref.OrgSlug, ref.ProjectSlug, ref.EnvironmentSlug, snapshot)
+		var args jobs.PipelineRunExecutionArgs
+		err = postgres.RunInSavepoint(ctx, db, func(ctx context.Context, _ postgres.DBTX) error {
+			var err error
+			args, err = s.executor.AcceptCompletionRun(ctx, ref.OrgSlug, ref.ProjectSlug, ref.EnvironmentSlug, snapshot)
+			return err
+		})
+		if pipelineruns.IsRunSlugConflict(err) {
+			return s.repo.RefuseCompletionSnapshot(ctx, db, ref.OrgSlug, ref.ID, "run_slug_reserved")
+		}
 		if xerror.Is(err, admissionsvc.ErrAdmissionDenied) {
 			return s.repo.DeferCompletionSnapshot(ctx, db, ref.OrgSlug, ref.ID, "capacity_waiting")
 		}

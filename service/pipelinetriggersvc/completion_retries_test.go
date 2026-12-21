@@ -13,6 +13,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
@@ -26,10 +27,12 @@ func TestCompletionFollowUpRetryPersistsTiming(t *testing.T) {
 		elapsed   int
 		delay     time.Duration
 		exhausted bool
+		retired   bool
 	}{
 		{name: "disabled", elapsed: 45, delay: 15 * time.Second},
 		{name: "enabled at elapsed cap", jitter: true, elapsed: 38, delay: 8 * time.Second},
 		{name: "over elapsed cap", jitter: true, elapsed: 37, delay: 8 * time.Second, exhausted: true},
+		{name: "retired next run", elapsed: 45, delay: 15 * time.Second, retired: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rootAt := time.Date(2026, 11, 16, 8, 0, 0, 0, time.UTC)
@@ -58,6 +61,9 @@ func TestCompletionFollowUpRetryPersistsTiming(t *testing.T) {
 					},
 				}},
 			}}
+			if tc.retired {
+				executor.intakeErr = pipelineruns.ErrRunSlugReserved
+			}
 			draws := 0
 			dispatcher := &CompletionDispatcher{
 				txm: testutil.FakeTransactionManager{}, repo: repo, executor: executor, checker: completionRetryChecker{snapshot},
@@ -78,6 +84,13 @@ func TestCompletionFollowUpRetryPersistsTiming(t *testing.T) {
 			record := repo.records[0]
 			require.Equal(t, 3, record.AttemptNumber)
 			require.Equal(t, evaluatedAt.Add(tc.delay), record.ScheduledAt)
+			if tc.retired {
+				require.Equal(t, model.PipelineTriggerRetryAttemptStatusSkipped, record.Status)
+				require.Equal(t, "run_slug_reserved", record.DecisionReason)
+				require.Empty(t, executor.accepted)
+				require.Empty(t, repo.executionArgs)
+				return
+			}
 			if tc.exhausted {
 				require.Equal(t, model.PipelineTriggerRetryAttemptStatusExhausted, record.Status)
 				require.Equal(t, "max_elapsed_exhausted", record.DecisionReason)
@@ -188,8 +201,9 @@ func (r *completionRetryRepository) SaveCompletionRetryExecution(_ context.Conte
 
 type completionRetryExecutor struct {
 	CompletionRunExecutor
-	runs     map[string]*pipelinesvc.PipelineRunDetail
-	accepted []time.Time
+	intakeErr error
+	runs      map[string]*pipelinesvc.PipelineRunDetail
+	accepted  []time.Time
 }
 
 func (e *completionRetryExecutor) GetRun(_ context.Context, _, _, _ slug.Slug, run string) (*pipelinesvc.PipelineRunDetail, error) {
@@ -197,6 +211,9 @@ func (e *completionRetryExecutor) GetRun(_ context.Context, _, _, _ slug.Slug, r
 }
 
 func (e *completionRetryExecutor) AcceptCompletionRetryRun(_ context.Context, _, _, _ slug.Slug, _ *model.PipelineCompletionSnapshot, _ slug.Slug, _ pipelinerun.RunSourceSummary, at time.Time) (jobs.PipelineRunExecutionArgs, error) {
+	if e.intakeErr != nil {
+		return jobs.PipelineRunExecutionArgs{}, e.intakeErr
+	}
 	e.accepted = append(e.accepted, at)
 	return jobs.PipelineRunExecutionArgs{ScheduledAt: at}, nil
 }

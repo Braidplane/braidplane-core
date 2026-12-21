@@ -81,7 +81,7 @@ func toExecution(repoExec *repoq.QueryExecution) *QueryExecution {
 func toRepoCreateParams(dsSlug slug.Slug, p *CreateParams) (*repoq.CreateParams, error) {
 	paramParams := make([]*repoq.QueryParameterParams, 0, len(p.Parameters))
 	for _, qp := range p.Parameters {
-		paramParam, err := toRepoParamParams(qp, p.Slug)
+		paramParam, err := toRepoParamParams(qp)
 		if err != nil {
 			return nil, err
 		}
@@ -120,10 +120,10 @@ func toRepoCreateParams(dsSlug slug.Slug, p *CreateParams) (*repoq.CreateParams,
 }
 
 // toRepoUpdateParams converts service UpdateParams to repository UpdateParams.
-func toRepoUpdateParams(p *UpdateParams, querySlug slug.Slug) (*repoq.UpdateParams, error) {
+func toRepoUpdateParams(p *UpdateParams) (*repoq.UpdateParams, error) {
 	paramParams := make([]*repoq.QueryParameterParams, 0, len(p.Parameters))
 	for _, qp := range p.Parameters {
-		paramParam, err := toRepoParamParams(qp, querySlug)
+		paramParam, err := toRepoParamParams(qp)
 		if err != nil {
 			return nil, err
 		}
@@ -186,8 +186,8 @@ func encodeSchemaContract(contract *payload.Contract) (json.RawMessage, error) {
 }
 
 // toRepoParamParams converts a service QueryParameter to repository QueryParameterParams.
-// The querySlug is used to derive a stable parameter slug when the parameter has no slug set.
-func toRepoParamParams(qp *QueryParameter, _ slug.Slug) (*repoq.QueryParameterParams, error) {
+// A parameter slug is local to the query, independent of the query's own slug.
+func toRepoParamParams(qp *QueryParameter) (*repoq.QueryParameterParams, error) {
 	paramSlug, err := qp.Slug.ValidateOrGenerate(qp.Name)
 	if err != nil {
 		return nil, err

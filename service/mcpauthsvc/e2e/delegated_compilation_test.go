@@ -245,7 +245,7 @@ UNION ALL SELECT 205,id FROM permissions WHERE (resource,action)=('environments'
 			checkReviewedTriggerPinUpdates(t, db, writer, machine, digest, preview, request, modern, legacy)
 		})
 		t.Run("confirm the reviewed deployment with current authority", func(t *testing.T) {
-			checkReviewedDeployment(t, db, bindingService, readOnly, writer, machine, flatHash, request, modern, legacy, admission)
+			checkReviewedDeployment(t, db, bindingService, readOnly, writer, machine, flatHash, flat, request, modern, legacy, admission)
 		})
 		t.Run("confirms a compiled deployment with current authority", func(t *testing.T) {
 			specialized, err := catalog.CreateRevision(t.Context(), "first", "visible", "compile-contract", "specialized", json.RawMessage(

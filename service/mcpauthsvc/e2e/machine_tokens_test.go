@@ -1,18 +1,25 @@
 package e2e
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/eventtest"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/apikeys"
 	pgauth "github.com/Braidplane/braidplane-core/postgres/authorization"
+	"github.com/Braidplane/braidplane-core/postgres/permissions"
+	"github.com/Braidplane/braidplane-core/postgres/roles"
+	"github.com/Braidplane/braidplane-core/service/apikeyssvc"
 	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
+	"github.com/Braidplane/braidplane-core/service/rolessvc"
 )
 
 func TestMachineTokenLifecycle(t *testing.T) {
@@ -172,11 +179,26 @@ INSERT INTO api_keys (id,organization_id,slug,name,token_hash,token_prefix,role_
 		pair = mint(t, current)
 		exec(t, "UPDATE api_keys SET revoked_at=now() WHERE id=15")
 		verifyInactive(t, pair, "first")
-		exec(t, `
-DELETE FROM api_keys WHERE id=15;
-INSERT INTO api_keys (id,organization_id,slug,name,token_hash,token_prefix,role_id)
-VALUES (115,10,'worker','Replacement','synthetic-replacement','synthetic',13);
-`)
+		exec(t, "DELETE FROM api_keys WHERE id=15")
+		const replacement = `INSERT INTO api_keys (id,organization_id,slug,name,token_hash,token_prefix,role_id)
+VALUES (115,10,$1,'Replacement','synthetic-replacement','synthetic',13)`
+		_, err = db.Exec(t.Context(), replacement, "worker")
+		require.True(t, postgres.IsUniqueViolation(err, "uq_api_keys_org_slug"), "%v", err)
+		exec(t, replacement, "new-worker")
+		events := eventtest.NewProducer(nil)
+		roleService := rolessvc.New(txm, roles.NewRepository(), permissions.NewRepository(), events)
+		keys := apikeyssvc.New(txm, apikeys.NewRepository(), roleService, events)
+		require.NoError(t, txm.RunInTx(t.Context(), func(ctx context.Context, tx postgres.DBTX) error {
+			created, err := keys.CreateAPIKey(ctx, "first", model.APIKeyEventActor("new-worker"), model.NewAPIKey{Name: "Worker", Role: "first"})
+			if err != nil {
+				return err
+			}
+			require.Regexp(t, "^worker-[a-z0-9]{6}$", created.Slug)
+			var name string
+			require.NoError(t, tx.QueryRow(ctx, "SELECT name FROM api_keys WHERE organization_id=10 AND slug=$1", created.Slug).Scan(&name))
+			require.Equal(t, "Worker", name)
+			return nil
+		}))
 		_, err = svc.IssueMachineTokens(t.Context(), current.MachineClientCredentials, resource)
 		require.ErrorIs(t, err, mcpauthsvc.ErrInvalidClient)
 		verifyInactive(t, pair, "first")

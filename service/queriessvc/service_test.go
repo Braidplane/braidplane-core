@@ -400,12 +400,6 @@ func TestCreate(t *testing.T) {
 				Slug: must.Slug("get-users"),
 				Data: []byte(`{"statement":"SELECT * FROM users"}`),
 			},
-			repoSetupFn: func(r *testutil.FakeQueryRepository) {
-				// Return nil for FindBySlug to indicate slug doesn't exist (no collision)
-				r.FindBySlugFn = func(ctx context.Context, tx postgres.DBTX, orgSlug, dsSlug, querySlug slug.Slug) (*qrepo.Query, []*qrepo.QueryParameter, error) {
-					return nil, nil, qrepo.ErrQueryNotFound
-				}
-			},
 			validateResultFn: func(t *testing.T, q *queriessvc.Query) {
 				assert.Equal(t, "Get Users", q.Name)
 				assert.Equal(t, must.Slug("get-users"), q.Slug)
@@ -421,9 +415,6 @@ func TestCreate(t *testing.T) {
 				Data: []byte(`{"statement":"SELECT * FROM users"}`),
 			},
 			repoSetupFn: func(r *testutil.FakeQueryRepository) {
-				r.FindBySlugFn = func(ctx context.Context, tx postgres.DBTX, orgSlug, dsSlug, querySlug slug.Slug) (*qrepo.Query, []*qrepo.QueryParameter, error) {
-					return nil, nil, qrepo.ErrQueryNotFound
-				}
 				r.CreateFn = func(ctx context.Context, tx postgres.DBTX, orgSlug, dsSlug slug.Slug, params *qrepo.CreateParams) (*qrepo.Query, []*qrepo.QueryParameter, error) {
 					require.Nil(t, params.ExpectedInputContract)
 					return &qrepo.Query{
@@ -459,9 +450,6 @@ func TestCreate(t *testing.T) {
 				},
 			},
 			repoSetupFn: func(r *testutil.FakeQueryRepository) {
-				r.FindBySlugFn = func(ctx context.Context, tx postgres.DBTX, orgSlug, dsSlug, querySlug slug.Slug) (*qrepo.Query, []*qrepo.QueryParameter, error) {
-					return nil, nil, qrepo.ErrQueryNotFound
-				}
 				r.CreateFn = func(ctx context.Context, tx postgres.DBTX, orgSlug, dsSlug slug.Slug, params *qrepo.CreateParams) (*qrepo.Query, []*qrepo.QueryParameter, error) {
 					require.JSONEq(
 						t,
@@ -528,7 +516,7 @@ func TestCreate(t *testing.T) {
 			wantErrContains: "unknown runtime parameter runtime.run.datetim",
 		},
 		{
-			name:    "FailsClosedWhenSlugLookupReturnsUnexpectedError",
+			name:    "PropagatesUnexpectedInsertFailure",
 			orgSlug: must.Slug("org-1"),
 			dsSlug:  must.Slug("postgres-main"),
 			params: &queriessvc.CreateParams{
@@ -537,14 +525,11 @@ func TestCreate(t *testing.T) {
 				Data: []byte(`{"statement":"SELECT * FROM users"}`),
 			},
 			repoSetupFn: func(r *testutil.FakeQueryRepository) {
-				r.FindBySlugFn = func(ctx context.Context, tx postgres.DBTX, orgSlug, dsSlug, querySlug slug.Slug) (*qrepo.Query, []*qrepo.QueryParameter, error) {
-					return nil, nil, xerror.Unexpected().Detail("query slug lookup failed")
-				}
 				r.CreateFn = func(context.Context, postgres.DBTX, slug.Slug, slug.Slug, *qrepo.CreateParams) (*qrepo.Query, []*qrepo.QueryParameter, error) {
-					return nil, nil, xerror.Unexpected().Detail("unexpected create query call")
+					return nil, nil, xerror.Unexpected().Detail("query insert failed")
 				}
 			},
-			wantErrContains: "query slug lookup failed",
+			wantErrContains: "query insert failed",
 		},
 	}
 
@@ -589,12 +574,13 @@ func TestCreate(t *testing.T) {
 	}
 }
 
-func TestCreateUsesSingleWriteTransactionWhenSlugPrecheckMisses(t *testing.T) {
+func TestCreateUsesSingleWriteTransactionWithoutSlugLookup(t *testing.T) {
 	t.Parallel()
 
 	txm := &txTrackingManager{}
 	queryRepo := &testutil.FakeQueryRepository{
 		FindBySlugFn: func(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug) (*qrepo.Query, []*qrepo.QueryParameter, error) {
+			t.Fatal("the insert checks the reservation in the write transaction")
 			return nil, nil, qrepo.ErrQueryNotFound
 		},
 		CreateFn: func(_ context.Context, _ postgres.DBTX, _, dsSlug slug.Slug, params *qrepo.CreateParams) (*qrepo.Query, []*qrepo.QueryParameter, error) {

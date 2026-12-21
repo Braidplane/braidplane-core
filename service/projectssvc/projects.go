@@ -12,6 +12,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/environments"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/internal/slugcreate"
 )
 
 func (s *service) CreateProject(
@@ -24,41 +25,23 @@ func (s *service) CreateProject(
 		return nil, xerror.ValidationFailed().With(err)
 	}
 
-	projectSlug, err := newProject.Slug.ValidateOrGenerate(newProject.Name)
+	baseSlug, err := newProject.Slug.ValidateOrGenerate(newProject.Name)
 	if err != nil {
 		return nil, ErrInvalidProjectSlug.With(err)
 	}
 
 	var ret *model.Project
 	err = s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		if existing, findErr := s.projectsRepo.FindBySlug(
-			ctx,
-			tx,
-			orgSlug,
-			projectSlug,
-		); findErr == nil &&
-			existing != nil &&
-			newProject.Slug == "" {
-			nextSlug, genErr := slug.WithRandomSuffix(projectSlug, 6)
-			if genErr != nil {
-				return xerror.Unexpected().With(genErr)
-			}
-			projectSlug = nextSlug
-		} else if findErr != nil && !xerror.Is(findErr, projects.ErrNotFound) {
-			return xerror.Wrapf("check project slug collision: %w", findErr)
-		}
-
-		project, createErr := s.projectsRepo.Create(ctx, tx, &projects.CreateParams{
-			OrgSlug: orgSlug,
-			Slug:    projectSlug,
-			Name:    newProject.Name,
-		})
+		project, createErr := slugcreate.Insert(ctx, tx, baseSlug, newProject.Slug == "", projects.ErrSlugTaken,
+			func(db postgres.DBTX, candidate slug.Slug) (*projects.Project, error) {
+				return s.projectsRepo.Create(ctx, db, &projects.CreateParams{OrgSlug: orgSlug, Slug: candidate, Name: newProject.Name})
+			})
 		if createErr != nil {
 			return xerror.Wrapf("create project: %w", createErr)
 		}
 
 		ret = toProject(project)
-		if err := s.enableDefaultProjectEnvironment(ctx, tx, orgSlug, projectSlug); err != nil {
+		if err := s.enableDefaultProjectEnvironment(ctx, tx, orgSlug, project.Slug); err != nil {
 			return err
 		}
 
@@ -67,7 +50,7 @@ func (s *service) CreateProject(
 			tx,
 			orgSlug,
 			actor,
-			projectSlug,
+			project.Slug,
 			model.EventActionCreate,
 		); err != nil {
 			return xerror.Wrapf("record project create event: %w", err)

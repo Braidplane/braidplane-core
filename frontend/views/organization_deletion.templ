@@ -9,7 +9,7 @@ templ OrganizationDeletionSection(orgSlug string) {
 	<dialog class="modal" id="organization-delete-confirm" data-protected-action-modal data-confirm-slug={ orgSlug } aria-labelledby="organization-delete-title">
 		<div class="modal-box max-w-lg border border-error/35 bg-base-100">
 			<h2 class="text-lg font-semibold" id="organization-delete-title">Confirm organization deletion</h2>
-			<p class="mt-3 text-sm">This cannot be undone. External provider resources and backups are not deleted by this operation.</p>
+			<p class="mt-3 text-sm">The organization slug stays reserved. Deletion leaves external provider resources and backups in place.</p>
 			<form class="mt-4 space-y-4" method="post" action={ templ.URL("/organizations/" + orgSlug + "/delete") } hx-boost="false">
 				<label class="form-control w-full">
 					<span class="label-text text-sm">Type { orgSlug } to confirm</span>

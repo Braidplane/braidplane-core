@@ -13,7 +13,7 @@ type roleCommand struct {
 	Get     getRoleCommand     `cmd:"" help:"Get an organization role."`
 	Create  createRoleCommand  `cmd:"" help:"Create a custom organization role."`
 	Update  updateRoleCommand  `cmd:"" help:"Replace a custom organization role's name and permissions."`
-	Archive archiveRoleCommand `cmd:"" help:"Archive a custom organization role."`
+	Archive archiveRoleCommand `cmd:"" help:"Archive a custom role. Restore it to use the same slug again."`
 	Restore restoreRoleCommand `cmd:"" help:"Restore an archived custom organization role."`
 	Grant   roleGrantCommand   `cmd:"" help:"List, add, or revoke explicit scoped role grants."`
 }

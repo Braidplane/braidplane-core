@@ -22,6 +22,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/fakes"
 	"github.com/Braidplane/braidplane-core/pkg/uuid"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	driftimpactrepo "github.com/Braidplane/braidplane-core/postgres/driftimpact"
 	"github.com/Braidplane/braidplane-core/postgres/executionrequests"
@@ -124,6 +125,38 @@ func TestManagedGitHubBackendProvisionsProposalAuthority(t *testing.T) {
 	unchanged, err := store.ResolveProposalAuthority(ctx, org, defaultProjectSlug)
 	require.NoError(t, err)
 	require.Equal(t, bound, unchanged)
+
+	// Backend replacement imports directly through the store. A retired
+	// logical ref must roll back both the version and the authority change.
+	current, err := store.FindSpec(ctx, org, defaultProjectSlug, "synthetic")
+	require.NoError(t, err)
+	var retiredID int64
+	require.NoError(t, pool.QueryRow(ctx, `
+		INSERT INTO data_source_refs (pipeline_spec_id,slug,name,data_source_type,required_capabilities)
+		SELECT s.id,'acme-postgres','Retired','postgres','{}'
+		FROM pipeline_specs s JOIN projects p ON p.id=s.project_id
+		WHERE p.organization_id=$1 AND p.slug=$2 AND s.slug='synthetic' RETURNING id`,
+		orgID, defaultProjectSlug).Scan(&retiredID))
+	_, err = pool.Exec(ctx, "DELETE FROM data_source_refs WHERE id=$1", retiredID)
+	require.NoError(t, err)
+	for _, step := range []string{"query", "sink"} {
+		candidate := softDeleteIntegrationPipeline("synthetic")
+		if step == "query" {
+			candidate.Steps[1].Sink.DataSourceSlug = "fresh-sink"
+		} else {
+			candidate.Steps[0].Query.DataSourceSlug = "fresh-query"
+		}
+		snapshot.files["pipelines/synthetic.pipeline.json"], err = json.Marshal(candidate)
+		require.NoError(t, err)
+		_, err = projectsService.SetProjectPipelineBackend(ctx, org, defaultProjectSlug, params)
+		require.ErrorIs(t, err, xerror.AlreadyExists(xerror.DataSourceRef), step)
+		after, err := store.FindSpec(ctx, org, defaultProjectSlug, "synthetic")
+		require.NoError(t, err)
+		require.Equal(t, current, after)
+		unchanged, err = store.ResolveProposalAuthority(ctx, org, defaultProjectSlug)
+		require.NoError(t, err)
+		require.Equal(t, bound, unchanged)
+	}
 	authority.Authority.ExecutingPrincipalID = "77"
 	snapshot.files["pipelines/synthetic.pipeline.json"] = pipelineJSON
 

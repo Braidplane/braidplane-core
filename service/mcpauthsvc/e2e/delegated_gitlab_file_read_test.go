@@ -1126,16 +1126,19 @@ WHERE (ds.organization_id,ds.slug)=(10,$1)`, sourceSlug, legacy.Slug).Scan(&curr
 		projectSlugs := []string{"gitlab-adopt-rest", "gitlab-adopt-modern", "gitlab-adopt-legacy", "gitlab-adopt-wrong-origin", "gitlab-adopt-legacy-receipt"}
 		_, err := db.Exec(ctx, "INSERT INTO projects(organization_id,name,slug) SELECT 10,slug,slug FROM unnest($1::text[]) slug", projectSlugs)
 		require.NoError(t, err)
+		// Each managed setup owns its source slug and stays on its original project.
 		_, err = db.Exec(ctx, `
 INSERT INTO project_repository_setups (organization_id,project_id,slug,request,result,status)
 SELECT p.organization_id,p.id,setup.slug,
     jsonb_build_object('provider','gitlab','owner','nested','repository_name','fixture',
                        'tracked_branch',p.slug,'pipeline_dir','pipelines','create_private_repository',true),
-    jsonb_build_object('repository_id','42','repository_url',$3::text,'repository_instance',$4::text,
-                       'first_commit_sha','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb','future_field','retained'),
+    jsonb_strip_nulls(jsonb_build_object('repository_id','42','repository_url',setup.url,'repository_instance',setup.instance,
+                       'first_commit_sha','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb','future_field','retained')),
     'source_created'
-FROM (VALUES ($1::text,'gitlab-schema-fixture'),($2::text,'unrelated-gitlab-setup')) setup(project,slug)
-JOIN projects p ON p.organization_id=10 AND p.slug=setup.project`, projectSlugs[1], projectSlugs[2], webURL, server.URL+"/gitlab")
+FROM (VALUES ($1::text,'gitlab-schema-fixture',$3::text,$4::text),($2::text,'unrelated-gitlab-setup',$3,$4),
+             ($5::text,$5,$3,$7::text),($6::text,$6,$3||'.git',NULL)) setup(project,slug,url,instance)
+JOIN projects p ON p.organization_id=10 AND p.slug=setup.project`, projectSlugs[1], projectSlugs[2], webURL, server.URL+"/gitlab",
+			projectSlugs[3], projectSlugs[4], server.URL[:strings.LastIndex(server.URL, ":")]+":1/gitlab")
 		require.NoError(t, err)
 		assertSetupStatus := func(project, expected string) {
 			t.Helper()
@@ -1151,6 +1154,8 @@ WHERE p.organization_id=10 AND p.slug=$1`, project).Scan(&status, &future, &firs
 		}
 		t.Cleanup(func() {
 			_, err := db.Exec(context.WithoutCancel(ctx), "DELETE FROM projects WHERE organization_id=10 AND slug=ANY($1)", projectSlugs)
+			require.NoError(t, err)
+			_, err = db.Exec(context.WithoutCancel(ctx), "DELETE FROM data_sources WHERE organization_id=10 AND slug=ANY($1)", projectSlugs[3:])
 			require.NoError(t, err)
 		})
 		_, err = db.Exec(ctx, `
@@ -1174,8 +1179,12 @@ WHERE p.organization_id=10 AND p.slug=ANY($1);`, projectSlugs)
 		enableFixture()
 		repository := repostore.NormalizeRemoteURL(webURL)
 		payload := func(branch string) string {
+			sourceSlug := source
+			if branch == projectSlugs[3] || branch == projectSlugs[4] {
+				sourceSlug = branch
+			}
 			return fmt.Sprintf(`{"mode":"adopt_existing","data_source_slug":%q,"tracked_branch":%q,"pipeline_dir":"pipelines","expected_repository":%q}`,
-				source, branch, repository)
+				sourceSlug, branch, repository)
 		}
 		user, machine := issueToken(t, false), issueToken(t, true)
 		mcp := func(call mcpFixtureCall, token, project string) string {
@@ -1339,23 +1348,20 @@ WHERE organization_id=10 AND slug=$1`, source)
 		assertSetupStatus(projectSlugs[1], "attached")
 		assertSetupStatus(projectSlugs[2], "source_created")
 
-		// Reuse the synthetic setup slug on a new project with the same repository ID and URL but a different instance port.
-		wrongInstance := server.URL[:strings.LastIndex(server.URL, ":")] + ":1/gitlab"
-		_, err = db.Exec(ctx, `UPDATE project_repository_setups
-SET project_id=(SELECT id FROM projects WHERE organization_id=10 AND slug=$2),
-    request=jsonb_set(request,'{tracked_branch}',to_jsonb($2::text)),
-    result=jsonb_set(result,'{repository_instance}',to_jsonb($3::text)),status='source_created'
-WHERE organization_id=10 AND slug=$1`, source, projectSlugs[3], wrongInstance)
+		// Use independent sources for the wrong-instance and legacy receipt cases.
+		_, err = db.Exec(ctx, `WITH sources AS (
+    INSERT INTO data_sources(organization_id,credential_id,name,slug,type,is_active,config,organization_gitlab_connection_id)
+    SELECT 10,credential_id,s,s,type,true,config,organization_gitlab_connection_id
+    FROM data_sources CROSS JOIN unnest($1::text[]) s WHERE organization_id=10 AND slug=$2 RETURNING id
+)
+INSERT INTO authorization_scoped_grants(organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10,actor.member_id,actor.api_key_id,r.id,'resource','datasources',sources.id FROM sources
+CROSS JOIN roles r CROSS JOIN (VALUES (19,NULL::bigint),(NULL,15::bigint)) actor(member_id,api_key_id)
+WHERE r.organization_id=10 AND r.slug=$2`, projectSlugs[3:], source)
 		require.NoError(t, err)
 		require.Contains(t, mcpStructuredResult(t, mcp(modern, user, projectSlugs[3])), commit)
 		assertSetupStatus(projectSlugs[3], "source_created")
 
-		_, err = db.Exec(ctx, `UPDATE project_repository_setups
-SET project_id=(SELECT id FROM projects WHERE organization_id=10 AND slug=$2),
-    request=jsonb_set(request,'{tracked_branch}',to_jsonb($2::text)),
-    result=jsonb_set(result-'repository_instance','{repository_url}',to_jsonb($3::text))
-WHERE organization_id=10 AND slug=$1`, source, projectSlugs[4], webURL+".git")
-		require.NoError(t, err)
 		require.Contains(t, mcpStructuredResult(t, mcp(compatibility, machine, projectSlugs[4])), commit)
 		assertSetupStatus(projectSlugs[4], "attached")
 		require.Equal(t, 8, snapshots)

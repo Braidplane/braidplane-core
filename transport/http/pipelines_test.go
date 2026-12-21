@@ -2559,7 +2559,7 @@ func TestServer_UpdatePipeline(t *testing.T) {
 			t,
 			http.MethodPut,
 			"/organizations/acme/projects/default/pipelines/acme-users-sync",
-			testPipelineRequestBody(),
+			testPipelineUpdateBody(),
 		)
 		resp := authenticatedRequest(t, app, store, userSlug, req)
 		defer func() { _ = resp.Body.Close() }()
@@ -2602,7 +2602,7 @@ func TestServer_UpdatePipeline(t *testing.T) {
 			t,
 			http.MethodPut,
 			"/organizations/acme/projects/default/pipelines/acme-users-sync",
-			testPipelineRequestBody(),
+			testPipelineUpdateBody(),
 		)
 		resp := authenticatedRequest(t, app, store, userSlug, req)
 		defer func() { _ = resp.Body.Close() }()
@@ -5031,6 +5031,13 @@ func testPipelineRequestBody() map[string]any {
 			},
 		},
 	}
+}
+
+func testPipelineUpdateBody() map[string]any {
+	body := testPipelineRequestBody()
+	metadata := body["spec"].(map[string]any)["metadata"].(map[string]any)
+	delete(metadata, "slug")
+	return body
 }
 
 func addUnknownValidationKeyToPipelineRequest(requestBody map[string]any) {

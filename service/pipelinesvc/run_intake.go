@@ -41,7 +41,7 @@ func (s *service) AcceptQueuedRun(ctx context.Context, org, project, environment
 			return err
 		}
 		if prior.PipelineSlug != pipeline.String() || prior.Source.Type != source.Type || prior.Source.RootRunSlug != source.RootRunSlug || prior.Source.AttemptNumber != source.AttemptNumber || prior.WorkerJobID == nil || *prior.WorkerJobID != jobID {
-			return xerror.InvalidInput(xerror.PipelineRun).Detail("queued run identity conflicts with retained intake")
+			return pipelineruns.ErrRunAlreadyExists.Detail("queued run identity conflicts with retained intake")
 		}
 		return nil
 	})

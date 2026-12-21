@@ -53,7 +53,7 @@ To grant an existing role on one project, send this JSON to `POST /organizations
 
 The response includes the grant's public slug. Revoke that assignment with `DELETE /organizations/{slug}/authorization/grants/{grant_slug}`. Grant creation and revocation record the actor in the organization's audit trail. An organization administrator with grant management authority can assign an administrative role.
 
-Use subject kind `api_key` for a machine principal. Organization scope uses the active organization. Project and environment scopes require the target slug. For individual resource scope, supply the target kind and slug and any parent qualifiers needed to identify it uniquely inside the organization. Core resolves these names to persisted identities. Recreating a target under the same slug leaves the old grant ineffective.
+Use subject kind `api_key` for a machine principal. Organization scope uses the active organization. Project and environment scopes require the target slug. For individual resource scope, supply the target kind and slug and any parent qualifiers needed to identify it uniquely inside the organization. Core resolves these names to persisted identities. A grant stays with that identity. [Slug reservations](resource-slugs.md) prevent a new resource from taking the old address.
 
 ### Application grants
 
@@ -73,9 +73,13 @@ grant no general SQL access. A machine cannot act as the viewer.
 Existing `*:*` grants include these actions at their current scope.
 `applications:*` covers the application actions at its scope. To remove
 CSV alone, replace matching wildcards and revoke every overlapping export
-grant. Retiring a target and creating another under the same slug leaves
-resource grants on the retired identity. Project and environment grants
-still apply to the replacement.
+grant.
+
+Starting with migration 84, an application target keeps its slug even after
+retirement. Use a fresh slug for a replacement in the same project and
+environment. Resource grants stay with the original target, including when
+targets shared a slug before the upgrade. Project and environment grants
+still apply within their scope.
 
 ### Overlapping grants
 
@@ -125,7 +129,7 @@ Apply the forward-only Core catalog on a disposable clone, then verify represent
 | Jobs | Authority when the job runs |
 |---|---|
 | Git proposal publish, including creation | The control worker rechecks the initiating member against the project for creation or the logical pipeline for an update. The isolated executor checks the bound claim, current provider binding and scoped permissions before the branch push and PR/MR mutation. |
-| Completion dispatch, child runs and their retries | Admission and execution require both the captured closure authority and current authority. Each requires read on the upstream pipeline, update on the trigger and execute on the deployed downstream pipeline. After acceptance, an edited or deleted trigger can only be covered by organization, project or environment authority. Core binds each newly created or edited trigger to the editor’s organization membership ID or API key ID. Replacing that membership or key under the same slug requires a new authorized edit. After upgrading, an authorized editor must save each existing completion trigger before it can authorize new closures. A pending snapshot without a recorded editor ID is refused. For an already accepted child, the worker records a failed run with `authority_revoked` and the dispatcher completes the snapshot. To authorize future runs, a current editor must save the trigger and start a new upstream run. |
+| Completion dispatch, child runs and their retries | Admission and execution require both the captured closure authority and current authority. Each requires read on the upstream pipeline, update on the trigger and execute on the deployed downstream pipeline. After acceptance, an edited or deleted trigger can only be covered by organization, project or environment authority. Core binds each newly created or edited trigger to the editor’s organization membership ID or API key ID. If a member leaves and rejoins, or you replace the API key, an authorized editor must save the trigger again. A removed API key’s slug stays reserved. After upgrading, an authorized editor must save each existing completion trigger before it can authorize new closures. A pending snapshot without a recorded editor ID is refused. For an already accepted child, the worker records a failed run with `authority_revoked` and the dispatcher completes the snapshot. To authorize future runs, a current editor must save the trigger and start a new upstream run. |
 | Schedule dispatch and fire, webhook delivery and trigger retries | The configured schedule or authenticated delivery starts the run. Workers use its persisted trigger, environment, deployment and attempt state. The actor who configured the trigger is audit attribution. |
 | Manual pipeline run and recovery, isolated execution request | Admission authorizes the initiating operation. The worker claims the admitted attempt and checks its execution state, deployment, resource limits and operation-specific dispatch guards. |
 | Git proposal refresh, Git file write/delete | Refresh reads the recorded provider proposal and updates the matching draft attempt. File jobs carry a fixed repository operation, including project-deletion cleanup. These jobs do not issue fresh member permissions. |

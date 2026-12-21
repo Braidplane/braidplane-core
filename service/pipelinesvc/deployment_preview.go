@@ -205,11 +205,12 @@ func (s *service) deploymentPreviewCandidate(ctx context.Context, db postgres.DB
 	if err != nil {
 		return nil, err
 	}
-	if resolved == nil || resolved.Pipeline == nil {
-		return nil, ErrDeploymentPreviewUnavailable
+	bindings, err := deploymentBindings(authored, resolved)
+	if err != nil {
+		return nil, ErrDeploymentPreviewUnavailable.With(err)
 	}
 	candidate.resolved = resolved
-	candidate.targets, err = s.deploymentPreviewTargets(ctx, db, org, project, env, resolved.Pipeline, previewFlatBindings(resolved), nil, req)
+	candidate.targets, err = s.deploymentPreviewTargets(ctx, db, org, project, env, resolved.Pipeline, bindings, nil, req)
 	return candidate, err
 }
 
@@ -219,25 +220,6 @@ func lockDeploymentPreviewVariables(ctx context.Context, db postgres.DBTX, org s
 	}
 	_, err := dbgen.New(db).LockDeploymentPreviewRuntimeVariables(ctx, org)
 	return err
-}
-
-func previewFlatBindings(resolved *datasourcerefssvc.ResolvedPipeline) []deploymentplan.Target {
-	targets := make([]deploymentplan.Target, 0, len(resolved.Resolutions))
-	for _, step := range resolved.Pipeline.Steps {
-		operation := deploymentStepOperationFor(step)
-		if operation.source == "" {
-			continue
-		}
-		if len(targets) >= len(resolved.Resolutions) {
-			return nil
-		}
-		binding := resolved.Resolutions[len(targets)]
-		targets = append(targets, deploymentplan.Target{
-			Step: step.Slug, Role: operation.role, DataSource: binding.DataSourceSlug,
-			Reference: binding.RefSlug, BindingRevision: binding.BindingRevision,
-		})
-	}
-	return targets
 }
 
 type deploymentStepOperation struct {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/must"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
@@ -61,6 +62,26 @@ func TestPipelineTriggerRetryExecutionWorker(t *testing.T) {
 			require.Equal(t, args, dispatcher.lastArgs)
 		})
 	}
+}
+
+func TestTriggerWorkersCancelRetiredRunSlugs(t *testing.T) {
+	t.Parallel()
+	retired := xerror.Wrapf("enqueue next attempt: %w", pipelineruns.ErrRunSlugReserved)
+	logger := slog.New(slog.DiscardHandler)
+	schedule := NewPipelineScheduleFireExecutionWorker(&recordingScheduleDispatcher{executionErr: retired}, logger)
+	retry := NewPipelineTriggerRetryExecutionWorker(&recordingRetryDispatcher{err: retired}, logger)
+	webhook := NewPipelineWebhookDeliveryWorker(recordPipelineWebhookDelivery(func(context.Context, jobs.PipelineWebhookDeliveryArgs) error {
+		return retired
+	}), logger)
+	for _, err := range []error{
+		schedule.Work(t.Context(), &river.Job[jobs.PipelineScheduleFireExecutionArgs]{}),
+		retry.Work(t.Context(), &river.Job[jobs.PipelineTriggerRetryExecutionArgs]{}),
+		webhook.Work(t.Context(), &river.Job[jobs.PipelineWebhookDeliveryArgs]{}),
+	} {
+		require.ErrorAs(t, err, new(*river.JobCancelError))
+		require.ErrorIs(t, err, pipelineruns.ErrRunSlugReserved)
+	}
+	require.NoError(t, pipelineJobControl(pipelineruns.ErrRunAlreadyExists), "a live duplicate can be resumed")
 }
 
 func TestPipelineTriggerRetryExecutionWorkerCancelsUnownedJob(t *testing.T) {

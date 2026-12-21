@@ -42,7 +42,7 @@ func OrganizationDeletionSection(orgSlug string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "\" aria-labelledby=\"organization-delete-title\"><div class=\"modal-box max-w-lg border border-error/35 bg-base-100\"><h2 class=\"text-lg font-semibold\" id=\"organization-delete-title\">Confirm organization deletion</h2><p class=\"mt-3 text-sm\">This cannot be undone. External provider resources and backups are not deleted by this operation.</p><form class=\"mt-4 space-y-4\" method=\"post\" action=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "\" aria-labelledby=\"organization-delete-title\"><div class=\"modal-box max-w-lg border border-error/35 bg-base-100\"><h2 class=\"text-lg font-semibold\" id=\"organization-delete-title\">Confirm organization deletion</h2><p class=\"mt-3 text-sm\">The organization slug stays reserved. Deletion leaves external provider resources and backups in place.</p><form class=\"mt-4 space-y-4\" method=\"post\" action=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

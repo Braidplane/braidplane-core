@@ -82,13 +82,12 @@ func TestFeedbackAfterCommit(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	require.NoError(t, pool.QueryRow(ctx, "UPDATE data_sources SET slug='physical-source',config=$1 WHERE id=$2 RETURNING slug, config", config, owner.DataSourceID).Scan(&id.DataSourceSlug, &config))
+	require.NoError(t, pool.QueryRow(ctx, "UPDATE data_sources SET config=$1 WHERE id=$2 RETURNING slug, config", config, owner.DataSourceID).Scan(&id.DataSourceSlug, &config))
 	id.ConfigVersion = fmt.Sprintf("%x", sha256.Sum256(config))
 	var updated time.Time
 	require.NoError(t, pool.QueryRow(ctx, "SELECT updated_at FROM credentials WHERE organization_id=$1 AND slug='secret'", owner.OrganizationID).Scan(&updated))
 	id.CredentialVersion = credentialssvc.RuntimeCredentialVersion("secret", updated)
-	_, err = pool.Exec(ctx, `INSERT INTO data_sources(organization_id,credential_id,slug,name,type,config,is_active)
- SELECT organization_id,credential_id,'source','Other',type,config,true FROM data_sources WHERE id=$1`, owner.DataSourceID)
+	_, err = pool.Exec(ctx, "UPDATE data_sources SET is_active=true,config=$1 WHERE organization_id=$2 AND slug='source'", config, owner.OrganizationID)
 	require.NoError(t, err)
 
 	source, err := manager.PreviewPostgresCapture(ctx, id, config, credentials, setup, types.ExecutionLimits{})

@@ -79,8 +79,9 @@ Download the [PostgreSQL](files/postgres.connection.json),
 [S3](files/s3.connection.json), and [Git HTTPS](files/git.connection.json) request
 templates into a folder named `tutorial-connections`, outside any Git repository.
 Restrict that folder to your user (`chmod 700 tutorial-connections`). Replace all
-angle-bracket placeholders with your own settings; JSON does not expand shell
-variables. If you change a connection slug, update the corresponding
+angle-bracket placeholders with your own settings. JSON does not expand shell
+variables. Choose the [connection slug](../api/resource-slugs.md) before you
+create the connection. If you edit a slug in a template, update the matching
 `TUTORIAL_*_SOURCE` variable too.
 
 | Connection | Configuration and credential files |

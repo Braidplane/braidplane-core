@@ -691,6 +691,7 @@ templ AlertDeleteConfirmModal(modalID string, title string, name string, resourc
 				data-preserve-scroll
 			>
 				<input type="hidden" name="notification_return" value={ notificationReturn }/>
+				<p class="text-sm">The slug stays reserved after deletion.</p>
 				<label class="form-control w-full">
 					<div class="label py-1">
 						<span class="label-text text-xs">Type <span class="font-mono font-semibold text-error">{ resourceSlug }</span> to confirm</span>

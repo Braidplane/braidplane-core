@@ -14,6 +14,36 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 )
 
+func TestScheduleFireAndRetrySlugsPreserveIdentity(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2026, 6, 11, 7, 0, 0, 0, time.UTC)
+	fire := func(trigger string) slug.Slug {
+		return ScheduleFireClaim{TriggerSlug: slug.Slug(trigger), ScheduledFireAt: at}.FireSlug()
+	}
+	require.Equal(t, slug.Slug("fire-daily-20260611t070000z"), fire("daily"))
+	longestPlain := strings.Repeat("a", 69)
+	require.Equal(t, slug.Slug("fire-"+longestPlain+"-20260611t070000z"), fire(longestPlain))
+	require.True(t, strings.HasPrefix(fire(longestPlain+"x").String(), "scheduled-"))
+	first, second := strings.Repeat("a", 99)+"x", strings.Repeat("a", 99)+"y"
+	require.NotEqual(t, fire(first), fire(second))
+	require.Equal(t, slug.Slug("scheduled-080b5dfd01d1968d31f1e4d9f0d12b5bc03d06b556f1b13f6a6bd3574ef44cfb-20260611t070000z"), fire(first))
+	// Older roots may already be 100 bytes. Neither retry address may
+	// collapse into the root or another attempt even in that case.
+	for _, root := range []slug.Slug{fire("daily"), fire(first), fire(second), slug.Slug(first)} {
+		run, err := RetryRunSlug(root, 10)
+		require.NoError(t, err)
+		attempt, err := (TriggerRetryAttemptRecord{RootRunSlug: root, AttemptNumber: 10}).AttemptSlug()
+		require.NoError(t, err)
+		require.True(t, strings.HasSuffix(run.String(), "-retry-10"))
+		require.True(t, strings.HasSuffix(attempt.String(), "-10"))
+		if len(root) <= maxRetryRootLength {
+			require.Equal(t, root.String()+"-retry-10", run.String())
+			require.Equal(t, "retry-"+root.String()+"-10", attempt.String())
+		}
+	}
+}
+
 func TestTriggerRetryAttemptRecord_AttemptSlugBoundsLongRootSlug(t *testing.T) {
 	t.Parallel()
 

@@ -6,7 +6,7 @@ var (
 	// ErrQueryNotFound is returned when a query does not exist.
 	ErrQueryNotFound = xerror.NotFound(xerror.Query)
 
-	// ErrSlugTaken is returned when the query slug is already in use within the organization.
+	// ErrSlugTaken covers active, archived and purged queries on this data source.
 	ErrSlugTaken = xerror.AlreadyExists(xerror.Query)
 
 	// ErrDataSourceNotFound is returned when the referenced data source does not exist.

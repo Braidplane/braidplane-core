@@ -309,6 +309,10 @@ type BraidplaneAdminPipelineArtifactActivation struct {
 	Enabled   bool
 }
 
+type BraidplaneAdminResourceSlugReservation struct {
+	Address []byte
+}
+
 type Credential struct {
 	ID               int
 	OrganizationID   int32

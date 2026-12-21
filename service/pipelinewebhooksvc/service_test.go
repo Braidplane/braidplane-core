@@ -22,6 +22,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinewebhooks"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
@@ -214,6 +215,31 @@ func TestAcceptPersistsVerifiedSafeRejection(t *testing.T) {
 	require.Equal(t, "invalid_json", repo.rejected.DecisionReason)
 	require.Len(t, repo.rejected.PayloadDigest, sha256.Size*2)
 	require.Zero(t, producer.calls)
+}
+
+func TestRetiredDeliveryRunFailsOnceWithoutExecuting(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 8, 21, 12, 0, 0, 0, time.UTC)
+	repo := &fakeWebhookRepository{delivery: pipelinewebhooks.Delivery{
+		DatabaseID: 42, ReceiverID: "receiver-opaque", DeliveryID: "delivery-1", RunSlug: "webhook-run",
+		EnvelopeExpiresAt: now.Add(time.Hour), ReceivedAt: now, Receiver: webhookReceiver(),
+	}}
+	producer := &fakeWebhookProducer{}
+	executor := &fakePipelineExecutor{intakeErr: xerror.Unexpected().Detail("temporary failure")}
+	svc := newWebhookService(t, now, repo, fakeSecretResolver{}, producer, executor)
+	args := jobs.PipelineWebhookDeliveryArgs{ReceiverID: "receiver-opaque", DeliveryID: "delivery-1", RunAttempt: 1, WorkerJobID: 11}
+	require.ErrorIs(t, svc.ExecuteDelivery(t.Context(), args), executor.intakeErr)
+	require.Zero(t, repo.markRunningCalls)
+	require.Empty(t, producer.jobs)
+	executor.intakeErr = xerror.Wrapf("restore intake: %w", pipelineruns.ErrRunSlugReserved)
+	require.NoError(t, svc.ExecuteDelivery(t.Context(), args))
+	require.Equal(t, 1, repo.markRunningCalls)
+	require.Equal(t, "failed", repo.completed.Status)
+	require.Equal(t, "queued_run_slug_reserved", repo.completed.DecisionReason)
+	require.Zero(t, executor.latestCalls)
+	require.Len(t, producer.jobs, 1)
+	require.True(t, producer.jobs[0].Cleanup)
+	require.Equal(t, repo.delivery.EnvelopeExpiresAt, producer.jobs[0].ScheduledAt)
 }
 
 func TestExecuteDeliveryUsesVerifiedEventAndCompletesDelivery(t *testing.T) {
@@ -720,6 +746,7 @@ func (f *fakeWebhookRepository) Replay(context.Context, postgres.DBTX, slug.Slug
 }
 
 type fakePipelineExecutor struct {
+	intakeErr    error
 	startErr     error
 	queued       []pipelinerun.RunSourceSummary
 	queuedAt     time.Time
@@ -916,7 +943,7 @@ func (f *fakePipelineExecutor) AcceptQueuedRun(_ context.Context, _, _, _, _, _ 
 }
 
 func (f *fakePipelineExecutor) EnsureQueuedTriggerRun(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, slug.Slug, pipelinerun.RunSourceSummary, time.Time, int64) error {
-	return nil
+	return f.intakeErr
 }
 
 func (f *fakePipelineExecutor) StartQueuedRun(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, time.Time) error {

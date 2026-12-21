@@ -14,7 +14,7 @@ type projectCommand struct {
 	Get             getProjectCommand             `cmd:"" help:"Get an organization project."`
 	Create          createProjectCommand          `cmd:"" help:"Create an organization project."`
 	Update          updateProjectCommand          `cmd:"" help:"Update an organization project."`
-	Delete          deleteProjectCommand          `cmd:"" help:"Delete an organization project."`
+	Delete          deleteProjectCommand          `cmd:"" help:"Delete a project. Its slug stays reserved in this organization."`
 	PipelineBackend projectPipelineBackendCommand `cmd:"" name:"pipeline-backend" help:"Configure project pipeline backend settings."`
 	Managed         managedProjectCommands        `embed:""`
 }

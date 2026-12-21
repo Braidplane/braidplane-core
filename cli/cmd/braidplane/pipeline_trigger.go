@@ -19,7 +19,7 @@ type triggerPipelineCommand struct {
 	Get           getPipelineTriggerCommand      `cmd:"" help:"Get one pipeline trigger from a project environment."`
 	Create        createPipelineTriggerCommand   `cmd:"" help:"Create a pipeline trigger in a project environment."`
 	Update        updatePipelineTriggerCommand   `cmd:"" help:"Replace mutable fields for a pipeline trigger."`
-	Delete        deletePipelineTriggerCommand   `cmd:"" help:"Delete a pipeline trigger from a project environment."`
+	Delete        deletePipelineTriggerCommand   `cmd:"" help:"Delete a pipeline trigger. Its slug stays reserved in this project environment."`
 	WebhookSecret pipelineWebhookSecretCommand   `cmd:"" name:"webhook-secret" help:"Manage a webhook trigger verification secret."`
 	Fire          pipelineScheduleFireCommand    `cmd:"" help:"Inspect persisted schedule-fire diagnostics."`
 	Delivery      pipelineWebhookDeliveryCommand `cmd:"" help:"Inspect and replay safe webhook delivery diagnostics."`

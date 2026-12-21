@@ -15192,7 +15192,7 @@ type PipelineMetadata struct {
 	Slug Slug `json:"slug"`
 }
 
-// PipelineMetadataUpdate Mutable pipeline metadata for update operations.
+// PipelineMetadataUpdate Omit the slug when updating a pipeline or saving a draft. The URL identifies the pipeline.
 type PipelineMetadataUpdate struct {
 	// Name Human-readable display name
 	//
@@ -47167,6 +47167,15 @@ func (response CreateAPIKey403JSONResponse) VisitCreateAPIKeyResponse(ctx fiber.
 	return ctx.JSON(&response)
 }
 
+type CreateAPIKey409JSONResponse ErrorResponse
+
+func (response CreateAPIKey409JSONResponse) VisitCreateAPIKeyResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
+
+	return ctx.JSON(&response)
+}
+
 type DeleteAPIKeyRequestObject struct {
 	Slug       SlugParam       `json:"slug"`
 	ApiKeySlug APIKeySlugParam `json:"api_key_slug"`
@@ -59299,6 +59308,15 @@ type CreatePersonalAccessToken403JSONResponse ErrorResponse
 func (response CreatePersonalAccessToken403JSONResponse) VisitCreatePersonalAccessTokenResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
+type CreatePersonalAccessToken409JSONResponse ErrorResponse
+
+func (response CreatePersonalAccessToken409JSONResponse) VisitCreatePersonalAccessTokenResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
 
 	return ctx.JSON(&response)
 }
