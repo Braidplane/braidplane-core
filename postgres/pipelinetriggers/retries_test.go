@@ -22,9 +22,12 @@ func TestScheduleFireAndRetrySlugsPreserveIdentity(t *testing.T) {
 		return ScheduleFireClaim{TriggerSlug: slug.Slug(trigger), ScheduledFireAt: at}.FireSlug()
 	}
 	require.Equal(t, slug.Slug("fire-daily-20260611t070000z"), fire("daily"))
+	longestPlain := strings.Repeat("a", 69)
+	require.Equal(t, slug.Slug("fire-"+longestPlain+"-20260611t070000z"), fire(longestPlain))
+	require.True(t, strings.HasPrefix(fire(longestPlain+"x").String(), "scheduled-"))
 	first, second := strings.Repeat("a", 99)+"x", strings.Repeat("a", 99)+"y"
 	require.NotEqual(t, fire(first), fire(second))
-	require.Equal(t, fire(first), fire(first))
+	require.Equal(t, slug.Slug("scheduled-080b5dfd01d1968d31f1e4d9f0d12b5bc03d06b556f1b13f6a6bd3574ef44cfb-20260611t070000z"), fire(first))
 	// Older roots may already be 100 bytes. Neither retry address may
 	// collapse into the root or another attempt even in that case.
 	for _, root := range []slug.Slug{fire("daily"), fire(first), fire(second), slug.Slug(first)} {
