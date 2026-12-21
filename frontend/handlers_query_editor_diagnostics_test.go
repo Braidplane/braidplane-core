@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestQueryEditorDiagnostics1051(t *testing.T) {
+func TestQueryEditorConnectorFieldDiagnostics(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		source     api.DataSourceType
@@ -68,7 +68,7 @@ func TestQueryEditorDiagnostics1051(t *testing.T) {
 	}
 }
 
-func TestQueryEditorStickyRows1051(t *testing.T) {
+func TestQueryEditorRetainsBoundedFormRows(t *testing.T) {
 	t.Parallel()
 	names := make([]string, 101)
 	names[99] = "last"
@@ -85,7 +85,7 @@ func TestQueryEditorStickyRows1051(t *testing.T) {
 	})
 }
 
-func TestQueryResultDiagnostics1051(t *testing.T) {
+func TestQueryEditorFailedExecutionMetadata(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		kind, payload string
@@ -131,7 +131,7 @@ func TestQueryResultDiagnostics1051(t *testing.T) {
 	require.Equal(t, "Unsupported execution result payload.", view.Error)
 }
 
-func TestRegisteredOperationSelection1051(t *testing.T) {
+func TestQueryEditorRegisteredOperationSelection(t *testing.T) {
 	t.Parallel()
 	descriptor := &api.ConnectorDescriptor{Operations: &[]api.ConnectorReadOperation{{Key: "list", Fields: &[]api.ConnectorField{{Key: "limit", Type: "integer", Label: "Limit", Required: true}}}}}
 	for _, tc := range []struct{ operation, limit, want string }{
@@ -154,7 +154,7 @@ func TestRegisteredOperationSelection1051(t *testing.T) {
 	}
 }
 
-func TestQueryLegacyStatementDefaults1051(t *testing.T) {
+func TestQueryEditorLegacyStatementDefaults(t *testing.T) {
 	t.Parallel()
 	httpStmt, err := parseHTTPStatement("{}")
 	require.NoError(t, err)
@@ -168,7 +168,7 @@ func TestQueryLegacyStatementDefaults1051(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestQueryParameterDefaults1051(t *testing.T) {
+func TestQueryEditorParameterDefaultsAndBlankRows(t *testing.T) {
 	t.Parallel()
 	form := url.Values{"param_name": {"", " city "}, "param_default": {"unused", " Boston "}, "param_description": {"", " Destination "}}
 	withDatasourceFormContext(t, form, func(c fiber.Ctx) {

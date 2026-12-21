@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestContractCatalogErrors1051(t *testing.T) {
+func TestContractCatalogResponseDiagnostics(t *testing.T) {
 	t.Parallel()
 	const catalog = "/orgs/acme-hq/projects/ops/contracts"
 	const backend = "/api/organizations/acme-hq/projects/ops/contracts"
@@ -44,7 +44,7 @@ func TestContractCatalogErrors1051(t *testing.T) {
 		{"invalid contract", "?contract=bad!", "", 0, 400, "Bad Request"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			app, cookie := queryApp1051(t, func(w http.ResponseWriter, r *http.Request) bool {
+			app, cookie := newQueryRouteFixture(t, func(w http.ResponseWriter, r *http.Request) bool {
 				switch r.URL.Path {
 				case tc.target:
 					if tc.upstream == 403 && tc.target == backend+"/orders/impact" {
@@ -75,14 +75,14 @@ func TestContractCatalogErrors1051(t *testing.T) {
 				}
 				return true
 			})
-			response := request1051(t, app, cookie, "GET", catalog+tc.params, "", false, tc.status, tc.want)
+			response := requestQueryRoutePage(t, app, cookie, "GET", catalog+tc.params, "", false, tc.status, tc.want)
 			require.NotContains(t, response.body, "internal diagnostic")
 			require.NotContains(t, response.body, "untrusted")
 		})
 	}
 }
 
-func TestDefinitionSnapshotDiagnostics1051(t *testing.T) {
+func TestDefinitionSnapshotAuthorityDiagnostics(t *testing.T) {
 	t.Parallel()
 	requested := strings.Repeat("a", 64)
 	current := strings.Repeat("b", 64)
