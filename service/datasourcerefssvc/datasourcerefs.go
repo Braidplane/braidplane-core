@@ -20,6 +20,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/datasourcerefs"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
+	"github.com/Braidplane/braidplane-core/service/internal/slugcreate"
 	"github.com/Braidplane/braidplane-core/service/protectedenv"
 )
 
@@ -36,33 +37,22 @@ func (s *service) CreateDataSourceRef(
 		return nil, err
 	}
 
-	slugWasProvided := newRef.Slug != ""
 	refSlug, err := newRef.Slug.ValidateOrGenerate(newRef.Name)
 	if err != nil {
 		return nil, ErrInvalidDataSourceRefInput.Detailf("failed to generate slug: %w", err)
 	}
-	newRef.Slug = refSlug
 
 	var created *model.DataSourceRef
 	err = s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		repoRef, err := s.repo.CreateDataSourceRef(ctx, tx, orgSlug, projectSlug, pipelineSlug, datasourcerefs.CreateDataSourceRefParams{
-			Slug:                 newRef.Slug,
-			Name:                 newRef.Name,
-			DataSourceType:       newRef.DataSourceType,
-			RequiredCapabilities: newRef.RequiredCapabilities,
-		})
-		if err != nil && xerror.Is(err, ErrDataSourceRefSlugTaken) && !slugWasProvided {
-			newRef.Slug, err = slug.WithRandomSuffix(refSlug, 6)
-			if err != nil {
-				return ErrInvalidDataSourceRefInput.Detailf("failed to generate slug: %w", err)
-			}
-			repoRef, err = s.repo.CreateDataSourceRef(ctx, tx, orgSlug, projectSlug, pipelineSlug, datasourcerefs.CreateDataSourceRefParams{
-				Slug:                 newRef.Slug,
-				Name:                 newRef.Name,
-				DataSourceType:       newRef.DataSourceType,
-				RequiredCapabilities: newRef.RequiredCapabilities,
+		repoRef, err := slugcreate.Insert(ctx, tx, refSlug, newRef.Slug == "", ErrDataSourceRefSlugTaken,
+			func(db postgres.DBTX, candidate slug.Slug) (*datasourcerefs.DataSourceRef, error) {
+				return s.repo.CreateDataSourceRef(ctx, db, orgSlug, projectSlug, pipelineSlug, datasourcerefs.CreateDataSourceRefParams{
+					Slug:                 candidate,
+					Name:                 newRef.Name,
+					DataSourceType:       newRef.DataSourceType,
+					RequiredCapabilities: newRef.RequiredCapabilities,
+				})
 			})
-		}
 		if err != nil {
 			return err
 		}
@@ -501,32 +491,36 @@ func (s *service) resolvePipelineDataSourceRefs(
 	}
 
 	resolutions := make([]model.ResolvedPipelineDataSourceRef, 0)
-	for i := range resolved.Steps {
+	// Only the executable copy receives concrete slugs. A source may have
+	// the same slug as another logical ref in this pipeline.
+	for i, authored := range pipeline.Steps {
 		step := &resolved.Steps[i]
-		if step.Query != nil && step.Query.DataSourceSlug != "" {
-			resolution, err := s.resolveStepDataSource(ctx, tx, orgSlug, projectSlug, pipelineSlug, environmentSlug, step, i, "query", step.Query.DataSourceSlug, step.Query.OperationType, model.DataSourceRefCapabilityPipelineSource, capabilities[step.Query.DataSourceSlug])
+		if authored.Query != nil && authored.Query.DataSourceSlug != "" {
+			ref := authored.Query.DataSourceSlug
+			resolution, err := s.resolveStepDataSource(ctx, tx, orgSlug, projectSlug, pipelineSlug, environmentSlug, step, i, "query", ref, step.Query.OperationType, model.DataSourceRefCapabilityPipelineSource, capabilities[ref])
 			if err != nil {
 				return nil, err
 			}
 			step.Query.DataSourceSlug = resolution.DataSourceSlug
 			resolutions = append(resolutions, resolution)
 		}
-		if step.Sink != nil && step.Sink.DataSourceSlug != "" {
-			resolution, err := s.resolveStepDataSource(ctx, tx, orgSlug, projectSlug, pipelineSlug, environmentSlug, step, i, "sink", step.Sink.DataSourceSlug, step.Sink.OperationType, model.DataSourceRefCapabilityPipelineSink, capabilities[step.Sink.DataSourceSlug])
+		if authored.Sink != nil && authored.Sink.DataSourceSlug != "" {
+			ref := authored.Sink.DataSourceSlug
+			resolution, err := s.resolveStepDataSource(ctx, tx, orgSlug, projectSlug, pipelineSlug, environmentSlug, step, i, "sink", ref, step.Sink.OperationType, model.DataSourceRefCapabilityPipelineSink, capabilities[ref])
 			if err != nil {
 				return nil, err
 			}
 			if !pipelinespec.SupportsSinkIdempotencyClass(resolution.DataSourceType, step.Sink.IdempotencyClass) {
 				return nil, stepResolutionError(
 					ErrDataSourceRefIncompatible, i, step.Slug, "sink.idempotency_class",
-					step.Sink.DataSourceSlug, environmentSlug, model.DataSourceRefCapabilityPipelineSink,
+					ref, environmentSlug, model.DataSourceRefCapabilityPipelineSink,
 					fmt.Sprintf("sink data source type %q does not support idempotency_class %q", resolution.DataSourceType, step.Sink.IdempotencyClass),
 				)
 			}
 			if step.Sink.OperationType == pipelinespec.OperationTypeGit && len(step.Sink.OperationInline) > 0 {
 				if resolution.DataSourceType != model.DataSourceTypeGit {
 					return nil, stepResolutionError(ErrDataSourceRefIncompatible, i, step.Slug, "sink.data_source_ref",
-						step.Sink.DataSourceSlug, environmentSlug, model.DataSourceRefCapabilityPipelineSink,
+						ref, environmentSlug, model.DataSourceRefCapabilityPipelineSink,
 						"inline Git sinks require a Generic Git data source")
 				}
 				source, err := s.dataSources.FindBySlug(ctx, orgSlug, resolution.DataSourceSlug)
@@ -537,7 +531,7 @@ func (s *service) resolvePipelineDataSourceRefs(
 				var config git.Config
 				if json.Unmarshal(source.Config, &config) != nil || !config.MatchesSavedWriteBranch(branch) {
 					return nil, stepResolutionError(ErrDataSourceRefIncompatible, i, step.Slug, "sink.operation_inline.branch",
-						step.Sink.DataSourceSlug, environmentSlug, model.DataSourceRefCapabilityPipelineSink,
+						ref, environmentSlug, model.DataSourceRefCapabilityPipelineSink,
 						"the Git data source must have a saved branch and the inline write must use it")
 				}
 			}

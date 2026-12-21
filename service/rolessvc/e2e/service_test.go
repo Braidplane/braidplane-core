@@ -107,15 +107,20 @@ func TestRoleArchivalLifecyclePreservesActiveAccessAndTenantIsolation(t *testing
 	require.NoError(t, err)
 	require.NoError(t, svc.DeleteRole(ctx, orgConflictSlug, conflictingOriginal.Slug, actor))
 
-	conflictingReplacement, err := svc.CreateRoleWithPermissions(ctx, orgConflictSlug, actor, model.NewRole{
+	_, err = svc.CreateRoleWithPermissions(ctx, orgConflictSlug, actor, model.NewRole{
 		Name: "Reusable Role Replacement",
 		Slug: conflictingOriginal.Slug,
 	}, []model.RolePermission{{Resource: model.ResourceRoles.String(), Action: model.ActionUpdate.String()}})
+	require.ErrorIs(t, err, rolessvc.ErrRoleSlugAlreadyExists)
+	generated, err := svc.CreateRoleWithPermissions(ctx, orgConflictSlug, actor, model.NewRole{
+		Name: conflictingOriginal.Name,
+	}, []model.RolePermission{{Resource: model.ResourceRoles.String(), Action: model.ActionUpdate.String()}})
 	require.NoError(t, err)
-	assert.Equal(t, conflictingOriginal.Slug, conflictingReplacement.Slug)
-
-	err = svc.RestoreRole(ctx, orgConflictSlug, conflictingOriginal.Slug, actor)
-	require.True(t, xerror.Is(err, rolessvc.ErrRoleSlugAlreadyExists), "expected restore slug conflict, got %v", err)
+	require.Regexp(t, "^reusable-role-[a-z0-9]{6}$", generated.Slug)
+	require.NoError(t, svc.RestoreRole(ctx, orgConflictSlug, conflictingOriginal.Slug, actor))
+	restoredPermissions, err := svc.ListRolePermissions(ctx, orgConflictSlug, conflictingOriginal.Slug)
+	require.NoError(t, err)
+	require.ElementsMatch(t, permissionsList, restoredPermissions)
 
 	orgBActiveRole, err := svc.GetRole(ctx, orgBSlug, orgBRole.Slug)
 	require.NoError(t, err)

@@ -12,6 +12,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/pats"
+	"github.com/Braidplane/braidplane-core/service/internal/slugcreate"
 )
 
 func (s *service) ListPersonalAccessTokens(
@@ -78,43 +79,25 @@ func (s *service) CreatePersonalAccessToken(
 		return nil, xerror.Wrapf("generate personal access token: %w", err)
 	}
 
-	var ret *model.PersonalAccessTokenWithToken
-	create := func() error {
-		return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-			pat, err := s.patsRepo.Create(ctx, tx, pats.CreateParams{
-				UserSlug:                      userSlug,
-				Slug:                          patSlug,
-				Name:                          newPAT.Name,
-				Description:                   newPAT.Description,
-				TokenHash:                     tokenHash,
-				TokenPrefix:                   safePrefix,
-				ExpiresAt:                     newPAT.ExpiresAt,
-				CanManagePersonalAccessTokens: newPAT.CanManagePersonalAccessTokens,
+	return postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (*model.PersonalAccessTokenWithToken, error) {
+		pat, err := slugcreate.Insert(ctx, tx, patSlug, newPAT.Slug == "", pats.ErrSlugAlreadyExists,
+			func(db postgres.DBTX, candidate slug.Slug) (*pats.PersonalAccessToken, error) {
+				return s.patsRepo.Create(ctx, db, pats.CreateParams{
+					UserSlug:                      userSlug,
+					Slug:                          candidate,
+					Name:                          newPAT.Name,
+					Description:                   newPAT.Description,
+					TokenHash:                     tokenHash,
+					TokenPrefix:                   safePrefix,
+					ExpiresAt:                     newPAT.ExpiresAt,
+					CanManagePersonalAccessTokens: newPAT.CanManagePersonalAccessTokens,
+				})
 			})
-			if err != nil {
-				return xerror.Wrapf("create personal access token: %w", err)
-			}
-
-			ret = &model.PersonalAccessTokenWithToken{
-				PersonalAccessToken: personalAccessTokenToModel(pat),
-				Token:               token,
-			}
-			return nil
-		})
-	}
-	err = create()
-	if newPAT.Slug == "" && xerror.Is(err, pats.ErrSlugAlreadyExists) {
-		patSlug, err = slug.WithRandomSuffix(patSlug, 6)
 		if err != nil {
-			return nil, err
+			return nil, xerror.Wrapf("create personal access token: %w", err)
 		}
-		err = create()
-	}
-	if err != nil {
-		return nil, err
-	}
-
-	return ret, nil
+		return &model.PersonalAccessTokenWithToken{PersonalAccessToken: personalAccessTokenToModel(pat), Token: token}, nil
+	})
 }
 
 func (s *service) GetPersonalAccessToken(

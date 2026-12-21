@@ -270,6 +270,7 @@ func TestHandleBuilderBlueprintPage_DeepLinkedPipelineCarriesVersionContext(t *t
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	require.Contains(t, string(body), `data-pipeline-expected-version-id="spec-hash-12"`)
+	require.Contains(t, string(body), `data-save-url="/orgs/acme-hq/projects/default/pipelines/save?pipeline_slug=acme-users-sync"`)
 	require.Contains(t, string(body), `data-pipeline-current-version-id="spec-hash-13"`)
 	require.Contains(t, string(body), `data-pipeline-draft-based-on-version-id="spec-hash-12"`)
 	require.Contains(t, string(body), `data-target-environment-slug="prod"`)
@@ -522,6 +523,9 @@ func TestHandleBuilderSave(t *testing.T) {
 				http.Error(w, "invalid metadata", http.StatusBadRequest)
 				return
 			}
+			if _, sentSlug := metadata["slug"]; sentSlug {
+				t.Error("the draft update must identify the pipeline only in the path")
+			}
 			if metadata["name"] != "ACME Users Sync" {
 				t.Errorf("unexpected pipeline name: %v", metadata["name"])
 				http.Error(w, "unexpected pipeline name", http.StatusBadRequest)
@@ -632,6 +636,23 @@ func TestHandleBuilderSave(t *testing.T) {
 		}
 
 		require.Zero(t, brandNewPipelineDraftSaveCalls.Load())
+	})
+
+	t.Run("RejectsEditedPipelineSlugBeforeCallingAPI", func(t *testing.T) {
+		t.Parallel()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
+			"/orgs/acme-hq/projects/default/pipelines/save?pipeline_slug=original",
+			bytes.NewReader(raw))
+		req.Header.Set("Cookie", authCookie)
+		addCSRFToken(t, app, req)
+		req.Header.Set("Content-Type", fiber.MIMEApplicationJSON)
+		resp, err := app.Test(req)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+		require.Contains(t, string(body), "The pipeline slug must match the pipeline you opened.")
 	})
 
 	t.Run("RejectsMalformedBuilderStatePayload", func(t *testing.T) {

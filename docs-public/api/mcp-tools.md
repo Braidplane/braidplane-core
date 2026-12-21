@@ -121,7 +121,7 @@ REST responses
 
 ## `delete_alert_destination`
 
-Deletes an alert destination and removes policy bindings to it. Existing notification records remain unchanged.
+Deletes an alert destination and removes policy bindings to it. The slug stays reserved in this organization. Existing notification records remain unchanged.
 
 OpenAPI operation `deleteAlertDestination` uses `DELETE /organizations/{slug}/alert-destinations/{alert_destination_slug}`.
 
@@ -229,7 +229,7 @@ REST responses
 
 ## `delete_alert_policy`
 
-Deletes an alert policy. Notification records selected by previous policy evaluations remain durable records.
+Deletes an alert policy. The slug stays reserved in this organization. Notification records selected by previous policy evaluations remain durable records.
 
 OpenAPI operation `deleteAlertPolicy` uses `DELETE /organizations/{slug}/alert-policies/{alert_policy_slug}`.
 
@@ -1133,7 +1133,7 @@ REST responses
 
 ## `archive_role`
 
-Archives a custom role with a required audit record. Delegated users and machines need write consent and delete permission on the selected role. The default role is protected. Archived roles are unavailable for normal role reads, updates, assignments, and authorization until restored.
+Archives a custom role with a required audit record. Delegated users and machines need write consent and delete permission on the selected role. The default role is protected. Archived roles are unavailable for normal role reads, updates, assignments, and authorization until restored. Their slugs stay reserved.
 
 OpenAPI operation `deleteRole` uses `DELETE /organizations/{slug}/roles/{role_slug}`.
 
@@ -1369,7 +1369,7 @@ REST responses
 
 ## `delete_pipeline_trigger`
 
-Deletes one environment-scoped trigger and its schedule fires, webhook deliveries, and directly attached retry attempts. Revokes webhook credentials and marks retained completion trigger revisions as revoked.
+Deletes one environment-scoped trigger and its schedule fires, webhook deliveries, and directly attached retry attempts. Revokes webhook credentials and marks retained completion trigger revisions as revoked. The trigger slug stays reserved in this project and environment.
 
 OpenAPI operation `deletePipelineTrigger` uses `DELETE /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}`.
 
@@ -1879,7 +1879,7 @@ REST responses
 
 ## `delete_environment`
 
-Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects. Revokes stored secret credentials for the environment. Protected environments require the environment slug as confirmation.
+Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects. The environment slug stays reserved in the organization. Revokes stored secret credentials for the environment. Protected environments require the environment slug as confirmation.
 
 OpenAPI operation `deleteEnvironment` uses `DELETE /organizations/{slug}/environments/{environment_slug}`.
 
@@ -2745,7 +2745,7 @@ REST responses
 
 ## `delete_project`
 
-Permanently deletes a project and its owned project-scoped resources. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git remotes with static credentials, saved GitHub App repositories with an active installation, and saved GitLab repositories attached to a verified organization connection with API and Git write access.
+Permanently deletes a project and its owned project-scoped resources. The project slug stays reserved in the organization. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git remotes with static credentials, saved GitHub App repositories with an active installation, and saved GitLab repositories attached to a verified organization connection with API and Git write access.
 
 
 OpenAPI operation `deleteProject` uses `DELETE /organizations/{slug}/projects/{project_slug}`.
@@ -2928,7 +2928,7 @@ REST responses
 
 ## `purge_query`
 
-Permanently deletes a soft-deleted query and its execution history. Active queries must be soft-deleted before purge.
+Permanently deletes an archived query and its execution history. The data source keeps the query slug reserved.
 
 OpenAPI operation `purgeQuery` uses `DELETE /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/purge`.
 
@@ -3267,7 +3267,7 @@ REST responses
 
 ## `delete_data_source_ref`
 
-Deletes a pipeline-scoped logical data source reference and its environment bindings.
+Deletes a pipeline-scoped logical data source reference and its environment bindings. The slug stays reserved in this pipeline. To switch sources, update the binding instead.
 
 OpenAPI operation `deleteDataSourceRef` uses `DELETE /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/data-source-refs/{data_source_ref_slug}`.
 
@@ -3690,7 +3690,7 @@ REST responses
 
 ## `create_organization`
 
-Creates a new organization with default roles and environments. The authenticated user becomes its admin. Use the slug returned by Core. Core may append a suffix if the requested or generated slug is taken. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
+Creates a new organization with default roles and environments. The authenticated user becomes its admin. A reserved slug returns HTTP 409. If you omit the slug, Core may add a suffix to the generated slug. Use the slug returned by Core. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
 
 OpenAPI operation `createOrganization` uses `POST /organizations`.
 
@@ -4014,7 +4014,7 @@ REST responses
 
 ## `delete_organization`
 
-Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
+Permanently removes the organization, its memberships and settings. Its slug stays reserved across the installation. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
 
 OpenAPI operation `deleteOrganization` uses `DELETE /organizations/{slug}`.
 

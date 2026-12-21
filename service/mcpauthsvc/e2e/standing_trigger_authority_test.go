@@ -610,9 +610,10 @@ FROM pipeline_triggers WHERE project_environment_id = 81200 AND slug = 'machine-
 INSERT INTO pipeline_runs (project_id, project_environment_id, pipeline_version_id, pipeline_version_spec_hash,
     api_version, pipeline_slug, run_slug, source_environment_slug, status, duration_ms, step_slug, timeline,
     source_type, source_attempt_number, source_root_run_slug, source_retry_of_run_slug, source_schedule_trigger_slug,
-    source_schedule_trigger_revision, source_schedule_scheduled_fire_at, source_schedule_actual_fire_at, worker_job_id)
+    source_schedule_trigger_revision, source_schedule_scheduled_fire_at, source_schedule_actual_fire_at, worker_job_id,
+    deployment_id, deployment_revision, deployment_resolution_digest)
 VALUES (81200, 81200, NULL, NULL, 'v1', 'pipe', 'retry-run', 'env', 'queued', 0, '', '{}',
-    'schedule', 2, $1, $1, 'machine-schedule', 2, $2, $2, $3)`, retryRoot.FireSlug, retryAt, retryJobID)
+    'schedule', 2, $1, $1, 'machine-schedule', 2, $2, $2, $3, $4, 1, $5)`, retryRoot.FireSlug, retryAt, retryJobID, deploymentID, captureDigest)
 	checkRetry := func(job int64) (authorization.DelegatedPrincipal, authorization.StandingScheduleDeployment, error) {
 		return authorization.CheckStandingScheduleRetry(ctx, tx, machineTarget, "retry-attempt", "retry-run", job)
 	}
@@ -1095,16 +1096,7 @@ VALUES ($1,$2,81200,81200,'delegated_pipeline_connector','synthetic',now()+inter
 	require.False(t, bindRetryProvider(retryConnector), "queued standing retries cannot call providers")
 	exec("SAVEPOINT versionless_retry")
 	exec("UPDATE pipeline_trigger_retry_attempts SET status='running' WHERE attempt_slug='retry-attempt'")
-	exec("DELETE FROM pipeline_runs WHERE project_environment_id=81200 AND run_slug='retry-run'")
-	execArgs(`
-INSERT INTO pipeline_runs (project_id, project_environment_id, api_version, pipeline_slug, run_slug,
-    source_environment_slug, status, duration_ms, step_slug, timeline, source_type, source_attempt_number,
-    source_root_run_slug, source_retry_of_run_slug, source_schedule_trigger_slug, source_schedule_trigger_revision,
-    source_schedule_scheduled_fire_at, source_schedule_actual_fire_at, worker_job_id,
-    deployment_id, deployment_revision, deployment_resolution_digest)
-VALUES (81200, 81200, 'v1', 'pipe', 'retry-run', 'env', 'running', 0, '', '{}', 'schedule', 2,
-    $1, $1, 'machine-schedule', 2, $2, $2, $3, $4, 1, $5)
-`, retryRoot.FireSlug, retryAt, retryJobID, deploymentID, captureDigest)
+	exec("UPDATE pipeline_runs SET status='running' WHERE project_environment_id=81200 AND run_slug='retry-run'")
 	require.False(t, bindRetryProvider(retryConnector), "an exact deployment capture with no materialized version cannot call providers")
 	exec("ROLLBACK TO SAVEPOINT versionless_retry")
 	exec("RELEASE SAVEPOINT versionless_retry")

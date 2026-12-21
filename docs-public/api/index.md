@@ -99,8 +99,8 @@ unset BRAIDPLANE_TOKEN
 ```
 
 A successful response is JSON describing the workspace.
-Use external slugs from API responses and URLs; internal database IDs are not
-part of the public contract.
+Use [resource slugs](resource-slugs.md) from API responses and URLs. Edit a
+display name to relabel a resource. Its slug stays fixed.
 
 ## Common resource paths
 

@@ -46,7 +46,7 @@ func TestTransferDelivery(t *testing.T) {
 		Owner: owner, Run: run,
 		Source: adapter.CaptureSource{Slot: owner.SlotName, SystemID: owner.SystemID, Digest: owner.Digest},
 		Identity: connector.RuntimeIdentity{
-			OrganizationSlug: run.Org, DataSourceSlug: "source", DataSourceType: model.DataSourceTypePostgres,
+			OrganizationSlug: run.Org, DataSourceSlug: "physical-source", DataSourceType: model.DataSourceTypePostgres,
 			ConfigVersion:     fmt.Sprintf("%x", sha256.Sum256([]byte("{}"))),
 			CredentialVersion: credentialssvc.RuntimeCredentialVersion("secret", updated),
 		},
@@ -108,11 +108,11 @@ func TestTransferDelivery(t *testing.T) {
 		})
 	}
 	// A failed check after token rotation must roll the entire exchange back.
-	_, err = pool.Exec(ctx, "UPDATE data_source_refs SET slug='renamed' WHERE id=$1", owner.DataSourceRefID)
+	_, err = pool.Exec(ctx, "UPDATE data_sources SET is_active=false WHERE id=$1", owner.DataSourceID)
 	require.NoError(t, err)
 	_, err = store.Accept(ctx, approved, generation, received, sealed)
 	require.ErrorIs(t, err, postgrescapture.ErrOwnership)
-	_, err = pool.Exec(ctx, "UPDATE data_source_refs SET slug='source' WHERE id=$1", owner.DataSourceRefID)
+	_, err = pool.Exec(ctx, "UPDATE data_sources SET is_active=true WHERE id=$1", owner.DataSourceID)
 	require.NoError(t, err)
 
 	// A rotated credential also invalidates a batch already in transit.

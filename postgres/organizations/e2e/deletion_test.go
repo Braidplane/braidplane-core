@@ -44,6 +44,8 @@ func TestOrganizationDeletionChecksWorkAndPreservesOtherTenant(t *testing.T) {
 	require.Equal(t, 1, count)
 	_, err = repo.FindBySlug(t.Context(), tx, other)
 	require.NoError(t, err)
+	_, err = repo.Create(t.Context(), tx, &organizations.CreateParams{Slug: target, Name: "Replacement"})
+	require.ErrorIs(t, err, organizations.ErrSlugAlreadyExists)
 }
 
 func TestOrganizationDeletionConflictsWithConcurrentJobCompletion(t *testing.T) {

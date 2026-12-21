@@ -1440,9 +1440,9 @@ func AccountPATManagementSection(state AccountPageState) templ.Component {
 						return templ_7745c5c3_Err
 					}
 					var templ_7745c5c3_Var88 string
-					templ_7745c5c3_Var88, templ_7745c5c3_Err = templ.ResolveAttributeValue(DestructiveConfirmation("Remove", "revoked personal access token metadata", DestructiveResourceLabel(string(token.Name), string(token.Slug)), "This cannot be undone."))
+					templ_7745c5c3_Var88, templ_7745c5c3_Err = templ.ResolveAttributeValue(DestructiveConfirmation("Remove", "revoked personal access token metadata", DestructiveResourceLabel(string(token.Name), string(token.Slug)), "This cannot be undone. The token slug stays reserved."))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/account.templ`, Line: 291, Col: 560}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/account.templ`, Line: 291, Col: 591}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var88)
 					if templ_7745c5c3_Err != nil {
@@ -1453,9 +1453,9 @@ func AccountPATManagementSection(state AccountPageState) templ.Component {
 						return templ_7745c5c3_Err
 					}
 					var templ_7745c5c3_Var89 string
-					templ_7745c5c3_Var89, templ_7745c5c3_Err = templ.ResolveAttributeValue(DestructiveConfirmation("Remove", "revoked personal access token metadata", DestructiveResourceLabel(string(token.Name), string(token.Slug)), "This cannot be undone."))
+					templ_7745c5c3_Var89, templ_7745c5c3_Err = templ.ResolveAttributeValue(DestructiveConfirmation("Remove", "revoked personal access token metadata", DestructiveResourceLabel(string(token.Name), string(token.Slug)), "This cannot be undone. The token slug stays reserved."))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/account.templ`, Line: 291, Col: 757}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/account.templ`, Line: 291, Col: 819}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var89)
 					if templ_7745c5c3_Err != nil {

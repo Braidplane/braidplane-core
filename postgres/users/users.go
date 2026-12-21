@@ -56,7 +56,7 @@ func toUserPublic(dbUser dbgen.User) (*UserPublic, error) {
 	}, nil
 }
 
-// IsSlugReserved includes tombstones so new accounts cannot inherit retained identities.
+// IsSlugReserved checks the user catalog. Inserts also reject slugs retired by account deletion.
 func (r *usersRepository) IsSlugReserved(ctx context.Context, tx postgres.DBTX, s slug.Slug) (bool, error) {
 	reserved, err := dbgen.New(tx).IsUserSlugReserved(ctx, s)
 	if err != nil {

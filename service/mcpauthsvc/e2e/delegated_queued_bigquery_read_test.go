@@ -115,7 +115,15 @@ func checkQueuedBigQueryRead(t *testing.T, db *pgxpool.Pool, stack *datasourcee2
 				}
 				_, err := db.Exec(ctx, `
 UPDATE data_source_bindings SET data_source_id=(SELECT id FROM data_sources WHERE slug=$3 AND organization_id=10) WHERE data_source_ref_id=$1;
-UPDATE queries SET data_source_id=(SELECT id FROM data_sources WHERE slug=$3 AND organization_id=10),data=jsonb_set(data,'{statement}',to_jsonb($4::text)) WHERE id=$2;
+WITH saved AS (
+    INSERT INTO queries (data_source_id,slug,name,data)
+    SELECT d.id,q.slug,q.name,jsonb_set(q.data,'{statement}',to_jsonb($4::text))
+    FROM queries q CROSS JOIN data_sources d WHERE q.id=$2 AND d.slug=$3 AND d.organization_id=10
+    ON CONFLICT (data_source_id,slug) DO UPDATE SET data=excluded.data RETURNING id
+)
+INSERT INTO query_parameters (query_id,slug,name,data_type,is_required)
+SELECT saved.id,p.slug,p.name,p.data_type,p.is_required FROM saved CROSS JOIN query_parameters p WHERE p.query_id=$2
+ON CONFLICT (query_id,slug) DO NOTHING;
 UPDATE pipeline_versions SET spec_jsonb=CASE WHEN $6::bool THEN jsonb_set(spec_jsonb,$5::text[],$7::jsonb) ELSE spec_jsonb #- $5::text[] END WHERE id=$2;
 UPDATE pipeline_specs SET spec_jsonb=(SELECT spec_jsonb FROM pipeline_versions WHERE id=$2) WHERE id=$1 AND id=$2;`,
 					pgx.QueryExecModeSimpleProtocol, pipelineID, versionID, bound, statement, outputPath, tc.file, fileContract)

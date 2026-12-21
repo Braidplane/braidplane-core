@@ -91,14 +91,23 @@ func TestCompletionInspectionPersistenceAndIsolation(t *testing.T) {
 	}
 
 	exec(`DELETE FROM pipeline_runs WHERE project_environment_id=$1 AND run_slug='closed-root'`, env)
-	exec(`INSERT INTO pipeline_runs(project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,pipeline_slug,run_slug,source_environment_slug,status,duration_ms,step_slug,timeline)
- SELECT project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,pipeline_slug,'closed-root',source_environment_slug,'running',0,'fetch','{}' FROM pipeline_runs WHERE project_environment_id=$1 AND run_slug='template'`, env)
-	replacement, err := repo.InspectLogicalRun(ctx, pool, org, project, environment, "closed-root")
+	create := &pipelineruns.CreateRunParams{
+		PipelineSlug: "upstream", RunSlug: "closed-root", Status: "queued", StartedAt: time.Now().UTC(), Timeline: []byte(`{}`),
+	}
+	_, err = repo.CreateRun(ctx, pool, org, project, environment, create)
+	require.ErrorIs(t, err, pipelineruns.ErrRunSlugReserved)
+	require.NotErrorIs(t, err, pipelineruns.ErrRunAlreadyExists, "intake must not resume a removed attempt")
+	_, err = repo.InspectLogicalRun(ctx, pool, org, project, environment, "closed-root")
+	require.ErrorIs(t, err, pipelineruns.ErrRunNotFound)
+	create.RunSlug = "new-root"
+	_, err = repo.CreateRun(ctx, pool, org, project, environment, create)
+	require.NoError(t, err)
+	replacement, err := repo.InspectLogicalRun(ctx, pool, org, project, environment, "new-root")
 	require.NoError(t, err)
 	require.False(t, replacement.Closed)
 	require.Nil(t, replacement.Outcome)
 	require.Nil(t, replacement.DecisionReason)
-	decisions, err = repo.ListCompletionDecisions(ctx, pool, org, project, environment, "closed-root")
+	decisions, err = repo.ListCompletionDecisions(ctx, pool, org, project, environment, "new-root")
 	require.NoError(t, err)
 	require.Empty(t, decisions)
 }

@@ -160,17 +160,22 @@ VALUES (30,10,'Key','machine','synthetic','example',13);
 	require.Equal(t, "12", deployment.EnvironmentID)
 	exec("UPDATE pipeline_deployments SET current_version_id=(SELECT id FROM pipeline_versions WHERE spec_hash='two')")
 	require.Equal(t, deployment, read("example", "", "machine", deployed))
-	exec(`DELETE FROM pipeline_specs WHERE project_id=11 AND slug='daily';
-	INSERT INTO pipeline_specs (project_id,slug,spec_jsonb,source_path,source_ref,last_applied_commit)
+	exec("DELETE FROM pipeline_specs WHERE project_id=11 AND slug='daily'")
+	_, err = conn.Exec(ctx, `INSERT INTO pipeline_specs (project_id,slug,spec_jsonb,source_path,source_ref,last_applied_commit)
 		VALUES (11,'daily','{}','daily.json','main','replacement')`)
+	require.True(t, postgres.IsUniqueViolation(err, "pipeline_specs_project_id_slug_key"), "%v", err)
 	require.False(t, read("example", "", "machine", deployed).Valid)
+	require.False(t, read("example", "", "machine", logical).Valid)
+	exec(`INSERT INTO pipeline_specs (project_id,slug,spec_jsonb,source_path,source_ref,last_applied_commit)
+		VALUES (11,'new-daily','{}','daily.json','main','replacement')`)
+	logical.Slug = "new-daily"
 	rebuiltPipeline := read("example", "", "machine", logical)
 	require.True(t, rebuiltPipeline.Valid)
 	require.NotEqual(t, pipe.TargetID, rebuiltPipeline.TargetID)
 	// The persisted trigger remains the owner when it is retargeted. A delivery never inherits from the new pipeline.
 	exec(`INSERT INTO pipeline_triggers (project_id,project_environment_id,pipeline_id,pipeline_slug,slug,name,trigger_type,version_policy,receiver_id,webhook_verification_strategy,webhook_input_mappings,created_by_actor_type,updated_by_actor_type)
 		SELECT 11,pe.id,s.id,s.slug,'hook','Hook','webhook','latest_deployed','receiver','hmac_sha256','[]','system','system'
-		FROM project_environments pe, pipeline_specs s WHERE pe.project_id=11 AND s.project_id=11 AND s.slug='daily';
+		FROM project_environments pe, pipeline_specs s WHERE pe.project_id=11 AND s.project_id=11 AND s.slug='new-daily';
 	INSERT INTO pipeline_webhook_deliveries (organization_id,project_id,project_environment_id,pipeline_trigger_id,receiver_id,delivery_id,payload_digest,payload_size_bytes,key_version,trigger_revision,pipeline_slug,version_policy,run_slug,status,received_at)
 		SELECT 10,11,t.project_environment_id,t.id,'receiver','attempt',repeat('a',64),1,1,t.revision,t.pipeline_slug,'latest_deployed','run','failed',now()
 		FROM pipeline_triggers t WHERE t.project_id=11 AND t.slug='hook'`)
@@ -205,13 +210,14 @@ VALUES (30,10,'Key','machine','synthetic','example',13);
 		}
 	}
 	firstDeploy := deployed
+	firstDeploy.Slug = logical.Slug
 	firstDeploy.Kind = "deployment_targets"
 	require.Equal(t, rebuiltPipeline.TargetID, read("example", "", "machine", firstDeploy).TargetID)
 	exec(`INSERT INTO data_source_refs (pipeline_spec_id,slug,name,data_source_type,required_capabilities)
-		SELECT id,'input','Input','git','{}' FROM pipeline_specs WHERE slug='daily';
+		SELECT id,'input','Input','git','{}' FROM pipeline_specs WHERE slug='new-daily';
 	INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
 		SELECT 10,19,14,'resource','data_source_refs',id FROM data_source_refs WHERE slug='input'`)
-	binding := model.AuthorizationTarget{Kind: "data_source_bindings_upsert", Slug: "input", ParentSlug: "daily", ProjectSlug: "primary", EnvironmentSlug: "prod"}
+	binding := model.AuthorizationTarget{Kind: "data_source_bindings_upsert", Slug: "input", ParentSlug: logical.Slug, ProjectSlug: "primary", EnvironmentSlug: "prod"}
 	newBinding := read("example", "member", "", binding)
 	require.True(t, newBinding.Valid)
 	require.Contains(t, newBinding.AncestorIDs, rebuiltPipeline.TargetID)
@@ -305,8 +311,12 @@ VALUES (30,10,'Key','machine','synthetic','example',13);
 		require.Zero(t, count, "closure capture excludes bindings or permissions outside its lock set")
 	}
 	exec(`DELETE FROM authorization_scoped_grants WHERE scope='project';
-	DELETE FROM projects WHERE id=11;
-	INSERT INTO projects (id,organization_id,name,slug) VALUES (31,10,'Replacement','primary')`)
+	DELETE FROM projects WHERE id=11`)
+	_, err = conn.Exec(ctx, "INSERT INTO projects (id,organization_id,name,slug) VALUES (31,10,'Replacement','primary')")
+	require.True(t, postgres.IsUniqueViolation(err, "uq_projects_org_slug"), "%v", err)
+	require.False(t, subject().Valid)
+	exec("INSERT INTO projects (id,organization_id,name,slug) VALUES (31,10,'Replacement','replacement')")
+	project.Slug = "replacement"
 	replacement := subject()
 	require.Equal(t, "projects:31", replacement.TargetID)
 	require.Empty(t, replacement.Bindings)

@@ -11,6 +11,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/apikeys"
+	"github.com/Braidplane/braidplane-core/service/internal/slugcreate"
 )
 
 func (s *service) ListAPIKeys(
@@ -90,50 +91,34 @@ func (s *service) CreateAPIKey(
 		return nil, xerror.Wrapf("generate api key token: %w", err)
 	}
 
-	var ret *model.APIKeyWithToken
-	create := func() error {
-		return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-			key, err := s.apiKeysRepo.Create(ctx, tx, apikeys.CreateParams{
-				OrgSlug:           orgSlug,
-				Slug:              apiKeySlug,
-				Name:              newAPIKey.Name,
-				Description:       newAPIKey.Description,
-				TokenHash:         tokenHash,
-				TokenPrefix:       safePrefix,
-				CreatedByUserSlug: createdByUserSlug,
-				RoleSlug:          newAPIKey.Role,
-				ExpiresAt:         newAPIKey.ExpiresAt,
-				CanManageAPIKeys:  newAPIKey.CanManageAPIKeys,
+	return postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (*model.APIKeyWithToken, error) {
+		key, err := slugcreate.Insert(ctx, tx, apiKeySlug, newAPIKey.Slug == "", apikeys.ErrSlugAlreadyExists,
+			func(db postgres.DBTX, candidate slug.Slug) (*apikeys.APIKey, error) {
+				return s.apiKeysRepo.Create(ctx, db, apikeys.CreateParams{
+					OrgSlug:           orgSlug,
+					Slug:              candidate,
+					Name:              newAPIKey.Name,
+					Description:       newAPIKey.Description,
+					TokenHash:         tokenHash,
+					TokenPrefix:       safePrefix,
+					CreatedByUserSlug: createdByUserSlug,
+					RoleSlug:          newAPIKey.Role,
+					ExpiresAt:         newAPIKey.ExpiresAt,
+					CanManageAPIKeys:  newAPIKey.CanManageAPIKeys,
+				})
 			})
-			if err != nil {
-				return xerror.Wrapf("create api key: %w", err)
-			}
-
-			apiKey := apiKeyToModel(key)
-			apiKey.Role = newAPIKey.Role
-			apiKey.CreatedByUserSlug = createdByUserSlug
-			ret = &model.APIKeyWithToken{APIKey: apiKey, Token: token}
-			if err := s.recordAPIKeyEvent(ctx, tx, orgSlug, actor, apiKeyCreatedEvent{
-				apiKey: apiKey,
-			}); err != nil {
-				return err
-			}
-			return nil
-		})
-	}
-	err = create()
-	if newAPIKey.Slug == "" && xerror.Is(err, apikeys.ErrSlugAlreadyExists) {
-		apiKeySlug, err = slug.WithRandomSuffix(apiKeySlug, 6)
 		if err != nil {
+			return nil, xerror.Wrapf("create api key: %w", err)
+		}
+
+		apiKey := apiKeyToModel(key)
+		apiKey.Role = newAPIKey.Role
+		apiKey.CreatedByUserSlug = createdByUserSlug
+		if err := s.recordAPIKeyEvent(ctx, tx, orgSlug, actor, apiKeyCreatedEvent{apiKey: apiKey}); err != nil {
 			return nil, err
 		}
-		err = create()
-	}
-	if err != nil {
-		return nil, err
-	}
-
-	return ret, nil
+		return &model.APIKeyWithToken{APIKey: apiKey, Token: token}, nil
+	})
 }
 
 func (s *service) GetAPIKey(

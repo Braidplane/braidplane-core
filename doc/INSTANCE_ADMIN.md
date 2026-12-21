@@ -11,6 +11,19 @@ The target must already be a verified account. Grant and revoke are idempotent. 
 The role is global and grants no organization membership. Its audit records have
 no tenant foreign key.
 
+## Account and organization removal
+
+Core migration 83 reserves [resource slugs](../docs-public/api/resource-slugs.md)
+after permanent deletion. An account and an organization each have an
+installation-wide slug. Removing an organization leaves its members' accounts
+intact. An administrator cannot bootstrap a new account with a retired slug.
+
+Use the account and organization deletion workflows for removal. Keep the
+ownership, last-administrator, pending work and provider cleanup checks in
+those workflows. Preserve the `braidplane_admin.resource_slug_reservations`
+table when removing data or restoring from backup. Clearing it could make
+an old audit entry or queued job point to a different resource.
+
 ## Read instance inventory
 
 On the instance, sign in as a verified global `super_admin`. Create a personal

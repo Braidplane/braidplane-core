@@ -3358,8 +3358,8 @@ func pipelineFromUpdateBodyPermissive(data []byte, pipelineSlug slug.Slug) (*pip
 	return decodePipelineFromRawSpec(pipelineSlug.String()+".pipeline.json", spec)
 }
 
-// rawUpdatePipelineSpecFromBody rewrites the request spec metadata slug from the
-// route so update and draft-save requests cannot target a different pipeline.
+// rawUpdatePipelineSpecFromBody takes the pipeline identity only from the route.
+// Apply the same rule to callers that bypass the HTTP schema validator.
 func rawUpdatePipelineSpecFromBody(data []byte, pipelineSlug slug.Slug) (json.RawMessage, error) {
 	spec, err := rawPipelineSpecFromBody(data)
 	if err != nil {
@@ -3371,10 +3371,13 @@ func rawUpdatePipelineSpecFromBody(data []byte, pipelineSlug slug.Slug) (json.Ra
 		return nil, xerror.InvalidInput(xerror.JSON).With(err)
 	}
 
-	metadata := make(map[string]json.RawMessage)
-	if rawMetadata, ok := object["metadata"]; ok && len(rawMetadata) > 0 {
-		if err := json.Unmarshal(rawMetadata, &metadata); err != nil {
-			return nil, xerror.InvalidInput(xerror.JSON).With(err)
+	var metadata map[string]json.RawMessage
+	if err := json.Unmarshal(object["metadata"], &metadata); err != nil || metadata == nil {
+		return nil, xerror.InvalidInput(xerror.Pipeline).WithPublicDetail("Pipeline metadata is required.")
+	}
+	for key := range metadata {
+		if strings.EqualFold(key, "slug") {
+			return nil, xerror.InvalidInput(xerror.Pipeline).WithPublicDetail("Omit metadata.slug when updating a pipeline. The URL identifies the pipeline.")
 		}
 	}
 	slugData, err := json.Marshal(pipelineSlug.String())

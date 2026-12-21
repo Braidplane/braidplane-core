@@ -46,6 +46,44 @@ func (s *service) resolveDeploymentRefs(ctx context.Context, org, project, envir
 	return s.dataSourceRefResolver.ResolvePipelineDataSourceRefs(ctx, org, project, environment, pipeline)
 }
 
+// deploymentBindings joins each authored reference to its environment binding.
+// Several references can select one source, so neither the source slug nor
+// the order of the resolutions identifies the reference.
+func deploymentBindings(portable *pipelinespec.Pipeline, resolved *datasourcerefssvc.ResolvedPipeline) ([]deploymentplan.Target, error) {
+	if portable == nil || resolved == nil || resolved.Pipeline == nil ||
+		portable.Metadata.Slug != resolved.Pipeline.Metadata.Slug || len(portable.Steps) != len(resolved.Pipeline.Steps) {
+		return nil, deploymentplan.ErrInvalid
+	}
+	byRef := make(map[slug.Slug]model.ResolvedPipelineDataSourceRef, len(resolved.Resolutions))
+	for _, binding := range resolved.Resolutions {
+		previous, found := byRef[binding.RefSlug]
+		if binding.PipelineSlug != portable.Metadata.Slug || binding.RefSlug == "" || binding.DataSourceSlug == "" || found && previous != binding {
+			return nil, deploymentplan.ErrInvalid
+		}
+		byRef[binding.RefSlug] = binding
+	}
+	var targets []deploymentplan.Target
+	for i, step := range portable.Steps {
+		executable := resolved.Pipeline.Steps[i]
+		authored, bound := deploymentStepOperationFor(step), deploymentStepOperationFor(executable)
+		if step.Slug != executable.Slug || step.Kind != executable.Kind || authored.role != bound.role {
+			return nil, deploymentplan.ErrInvalid
+		}
+		if authored.source == "" && bound.source == "" {
+			continue
+		}
+		binding, found := byRef[authored.source]
+		if !found || binding.DataSourceSlug != bound.source {
+			return nil, deploymentplan.ErrInvalid
+		}
+		targets = append(targets, deploymentplan.Target{
+			Step: step.Slug, Role: authored.role, Reference: binding.RefSlug,
+			DataSource: binding.DataSourceSlug, BindingRevision: binding.BindingRevision,
+		})
+	}
+	return targets, nil
+}
+
 func (s *service) storeDeploymentResolution(ctx context.Context, db postgres.DBTX, org, project, environment, pipeline slug.Slug, plan *deploymentplan.Plan, req DeployPipelineRequest, revalidateOnly bool) (string, error) {
 	materialization, id, err := deploymentplan.Encode(*plan)
 	if err != nil {
@@ -182,10 +220,11 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 	if err != nil {
 		return nil, err
 	}
-	if resolved == nil || resolved.Pipeline == nil {
-		return nil, deploymentplan.ErrInvalid
+	targets, err := deploymentBindings(portable, resolved)
+	if err != nil {
+		return nil, err
 	}
-	plan := deploymentplan.Plan{TemplateDigest: *compiledID, ResolutionInputs: inputs, Inputs: resolved.Inputs, Organization: org, Project: project, Environment: environment, CompiledDigest: executableID, CompiledPlan: raw, Pipeline: resolved.Pipeline}
+	plan := deploymentplan.Plan{Targets: targets, TemplateDigest: *compiledID, ResolutionInputs: inputs, Inputs: resolved.Inputs, Organization: org, Project: project, Environment: environment, CompiledDigest: executableID, CompiledPlan: raw, Pipeline: resolved.Pipeline}
 	for i := range plan.Inputs {
 		// Revalidation must preserve the digest of historical resolutions.
 		includeAuthority := delegated && !revalidateOnly || revalidateOnly && old != nil && i < len(old.Inputs) && old.Inputs[i].AuthorityDigest != ""
@@ -194,53 +233,35 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 		}
 	}
 	revalidateScopedSource := revalidateOnly && delegated
-	for i, step := range resolved.Pipeline.Steps {
-		for _, role := range []string{"query", "sink"} {
-			var target deploymentplan.Target
-			target.Step, target.Role = step.Slug, role
-			if role == "query" && step.Query != nil {
-				target.Reference, target.DataSource = portable.Steps[i].Query.DataSourceSlug, step.Query.DataSourceSlug
+	for i := range plan.Targets {
+		target := &plan.Targets[i]
+		if req.PreviewAccess != nil {
+			if err := req.PreviewAccess(ctx, target.DataSource, "", false); err != nil {
+				return nil, err
 			}
-			if role == "sink" && step.Sink != nil {
-				target.Reference, target.DataSource = portable.Steps[i].Sink.DataSourceSlug, step.Sink.DataSourceSlug
-			}
-			if target.DataSource == "" {
+		}
+		ds, err := s.dataSourceService.FindBySlug(ctx, org, target.DataSource)
+		if err != nil || ds == nil || !ds.IsActive || target.Role == "sink" && ds.ReadOnly || (ds.Credential == nil || ds.Credential.Status != credentialssvc.CredentialStatusActive) {
+			return nil, deploymentplan.ErrInvalid.With(err)
+		}
+		for _, operation := range compiled.Operations {
+			if operation.Step != target.Step || operation.Role != target.Role {
 				continue
 			}
-			for _, binding := range resolved.Resolutions {
-				if binding.RefSlug == target.Reference && binding.DataSourceSlug == target.DataSource {
-					target.BindingRevision = binding.BindingRevision
+			if operation.DataSourceType != model.DataSourceTypeUnknown && operation.DataSourceType != ds.Type {
+				return nil, deploymentplan.ErrInvalid
+			}
+			if revalidateScopedSource {
+				var content contractplan.OperationContent
+				if err := json.Unmarshal(operation.Content, &content); err != nil ||
+					content.ResourceScope != nil && !matchesPinnedS3Source(ds.Config, *content.ResourceScope) {
+					return nil, ErrDeploymentPreviewDenied
 				}
 			}
-			if req.PreviewAccess != nil {
-				if err := req.PreviewAccess(ctx, target.DataSource, "", false); err != nil {
-					return nil, err
-				}
-			}
-			ds, err := s.dataSourceService.FindBySlug(ctx, org, target.DataSource)
-			if err != nil || ds == nil || !ds.IsActive || role == "sink" && ds.ReadOnly || (ds.Credential == nil || ds.Credential.Status != credentialssvc.CredentialStatusActive) {
-				return nil, deploymentplan.ErrInvalid.With(err)
-			}
-			for _, operation := range compiled.Operations {
-				if operation.Step != step.Slug || operation.Role != role {
-					continue
-				}
-				if operation.DataSourceType != model.DataSourceTypeUnknown && operation.DataSourceType != ds.Type {
-					return nil, deploymentplan.ErrInvalid
-				}
-				if revalidateScopedSource {
-					var content contractplan.OperationContent
-					if err := json.Unmarshal(operation.Content, &content); err != nil ||
-						content.ResourceScope != nil && !matchesPinnedS3Source(ds.Config, *content.ResourceScope) {
-						return nil, ErrDeploymentPreviewDenied
-					}
-				}
-			}
-			target.ConfigDigest, err = connector.PublicConfigDigest(ds.Type, ds.Config)
-			if err != nil {
-				return nil, deploymentplan.ErrInvalid.With(err)
-			}
-			plan.Targets = append(plan.Targets, target)
+		}
+		target.ConfigDigest, err = connector.PublicConfigDigest(ds.Type, ds.Config)
+		if err != nil {
+			return nil, deploymentplan.ErrInvalid.With(err)
 		}
 	}
 	if portable.UsesArtifactHandoff() && !delegated {

@@ -186,8 +186,17 @@ RETURNING id, attempted_at`, request).Scan(&claim.JobID, &claim.AttemptedAt))
 		}
 	}
 	exec("SAVEPOINT replacement")
-	exec("INSERT INTO projects (id, organization_id, name, slug) VALUES (81251, 81250, 'Replacement', 'project')")
-	checkDenied()
+	const replacement = "INSERT INTO projects (id, organization_id, name, slug) VALUES (81251, 81250, 'Replacement', $1)"
+	_, err = tx.Exec(ctx, replacement, "project")
+	require.True(t, postgres.IsUniqueViolation(err, "uq_projects_org_slug"), "%v", err)
+	exec("ROLLBACK TO SAVEPOINT replacement")
+	exec(replacement, "new-project")
+	for _, job := range jobs {
+		require.NoError(t, authorization.CheckQueuedDeletedProjectCleanup(ctx, tx, job.claim, job.input, request))
+		changed := request
+		changed.ProjectSlug = "new-project"
+		require.ErrorIs(t, authorization.CheckQueuedDeletedProjectCleanup(ctx, tx, job.claim, job.input, changed), authorization.ErrQueuedDelegationDenied)
+	}
 	exec("ROLLBACK TO SAVEPOINT replacement")
 	exec("SAVEPOINT changed_job")
 	exec("UPDATE river_job SET args = jsonb_set(args, '{files,0,path}', '\"pipelines/changed.yml\"') WHERE kind='project_git_cleanup'")

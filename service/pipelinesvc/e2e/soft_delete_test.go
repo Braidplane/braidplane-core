@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -26,9 +27,12 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/fakes"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/datasourcerefs"
 	driftimpactrepo "github.com/Braidplane/braidplane-core/postgres/driftimpact"
 	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
 	pipelinesrepo "github.com/Braidplane/braidplane-core/postgres/pipelines"
+	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
+	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 )
@@ -47,6 +51,8 @@ func TestService_GitSourceRemovalAndRematerializationPreserveRunsDraftsAndCheckp
 	store, err := pipelinesvc.NewPipelineStore(pool, txm, pipelinesrepo.New(), odcscontracts.NewRepository())
 	require.NoError(t, err)
 	runStore := pipelineruntime.NewRunStore(txm, pool, clock.New(), testutil.FakeRunSucceededNotifier{}, pipelineruns.New())
+	git := &ownershipGitSourceResolver{}
+	refs := datasourcerefssvc.New(txm, datasourcerefs.NewRepository(), &fakes.DataSourceService{}, eventtest.NewProducer(nil))
 	svc, err := pipelinesvc.New(compiledplans.NewRepository(), deploymentresolutions.NewRepository(),
 		store,
 		pool,
@@ -59,12 +65,12 @@ func TestService_GitSourceRemovalAndRematerializationPreserveRunsDraftsAndCheckp
 		&fakes.AdmissionService{},
 		&fakes.DataSourceService{},
 		&fakes.ProjectsService{},
-		&ownershipGitSourceResolver{},
+		git,
 		clock.New(),
 		noopPipelineRunProducer{},
 		noopPipelineGitProducer{},
 		eventtest.NewProducer(nil),
-		noopPipelineRuntimeResolver{},
+		resolutionRuntimeResolver{refs},
 		testSinkEffectLedger(t, txm),
 		newTestProofLinks(),
 		testutil.FakeRunSucceededNotifier{})
@@ -81,6 +87,16 @@ func TestService_GitSourceRemovalAndRematerializationPreserveRunsDraftsAndCheckp
 	pipeline := softDeleteIntegrationPipeline(pipelineSlug)
 
 	materializePipelines(t, ctx, store, orgSlug, defaultProjectSlug, pipeline)
+	activeID := func(slug slug.Slug) int64 {
+		t.Helper()
+		var id int64
+		require.NoError(t, pool.QueryRow(ctx, `SELECT s.id FROM pipeline_specs s
+			JOIN projects p ON p.id=s.project_id JOIN organizations o ON o.id=p.organization_id
+			WHERE o.slug=$1 AND p.slug=$2 AND s.slug=$3 AND s.deleted_at IS NULL`,
+			orgSlug, defaultProjectSlug, slug).Scan(&id))
+		return id
+	}
+	originalID := activeID(pipelineSlug)
 	seedPipelineDeploymentEnvironment(t, pool, orgSlug, defaultProjectSlug, must.Slug("prod"))
 	specMeta, err := store.FindSpec(ctx, orgSlug, defaultProjectSlug, pipelineSlug)
 	require.NoError(t, err)
@@ -102,7 +118,10 @@ func TestService_GitSourceRemovalAndRematerializationPreserveRunsDraftsAndCheckp
 		replayFromStep,
 	)
 
-	materializePipelines(t, ctx, store, orgSlug, defaultProjectSlug)
+	// A different slug in Git identifies a new pipeline, even with the same name.
+	other := softDeleteIntegrationPipeline("new-pipeline")
+	materializePipelines(t, ctx, store, orgSlug, defaultProjectSlug, other)
+	require.NotEqual(t, originalID, activeID(other.Metadata.Slug))
 
 	_, err = svc.Get(ctx, orgSlug, defaultProjectSlug, pipelineSlug, actorSlug)
 	require.ErrorIs(t, err, pipelinesvc.ErrPipelineNotFound)
@@ -145,6 +164,7 @@ func TestService_GitSourceRemovalAndRematerializationPreserveRunsDraftsAndCheckp
 
 	restored, err := svc.Get(ctx, orgSlug, defaultProjectSlug, pipelineSlug, actorSlug)
 	require.NoError(t, err)
+	require.Equal(t, originalID, activeID(pipelineSlug))
 	require.Equal(t, pipelineSlug, restored.Summary.Slug)
 	require.NotNil(t, restored.Draft)
 	require.Equal(t, "Recovered Draft", restored.Draft.Spec.Metadata.Name)
@@ -174,6 +194,30 @@ func TestService_GitSourceRemovalAndRematerializationPreserveRunsDraftsAndCheckp
 	require.Equal(t, runSlug, checkpoint.RunSlug)
 	require.Equal(t, must.Slug(replayFromStep), checkpoint.StepSlug)
 	require.Equal(t, pipelineSlug, checkpoint.Pipeline.Metadata.Slug)
+
+	importName := func(name, commit string) error {
+		t.Helper()
+		pipeline.Metadata.Name = name
+		raw, err := json.Marshal(pipeline)
+		require.NoError(t, err)
+		ref := "refs/heads/main"
+		git.source = &pipelinegit.Source{
+			SourceRef: &ref, LastAppliedCommit: &commit, DataSourceSlug: "git",
+			RepoStore: pipelinegit.NewSnapshotRepoStore(map[string][]byte{"pipelines/moved.pipeline.json": raw}),
+		}
+		_, err = svc.ReconcilePipelines(ctx, orgSlug, defaultProjectSlug, actorSlug, actor, pipelinesvc.ReconcilePipelinesRequest{})
+		return err
+	}
+	require.NoError(t, importName("New label", "updated"))
+	require.Equal(t, originalID, activeID(pipelineSlug))
+	updated, err := store.FindSpec(ctx, orgSlug, defaultProjectSlug, pipelineSlug)
+	require.NoError(t, err)
+	require.Equal(t, "New label", updated.Name)
+	require.NoError(t, refs.DeleteDataSourceRef(ctx, orgSlug, defaultProjectSlug, pipelineSlug, "acme-postgres", actor))
+	require.ErrorIs(t, importName("Rejected label", "rejected"), datasourcerefssvc.ErrDataSourceRefSlugTaken)
+	unchanged, err := store.FindSpec(ctx, orgSlug, defaultProjectSlug, pipelineSlug)
+	require.NoError(t, err)
+	require.Equal(t, updated, unchanged, "a retired ref must roll back the Git import")
 }
 
 func seedPipelineSoftDeleteOrgMember(

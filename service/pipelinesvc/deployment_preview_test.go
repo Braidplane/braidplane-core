@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	pipelinesrepo "github.com/Braidplane/braidplane-core/postgres/pipelines"
@@ -12,6 +15,42 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 )
+
+func TestDeploymentBindingsPreserveAuthoredReferences(t *testing.T) {
+	t.Parallel()
+	spec := func(first, second, third slug.Slug) *pipelinespec.Pipeline {
+		return &pipelinespec.Pipeline{Metadata: pipelinespec.Metadata{Slug: "sync"}, Steps: []pipelinespec.Step{
+			{Slug: "read", Query: &pipelinespec.QueryRef{DataSourceSlug: first}},
+			{Slug: "other", Query: &pipelinespec.QueryRef{DataSourceSlug: second}},
+			{Slug: "write", Sink: &pipelinespec.SinkSpec{DataSourceSlug: third}},
+		}}
+	}
+	authored := spec("pricing", "supplier-db", "warehouse")
+	resolved := &datasourcerefssvc.ResolvedPipeline{
+		Pipeline: spec("supplier-db", "second-db", "supplier-db"),
+		Resolutions: []model.ResolvedPipelineDataSourceRef{
+			{PipelineSlug: "sync", RefSlug: "warehouse", DataSourceSlug: "supplier-db", BindingRevision: "three"},
+			{PipelineSlug: "sync", RefSlug: "supplier-db", DataSourceSlug: "second-db", BindingRevision: "two"},
+			{PipelineSlug: "sync", RefSlug: "pricing", DataSourceSlug: "supplier-db", BindingRevision: "one"},
+		},
+	}
+	targets, err := deploymentBindings(authored, resolved)
+	require.NoError(t, err)
+	require.Equal(t, []deploymentplan.Target{
+		{Step: "read", Role: "query", Reference: "pricing", DataSource: "supplier-db", BindingRevision: "one"},
+		{Step: "other", Role: "query", Reference: "supplier-db", DataSource: "second-db", BindingRevision: "two"},
+		{Step: "write", Role: "sink", Reference: "warehouse", DataSource: "supplier-db", BindingRevision: "three"},
+	}, targets)
+	_, err = deploymentBindings(resolved.Pipeline, resolved)
+	require.ErrorIs(t, err, deploymentplan.ErrInvalid)
+	resolved.Resolutions[1].PipelineSlug = "another-pipeline"
+	_, err = deploymentBindings(authored, resolved)
+	require.ErrorIs(t, err, deploymentplan.ErrInvalid)
+	resolved.Resolutions[1].PipelineSlug = "sync"
+	resolved.Resolutions[1].DataSourceSlug = "supplier-db"
+	_, err = deploymentBindings(authored, resolved)
+	require.ErrorIs(t, err, deploymentplan.ErrInvalid)
+}
 
 func TestDeploymentPreviewDigestIncludesTargetFingerprints(t *testing.T) {
 	version := &pipelinesrepo.PipelineVersion{SpecHash: "fixture-version", PipelineSlug: "sync"}

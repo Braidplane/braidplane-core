@@ -46,11 +46,11 @@ func checkDelegatedGoogleGrantRefresh(t *testing.T, db *pgxpool.Pool, credential
 		tokenURL    = "https://oauth2.googleapis.com/token"
 		identityURL = "https://openidconnect.googleapis.com/v1/userinfo"
 		account     = "synthetic-bound-account"
-		role        = "google-grant-refresh-fixture"
 	)
 	ctx := t.Context()
 	provider := kind.String()
 	source := slug.Slug("delegated-" + strings.ReplaceAll(provider, "_", "-") + "-grant")
+	role := source.String() + "-refresh-fixture"
 	path := "/organizations/first/data-sources/" + source.String() + "/provider-grant/refresh"
 	args := fmt.Sprintf(`{"path":{"ds_slug":%q}}`, source)
 	const identityScope = "https://www.googleapis.com/auth/userinfo.email"

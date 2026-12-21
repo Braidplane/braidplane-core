@@ -172,11 +172,12 @@ INSERT INTO api_keys (id,organization_id,slug,name,token_hash,token_prefix,role_
 		pair = mint(t, current)
 		exec(t, "UPDATE api_keys SET revoked_at=now() WHERE id=15")
 		verifyInactive(t, pair, "first")
-		exec(t, `
-DELETE FROM api_keys WHERE id=15;
-INSERT INTO api_keys (id,organization_id,slug,name,token_hash,token_prefix,role_id)
-VALUES (115,10,'worker','Replacement','synthetic-replacement','synthetic',13);
-`)
+		exec(t, "DELETE FROM api_keys WHERE id=15")
+		const replacement = `INSERT INTO api_keys (id,organization_id,slug,name,token_hash,token_prefix,role_id)
+VALUES (115,10,$1,'Replacement','synthetic-replacement','synthetic',13)`
+		_, err = db.Exec(t.Context(), replacement, "worker")
+		require.True(t, postgres.IsUniqueViolation(err, "uq_api_keys_org_slug"), "%v", err)
+		exec(t, replacement, "new-worker")
 		_, err = svc.IssueMachineTokens(t.Context(), current.MachineClientCredentials, resource)
 		require.ErrorIs(t, err, mcpauthsvc.ErrInvalidClient)
 		verifyInactive(t, pair, "first")

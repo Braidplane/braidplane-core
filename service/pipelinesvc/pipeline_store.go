@@ -159,6 +159,10 @@ type PipelineStore interface {
 //
 // SourceRepo and SourceRef record reconcile provenance for audit, drift reporting, and replay.
 type ReconcileFromGitParams struct {
+	// Register imported refs in the spec transaction. A retired ref must
+	// reject the import before a new current version becomes visible.
+	syncRefs func(context.Context, *pipelinespec.Pipeline) error
+
 	PipelineDir          string
 	PipelineSlugs        []slug.Slug
 	SourceDataSourceSlug *slug.Slug
@@ -1357,8 +1361,12 @@ func (s *pipelineStore) ReconcileFromGit(
 				)
 			}
 
+			if params.syncRefs != nil {
+				if err := params.syncRefs(ctx, p.pipeline); err != nil {
+					return xerror.Wrapf("register reconciled pipeline data source refs for %s: %w", p.pipeline.Metadata.Slug, err)
+				}
+			}
 			result.Upserted++
-
 		}
 
 		existing, listErr := s.repo.ListSpecs(ctx, tx, orgSlug, projectSlug, model.ListRequest{})

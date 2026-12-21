@@ -164,6 +164,18 @@ func TestService_DataSourceRefBindingsIntegration(t *testing.T) {
 	)
 	require.NoError(t, err)
 	require.Equal(t, must.Slug("prod-users-postgres"), prodResolved.Pipeline.Steps[0].Query.DataSourceSlug)
+	require.Equal(t, must.Slug("users-source"), pipeline.Steps[0].Query.DataSourceSlug)
+	_, err = svc.UpsertEnvironmentBinding(ctx, orgA, project, pipeline.Metadata.Slug, "dev", "users-source",
+		model.UpsertDataSourceBinding{DataSourceSlug: "prod-users-postgres"}, model.UserEventActor("alice"))
+	require.NoError(t, err)
+	rebound, err := svc.ResolvePipelineDataSourceRefs(ctx, orgA, project, "dev", pipeline)
+	require.NoError(t, err)
+	require.Equal(t, must.Slug("users-source"), rebound.Resolutions[0].RefSlug)
+	require.Equal(t, prodResolved.Resolutions[0].DataSourceSlug, rebound.Resolutions[0].DataSourceSlug)
+	require.Equal(t, must.Slug("dev-users-postgres"), devResolved.Pipeline.Steps[0].Query.DataSourceSlug)
+	unchanged, err := svc.ResolvePipelineDataSourceRefs(ctx, orgA, project, "prod", pipeline)
+	require.NoError(t, err)
+	require.Equal(t, prodResolved, unchanged)
 
 	_, err = svc.GetEnvironmentBinding(ctx, orgB, project, pipeline.Metadata.Slug, must.Slug("prod"), must.Slug("users-source"))
 	require.ErrorIs(t, err, datasourcerefssvc.ErrDataSourceBindingNotFound)
@@ -355,6 +367,21 @@ func TestService_SyncPipelineDataSourceRefsIntegration(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, dataSourceSlug, resolved.Pipeline.Steps[0].Query.DataSourceSlug)
 	require.Equal(t, dataSourceSlug, resolved.Pipeline.Steps[1].Sink.DataSourceSlug)
+	require.Equal(t, refSlug, pipeline.Steps[0].Query.DataSourceSlug)
+	require.Equal(t, refSlug, pipeline.Steps[1].Sink.DataSourceSlug)
+
+	actor := model.UserEventActor("alice")
+	require.NoError(t, svc.DeleteDataSourceRef(ctx, org, project, pipeline.Metadata.Slug, refSlug, actor))
+	_, err = svc.SyncPipelineDataSourceRefs(ctx, org, project, pipeline, actor)
+	require.ErrorIs(t, err, datasourcerefssvc.ErrDataSourceRefSlugTaken)
+	_, err = svc.GetEnvironmentBinding(ctx, org, project, pipeline.Metadata.Slug, env, refSlug)
+	require.ErrorIs(t, err, datasourcerefssvc.ErrDataSourceBindingNotFound)
+	createdRef, err := svc.CreateDataSourceRef(ctx, org, project, pipeline.Metadata.Slug, model.NewDataSourceRef{
+		Name: refSlug.String(), DataSourceType: model.DataSourceTypePostgres,
+		RequiredCapabilities: []model.DataSourceRefCapability{model.DataSourceRefCapabilityPipelineSource},
+	}, actor)
+	require.NoError(t, err)
+	require.NotEqual(t, refSlug, createdRef.Slug)
 }
 
 func TestService_UpsertEnvironmentBindingRejectsIncompatibleTargetIntegration(t *testing.T) {

@@ -421,7 +421,12 @@ func checkIsolatedWebhookReplay(t *testing.T, db *pgxpool.Pool, stack *datasourc
 	apply(t, `UPDATE pipeline_versions SET spec_jsonb=$1 WHERE id=972`, compiledSpec)
 	apply(t, `UPDATE data_source_refs SET data_source_type='http' WHERE id=974`)
 	apply(t, `UPDATE data_source_bindings SET data_source_id=$1 WHERE data_source_ref_id=974`, sourceID)
-	apply(t, `UPDATE queries SET data_source_id=$1, data=jsonb_build_object('statement',$2::text) WHERE id=975`, sourceID,
+	apply(t, `WITH saved AS (
+		INSERT INTO queries (data_source_id,slug,name,data)
+		SELECT $1,slug,name,jsonb_build_object('statement',$2::text) FROM queries WHERE id=975 RETURNING id
+	)
+	INSERT INTO query_parameters (query_id,slug,name,data_type,is_required)
+	SELECT saved.id,p.slug,p.name,p.data_type,p.is_required FROM saved CROSS JOIN query_parameters p WHERE p.query_id=975`, sourceID,
 		`{"type":"http","method":"GET","path":"/first","query_params":{"count":"{{count}}"}}`)
 
 	cipher, err := crypto.NewAES256(make([]byte, 32))

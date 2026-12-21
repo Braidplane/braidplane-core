@@ -179,19 +179,21 @@ func (s *service) reconcilePipelineSnapshot(
 	gitSource *pipelinegit.Source,
 	pipelineDir string,
 ) (*ReconcilePipelinesResult, error) {
-	result, err := s.pipelineStore.ReconcileFromGit(
-		ctx,
-		orgSlug,
-		projectSlug,
-		gitSource.RepoStore,
-		ReconcileFromGitParams{
-			PipelineDir:       pipelineDir,
-			PipelineSlugs:     req.PipelineSlugs,
-			SourceRef:         gitSource.SourceRef,
-			LastAppliedCommit: gitSource.LastAppliedCommit,
-			DryRun:            req.DryRun,
-		},
-	)
+	params := ReconcileFromGitParams{
+		PipelineDir:       pipelineDir,
+		PipelineSlugs:     req.PipelineSlugs,
+		SourceRef:         gitSource.SourceRef,
+		LastAppliedCommit: gitSource.LastAppliedCommit,
+		DryRun:            req.DryRun,
+	}
+	if !req.DryRun {
+		params.syncRefs = func(ctx context.Context, pipeline *pipelinespec.Pipeline) error {
+			// Keep refs used by older deployed versions while registering new ones.
+			_, err := s.dataSourceRefResolver.SyncPipelineDataSourceRefs(ctx, orgSlug, projectSlug, pipeline, actor)
+			return err
+		}
+	}
+	result, err := s.pipelineStore.ReconcileFromGit(ctx, orgSlug, projectSlug, gitSource.RepoStore, params)
 	if err != nil {
 		return nil, err
 	}
@@ -209,20 +211,6 @@ func (s *service) reconcilePipelineSnapshot(
 		result,
 	)
 	if !req.DryRun {
-		for _, synced := range serviceResult.Synced {
-			version, err := s.pipelineStore.FindVersionBySpecHash(ctx, orgSlug, projectSlug, synced.PipelineSlug, synced.SpecHash)
-			if err != nil {
-				return serviceResult, xerror.Wrapf("load reconciled pipeline version: %w", err)
-			}
-			pipeline, err := pipelineFromJSON(version.SpecJSONB)
-			if err != nil {
-				return serviceResult, xerror.Wrapf("decode reconciled pipeline version: %w", err)
-			}
-			// Keep refs used by older deployed versions while making imported refs bindable.
-			if _, err := s.dataSourceRefResolver.SyncPipelineDataSourceRefs(ctx, orgSlug, projectSlug, pipeline, actor); err != nil {
-				return serviceResult, xerror.Wrapf("register reconciled pipeline data source refs: %w", err)
-			}
-		}
 		if err := s.recordReconcileEvents(ctx, orgSlug, projectSlug, actor, serviceResult); err != nil {
 			return serviceResult, xerror.Wrapf("record pipeline reconcile event: %w", err)
 		}

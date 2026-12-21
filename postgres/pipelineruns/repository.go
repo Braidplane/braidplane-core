@@ -339,6 +339,9 @@ func (r *repository) CreateRun(
 		if xerror.Is(err, sql.ErrNoRows) {
 			return nil, ErrOrganizationNotFound.With(err)
 		}
+		if postgres.IsUniqueViolation(err, "pipeline_runs_project_environment_id_run_slug_key") {
+			return nil, ErrRunSlugReserved.With(err)
+		}
 		return nil, mapRunWriteError(err)
 	}
 

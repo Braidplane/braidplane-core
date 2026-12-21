@@ -4126,6 +4126,13 @@ WHERE
             slug = sqlc.arg ('org_slug')
     )
     AND r.slug = sqlc.arg ('role_slug')
+    -- Older installations could reuse an archived role's slug. Never mix
+    -- permissions from several identities, even if all are now archived.
+    AND (r.deleted_at IS NULL OR NOT EXISTS (
+        SELECT 1 FROM roles other
+        WHERE other.organization_id = r.organization_id
+            AND other.slug = r.slug AND other.id <> r.id
+    ))
 ORDER BY p.resource, p.action;
 
 -- name: AddPermissionToRole :exec

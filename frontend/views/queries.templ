@@ -564,8 +564,8 @@ templ QueriesPageContent(dataSources []api.DataSource, selectedDataSource string
 													hx-select="#queries-workspace"
 													hx-swap="outerHTML show:none focus-scroll:false"
 													data-preserve-scroll
-													hx-confirm={ DestructiveConfirmation("Purge", "query", DestructiveResourceLabel(query.Name, string(query.Slug)), "This cannot be undone.") }
-													data-destructive-confirm={ DestructiveConfirmation("Purge", "query", DestructiveResourceLabel(query.Name, string(query.Slug)), "This cannot be undone.") }
+													hx-confirm={ DestructiveConfirmation("Purge", "query", DestructiveResourceLabel(query.Name, string(query.Slug)), "This cannot be undone. The query slug stays reserved.") }
+													data-destructive-confirm={ DestructiveConfirmation("Purge", "query", DestructiveResourceLabel(query.Name, string(query.Slug)), "This cannot be undone. The query slug stays reserved.") }
 												>
 													<button class="btn btn-error btn-outline btn-sm" type="submit">Purge</button>
 												</form>

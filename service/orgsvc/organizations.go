@@ -10,6 +10,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/organizations"
+	"github.com/Braidplane/braidplane-core/service/internal/slugcreate"
 )
 
 const adminRole = "admin"
@@ -47,38 +48,21 @@ func (s *service) CreateOrganization(
 		return nil, xerror.ValidationFailed().With(err)
 	}
 
-	orgSlug, err := newOrg.Slug.ValidateOrGenerate(newOrg.Name)
+	baseSlug, err := newOrg.Slug.ValidateOrGenerate(newOrg.Name)
 	if err != nil {
 		return nil, ErrInvalidOrgSlug.With(err)
 	}
 
-	// Check if slug exists and append suffix once if it does (single attempt)
 	var ret *model.Organization
 	txErr := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		// Pre-check if slug exists
-		if existingOrg, err := s.orgsRepo.FindBySlug(
-			ctx,
-			tx,
-			orgSlug,
-		); err == nil &&
-			existingOrg != nil {
-			// Slug exists, append suffix once
-			nextSlug, genErr := slug.WithRandomSuffix(orgSlug, 6)
-			if genErr != nil {
-				return xerror.Unexpected().With(genErr)
-			}
-			orgSlug = nextSlug
-		} else if err != nil && !xerror.Is(err, organizations.ErrNotFound) {
-			return xerror.Wrapf("check organization slug collision: %w", err)
-		}
-
-		org, err := s.orgsRepo.Create(ctx, tx, &organizations.CreateParams{
-			Name: newOrg.Name,
-			Slug: orgSlug,
-		})
+		org, err := slugcreate.Insert(ctx, tx, baseSlug, newOrg.Slug == "", organizations.ErrSlugAlreadyExists,
+			func(db postgres.DBTX, candidate slug.Slug) (*organizations.Organization, error) {
+				return s.orgsRepo.Create(ctx, db, &organizations.CreateParams{Name: newOrg.Name, Slug: candidate})
+			})
 		if err != nil {
 			return xerror.Wrapf("create organization: %w", err)
 		}
+		orgSlug := org.Slug
 		if err := s.admission.InitializeOrganization(ctx, orgSlug); err != nil {
 			return xerror.Wrapf("create organization admission: %w", err)
 		}

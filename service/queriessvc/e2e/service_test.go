@@ -1876,13 +1876,20 @@ func testPurgesSoftDeletedQueryAndExecutionHistory(t *testing.T, stack *testStac
 	)
 	require.ErrorIs(t, err, queriessvc.ErrQueryNotFound)
 
-	recreated, err := stack.queriesSvc.Create(ctx, orgSlug, dsSlug, model.SystemEventActor(), &queriessvc.CreateParams{
-		Name: "E2E Query Purge Recreated",
+	replacement := &queriessvc.CreateParams{
+		Name: querySlug.String(),
 		Slug: querySlug,
 		Data: []byte(`{"statement":"{\"type\":\"postgres\",\"sql\":\"SELECT 2 AS n\"}","timeout_seconds":30}`),
-	})
+	}
+	_, err = stack.queriesSvc.Create(ctx, orgSlug, dsSlug, model.SystemEventActor(), replacement)
+	require.ErrorIs(t, err, queriessvc.ErrSlugTaken)
+	replacement.Slug = ""
+	created, err := stack.queriesSvc.Create(ctx, orgSlug, dsSlug, model.SystemEventActor(), replacement)
 	require.NoError(t, err)
-	require.Equal(t, querySlug, recreated.Slug)
+	require.Regexp(t, "^"+querySlug.String()+"-[a-z0-9]{6}$", created.Slug)
+	require.Empty(t, replacement.Slug)
+	_, err = stack.queriesSvc.FindBySlug(ctx, orgSlug, dsSlug, querySlug)
+	require.ErrorIs(t, err, queriessvc.ErrQueryNotFound)
 }
 
 func testExecutionSummaryScopesOrganizationAndExcludesDeletedResources(t *testing.T, stack *testStack) {

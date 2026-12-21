@@ -416,6 +416,7 @@ func testSuccessfulCompletionRuntime(ctx context.Context, t *testing.T, pool *pg
 		Jitter:                true,
 		RetryableFailureKinds: []model.PipelineTriggerRetryFailureKind{model.PipelineTriggerRetryFailureKindDataSource, model.PipelineTriggerRetryFailureKindPlatform},
 	}
+	input.Slug = "retry-runtime-follow"
 	trigger, err = checker.CreatePipelineTrigger(ctx, org, project, environment, input, model.UserEventActor(actorSlug))
 	require.NoError(t, err)
 	closeUpstream(ctx, t, "retry-upstream")
@@ -568,6 +569,7 @@ func testSuccessfulCompletionRuntime(ctx context.Context, t *testing.T, pool *pg
 	require.Equal(t, model.PipelineTriggerRetryAttemptStatusSucceeded, diagnostics[0].Status)
 	require.Equal(t, input.Slug, diagnostics[0].TriggerSlug, "retry history survives trigger deletion")
 
+	input.Slug = "exhausted-runtime-follow"
 	trigger, err = checker.CreatePipelineTrigger(ctx, org, project, environment, input, model.UserEventActor(actorSlug))
 	require.NoError(t, err)
 	closeUpstream(ctx, t, "exhausted-upstream")

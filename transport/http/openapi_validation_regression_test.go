@@ -156,6 +156,64 @@ func TestRoleGrantRequestRejectsUnknownSelectors(t *testing.T) {
 	require.NoError(t, schema.Components.Schemas["RoleGrant"].Value.VisitJSON(grant))
 }
 
+func TestResourceUpdatesExcludeSlugs(t *testing.T) {
+	t.Parallel()
+	schema, err := openapi3.NewLoader().LoadFromFile("../../api-schema/schema.yml")
+	require.NoError(t, err)
+	for _, name := range []string{
+		"UpdateUserProfile", "UpdateOrganization", "UpdateProject", "UpdateEnvironment", "UpdateOrgRole",
+		"UpdateAPIKey", "UpdatePersonalAccessToken", "UpdateDataSourceRequest", "UpdateDataSourceRef",
+		"UpdateQuery", "UpdateODCSContract", "UpdatePipeline", "SavePipelineDraftRequest",
+		"PipelineMetadataUpdate", "UpdatePipelineTrigger", "UpdateAlertDestination", "UpdateAlertPolicy",
+	} {
+		t.Run(name, func(t *testing.T) {
+			definition := schema.Components.Schemas[name].Value
+			require.NotContains(t, definition.Properties, "slug")
+			require.NotNil(t, definition.AdditionalProperties.Has)
+			require.False(t, *definition.AdditionalProperties.Has)
+		})
+	}
+	validator, err := NewOpenAPIRequestValidator(schema)
+	require.NoError(t, err)
+	app := fiber.New()
+	app.Use(validator)
+	app.Put("/*", func(c fiber.Ctx) error { return c.SendStatus(http.StatusOK) })
+	const path = "/api/organizations/acme/projects/ops/pipelines/daily"
+	for _, route := range []string{path, path + "/draft"} {
+		metadata := map[string]any{"name": "New label"}
+		body := map[string]any{"spec": map[string]any{
+			"metadata": metadata,
+			"steps": []any{map[string]any{
+				"kind": "query", "slug": "read",
+				"query": map[string]any{"data_source_ref": "pricing", "operation_type": "sql", "operation_ref": "orders"},
+			}},
+		}}
+		check := func(status int) {
+			t.Helper()
+			resp, err := app.Test(jsonRequest(t, http.MethodPut, route, body))
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+			require.Equal(t, status, resp.StatusCode, route)
+		}
+		check(http.StatusOK)
+		metadata["slug"] = "tomorrow"
+		check(http.StatusBadRequest)
+	}
+}
+
+func TestPipelineUpdateUsesOnlyTheRouteSlug(t *testing.T) {
+	t.Parallel()
+	const body = `{"spec":{"metadata":{"name":"New label"},"steps":[]}}`
+	got, err := pipelineFromUpdateBodyPermissive([]byte(body), "daily")
+	require.NoError(t, err)
+	require.Equal(t, "daily", got.Metadata.Slug.String())
+	require.Equal(t, "New label", got.Metadata.Name)
+	for _, metadata := range []string{`{"slug":"daily"}`, `{"slug":"different"}`, `{"Slug":null}`, `null`} {
+		_, err := rawUpdatePipelineSpecFromBody([]byte(`{"spec":{"metadata":`+metadata+`}}`), "daily")
+		require.Error(t, err, metadata)
+	}
+}
+
 func TestPipelineValidationRequestRejectsEmptySteps(t *testing.T) {
 	t.Parallel()
 	schema, err := openapi3.NewLoader().LoadFromFile("../../api-schema/schema.yml")

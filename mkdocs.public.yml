@@ -93,6 +93,7 @@ nav:
           - Opaque file archive: examples/opaque-file-archive.md
   - API:
       - Reference: api/index.md
+      - Resource slugs: api/resource-slugs.md
       - Public Beta API contract: api/alpha.md
       - MCP tools: api/mcp-tools.md
       - Authorization matrix: api/authorization-matrix.md

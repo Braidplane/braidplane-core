@@ -16,6 +16,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
+	"github.com/Braidplane/braidplane-core/postgres"
 	authstore "github.com/Braidplane/braidplane-core/postgres/authorization"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	transport "github.com/Braidplane/braidplane-core/transport/http"
@@ -166,19 +167,24 @@ INSERT INTO api_keys(id,organization_id,name,slug,token_hash,token_prefix,role_i
 	check("tenant", "target", false)
 	machine = false
 	check("tenant", "target", true)
-	// Replace the authorized role after Can returns but before the handler reads it.
+	// Remove the role after Can returns but before the handler reads it.
 	hook.next = func() {
-		exec("DELETE FROM roles WHERE id=203; INSERT INTO roles(id,organization_id,name,slug) VALUES(205,101,'Replacement','target')")
+		exec("DELETE FROM roles WHERE id=203")
+		_, err := pool.Exec(ctx, "INSERT INTO roles(id,organization_id,name,slug) VALUES(205,101,'Replacement','target')")
+		require.True(t, postgres.IsUniqueViolation(err, "uq_organization_role_slug"), "%v", err)
+		exec("INSERT INTO roles(id,organization_id,name,slug) VALUES(205,101,'Replacement','replacement')")
 	}
 	resp, err := app.Test(httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/organizations/tenant/roles/target", nil))
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
 	require.Equal(t, http.StatusForbidden, resp.StatusCode)
 	check("tenant", "target", false)
+	check("tenant", "replacement", false)
 	require.NoError(t, svc.RevokeRoleGrant(ctx, "tenant", memberGrant.Slug, actor))
+	memberGrant.Target.Slug = "replacement"
 	_, err = svc.CreateRoleGrant(ctx, "tenant", actor, memberGrant.NewRoleGrant)
 	require.NoError(t, err)
-	check("tenant", "target", true)
+	check("tenant", "replacement", true)
 	exec("DELETE FROM role_permissions WHERE role_id=202")
-	check("tenant", "target", false)
+	check("tenant", "replacement", false)
 }

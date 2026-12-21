@@ -1408,8 +1408,8 @@ func TestRouter_HandleOrganizationProjectsPage_RendersProjects(t *testing.T) {
 				require.NotContains(t, string(body), "Unused DB")
 			}
 			if tt.section == "settings" {
-				require.Contains(t, string(body), `hx-confirm="Delete project &#34;Default project (default)&#34;? Project deletion is permanent and removes project-owned resources."`)
-				require.Contains(t, string(body), `data-destructive-confirm="Delete project &#34;Default project (default)&#34;? Project deletion is permanent and removes project-owned resources."`)
+				require.Contains(t, string(body), `hx-confirm="Delete project &#34;Default project (default)&#34;? This permanently deletes the project and its resources. The project slug stays reserved."`)
+				require.Contains(t, string(body), `data-destructive-confirm="Delete project &#34;Default project (default)&#34;? This permanently deletes the project and its resources. The project slug stays reserved."`)
 			}
 		})
 	}

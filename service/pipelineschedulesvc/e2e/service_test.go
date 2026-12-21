@@ -109,8 +109,9 @@ func TestService_DispatchDueScheduleEnqueuesFireThenExecutionCreatesRunEventAndC
 			Credential: &credentialssvc.CredentialMetadata{Status: credentialssvc.CredentialStatusActive},
 		}, nil
 	}}
+	pipelineSlug := must.Slug("scheduled-users")
 	resolver := noopScheduleE2EPipelineRuntimeResolver{resolutions: []model.ResolvedPipelineDataSourceRef{
-		{RefSlug: "warehouse", DataSourceSlug: "warehouse", BindingRevision: "fixture-binding"},
+		{PipelineSlug: pipelineSlug, RefSlug: "warehouse", DataSourceSlug: "warehouse", BindingRevision: "fixture-binding"},
 	}}
 	proofLinks := &scheduleProofLinks{LifecycleRepository: newTestProofLinks()}
 	pipelineSvc := newScheduleE2EPipelineServiceWithQueryExecutor(t, pool, txm, store, eventProducer, queryExecutor, sourceService, resolver, proofLinks)
@@ -136,7 +137,6 @@ func TestService_DispatchDueScheduleEnqueuesFireThenExecutionCreatesRunEventAndC
 	userSlug := must.Slug(fmt.Sprintf("schedule-dispatch-user-%d", unique))
 	projectSlug := must.Slug("default")
 	environmentSlug := must.Slug("scheduled")
-	pipelineSlug := must.Slug("scheduled-users")
 	triggerSlug := must.Slug("daily-users")
 	now := time.Date(2026, time.June, 9, 7, 0, 0, 0, time.UTC)
 	seedScheduleE2EProjectEnvironment(t, pool, stack, userSlug, orgSlug, projectSlug, environmentSlug)

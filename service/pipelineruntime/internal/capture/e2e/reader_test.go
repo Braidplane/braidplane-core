@@ -104,8 +104,13 @@ func seedReader(t *testing.T, pool *pgxpool.Pool, txm postgres.TransactionManage
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	f := tenantfixture.SeedPipelineBoundary(t, tx, true)
+	// Keep the source named like the authored ref, but bind a different source.
 	var org int32
-	require.NoError(t, tx.QueryRow(ctx, "UPDATE data_sources SET is_active=true WHERE id=$1 RETURNING organization_id", f.Source[0]).Scan(&org))
+	require.NoError(t, tx.QueryRow(ctx, `INSERT INTO data_sources(organization_id,credential_id,slug,name,type,config,is_active)
+		SELECT organization_id,credential_id,'physical-source','Physical',type,config,true FROM data_sources WHERE id=$1
+		RETURNING id,organization_id`, f.Source[0]).Scan(&f.Source[0], &org))
+	_, err = tx.Exec(ctx, "UPDATE data_source_bindings SET data_source_id=$1 WHERE id=$2", f.Source[0], f.Binding)
+	require.NoError(t, err)
 	require.NoError(t, tx.Commit(ctx))
 	owner := postgrescapture.Owner{
 		OrganizationID: org, ProjectEnvironmentID: int64(f.Enabled), PipelineVersionID: f.Versions[0],

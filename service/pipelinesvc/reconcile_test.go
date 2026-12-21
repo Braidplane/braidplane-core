@@ -14,7 +14,6 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
-	pipelinesrepo "github.com/Braidplane/braidplane-core/postgres/pipelines"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 )
@@ -197,9 +196,6 @@ func TestService_ReconcilePipelines_EmitsEventsForPersistedPipelineChanges(t *te
 		proofLinks:            newTestProofLinks(),
 		dataSourceRefResolver: &fakeDataSourceRefResolver{},
 		pipelineStore: &fakeServicePipelineStore{
-			findVersionBySpecHashFn: func(_ context.Context, _, _, pipelineSlug slug.Slug, hash string) (*pipelinesrepo.PipelineVersion, error) {
-				return &pipelinesrepo.PipelineVersion{SpecHash: hash, SpecJSONB: mustMarshalPipelineForMergeTest(t, testPipelineSpecWithSlug(pipelineSlug))}, nil
-			},
 			reconcileFromGitFn: func(
 				context.Context,
 				slug.Slug,
@@ -367,9 +363,6 @@ func TestService_ReconcilePipelines_ReturnsEventEnqueueError(t *testing.T) {
 		proofLinks:            newTestProofLinks(),
 		dataSourceRefResolver: &fakeDataSourceRefResolver{},
 		pipelineStore: &fakeServicePipelineStore{
-			findVersionBySpecHashFn: func(_ context.Context, _, _, pipelineSlug slug.Slug, hash string) (*pipelinesrepo.PipelineVersion, error) {
-				return &pipelinesrepo.PipelineVersion{SpecHash: hash, SpecJSONB: mustMarshalPipelineForMergeTest(t, testPipelineSpecWithSlug(pipelineSlug))}, nil
-			},
 			reconcileFromGitFn: func(
 				context.Context,
 				slug.Slug,
@@ -506,16 +499,18 @@ func TestService_ReconcilePipelinesRegistersImportedRefsBeforeDeployment(t *test
 			resolver := &fakeDataSourceRefResolver{syncErr: tc.syncErr}
 			pipeline := testPipelineSpecWithSlug(pipelineSlug)
 			store := &fakeServicePipelineStore{
-				reconcileFromGitFn: func(context.Context, slug.Slug, slug.Slug, repostore.RepoStore, ReconcileFromGitParams) (*ReconcileFromGitResult, error) {
-					return &ReconcileFromGitResult{Synced: 1, SyncedPipelines: []ReconcileFromGitSynced{{PipelineSlug: pipelineSlug.String(), SpecHash: "imported-version"}}}, nil
-				},
-				findVersionBySpecHashFn: func(_ context.Context, gotOrg, gotProject, gotPipeline slug.Slug, hash string) (*pipelinesrepo.PipelineVersion, error) {
-					require.False(t, tc.dryRun)
+				reconcileFromGitFn: func(ctx context.Context, gotOrg, gotProject slug.Slug, _ repostore.RepoStore, params ReconcileFromGitParams) (*ReconcileFromGitResult, error) {
 					require.Equal(t, org, gotOrg)
 					require.Equal(t, project, gotProject)
-					require.Equal(t, pipelineSlug, gotPipeline)
-					require.Equal(t, "imported-version", hash)
-					return &pipelinesrepo.PipelineVersion{SpecHash: hash, SpecJSONB: mustMarshalPipelineForMergeTest(t, pipeline)}, tc.versionErr
+					if tc.versionErr != nil {
+						return nil, tc.versionErr
+					}
+					if !params.DryRun {
+						if err := params.syncRefs(ctx, pipeline); err != nil {
+							return nil, err
+						}
+					}
+					return &ReconcileFromGitResult{Synced: 1, SyncedPipelines: []ReconcileFromGitSynced{{PipelineSlug: pipelineSlug.String(), SpecHash: "imported-version"}}}, nil
 				},
 			}
 			svc := &service{
@@ -526,11 +521,12 @@ func TestService_ReconcilePipelinesRegistersImportedRefsBeforeDeployment(t *test
 				txm: &recordingPipelineGitTxManager{}, eventProducer: eventtest.NewProducer(&fakePipelineEventRecorder{}),
 			}
 			got, err := svc.ReconcilePipelines(context.Background(), org, project, must.Slug("alice"), actor, ReconcilePipelinesRequest{DryRun: tc.dryRun})
-			require.NotNil(t, got)
 			if tc.versionErr != nil || tc.syncErr != nil {
 				require.Error(t, err)
+				require.Nil(t, got)
 			} else {
 				require.NoError(t, err)
+				require.NotNil(t, got)
 			}
 			require.Equal(t, tc.wantSync, resolver.syncCalls)
 			require.Zero(t, resolver.reconcileCalls, "apply must retain references used by deployed versions")

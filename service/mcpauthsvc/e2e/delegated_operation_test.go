@@ -152,6 +152,7 @@ func TestDelegatedCoreOperations(t *testing.T) {
 ALTER SEQUENCE roles_id_seq RESTART WITH 100000;
 ALTER SEQUENCE credentials_id_seq RESTART WITH 100000;
 ALTER SEQUENCE data_sources_id_seq RESTART WITH 100000;
+ALTER SEQUENCE queries_id_seq RESTART WITH 100000;
 ALTER SEQUENCE projects_id_seq RESTART WITH 100000;
 ALTER SEQUENCE pipeline_specs_id_seq RESTART WITH 100000;
 ALTER SEQUENCE environments_id_seq RESTART WITH 100000;
@@ -960,7 +961,8 @@ VALUES (6241,$1,'organization-creator@example.test','user',now())`, organization
 			require.Contains(t, result, fmt.Sprintf(`"slug":%q`, fixture.slug))
 		}
 		call := newMCPFixtureCallForVersion(t, server, tokens, "2026-07-28")
-		collision := mcpStructuredResult(t, call(writer, tool, `{"body":{"name":"MCP collision fixture","slug":"first"}}`, http.StatusOK))
+		requireMCPErrorCode(t, call(writer, tool, `{"body":{"name":"MCP collision fixture","slug":"first"}}`, http.StatusOK), "CONFLICT")
+		collision := mcpStructuredResult(t, call(writer, tool, `{"body":{"name":"First"}}`, http.StatusOK))
 		var organization api.Organization
 		require.NoError(t, json.Unmarshal([]byte(collision), &organization))
 		require.Regexp(t, `^first-[a-z0-9]{6}$`, organization.Slug)

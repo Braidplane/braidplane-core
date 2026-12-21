@@ -15145,7 +15145,7 @@ type PipelineMetadata struct {
 	Slug Slug `json:"slug"`
 }
 
-// PipelineMetadataUpdate Mutable pipeline metadata for update operations.
+// PipelineMetadataUpdate Omit the slug when updating a pipeline or saving a draft. The URL identifies the pipeline.
 type PipelineMetadataUpdate struct {
 	// Name Human-readable display name
 	//
@@ -31465,7 +31465,7 @@ type ClientInterface interface {
 
 	// CreateOrganizationWithBody Create an organization
 	//
-	// Creates a new organization with default roles and environments. The authenticated user becomes its admin. Use the slug returned by Core. Core may append a suffix if the requested or generated slug is taken. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
+	// Creates a new organization with default roles and environments. The authenticated user becomes its admin. A reserved slug returns HTTP 409. If you omit the slug, Core may add a suffix to the generated slug. Use the slug returned by Core. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31474,7 +31474,7 @@ type ClientInterface interface {
 
 	// CreateOrganization Create an organization
 	//
-	// Creates a new organization with default roles and environments. The authenticated user becomes its admin. Use the slug returned by Core. Core may append a suffix if the requested or generated slug is taken. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
+	// Creates a new organization with default roles and environments. The authenticated user becomes its admin. A reserved slug returns HTTP 409. If you omit the slug, Core may add a suffix to the generated slug. Use the slug returned by Core. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -31483,7 +31483,7 @@ type ClientInterface interface {
 
 	// DeleteOrganizationWithBody Delete an organization
 	//
-	// Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
+	// Permanently removes the organization, its memberships and settings. Its slug stays reserved across the installation. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31492,7 +31492,7 @@ type ClientInterface interface {
 
 	// DeleteOrganization Delete an organization
 	//
-	// Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
+	// Permanently removes the organization, its memberships and settings. Its slug stays reserved across the installation. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -31558,7 +31558,7 @@ type ClientInterface interface {
 
 	// DeleteAlertDestination Delete an alert destination
 	//
-	// Deletes an alert destination and removes policy bindings to it. Existing notification records remain unchanged.
+	// Deletes an alert destination and removes policy bindings to it. The slug stays reserved in this organization. Existing notification records remain unchanged.
 	//
 	// Corresponds with DELETE /organizations/{slug}/alert-destinations/{alert_destination_slug} (the `DeleteAlertDestination` operationId).
 	DeleteAlertDestination(ctx context.Context, slug SlugParam, alertDestinationSlug AlertDestinationSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -31622,7 +31622,7 @@ type ClientInterface interface {
 
 	// DeleteAlertPolicy Delete an alert policy
 	//
-	// Deletes an alert policy. Notification records selected by previous policy evaluations remain durable records.
+	// Deletes an alert policy. The slug stays reserved in this organization. Notification records selected by previous policy evaluations remain durable records.
 	//
 	// Corresponds with DELETE /organizations/{slug}/alert-policies/{alert_policy_slug} (the `DeleteAlertPolicy` operationId).
 	DeleteAlertPolicy(ctx context.Context, slug SlugParam, alertPolicySlug AlertPolicySlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -31718,7 +31718,7 @@ type ClientInterface interface {
 
 	// DeleteRevokedAPIKey Delete a revoked API key
 	//
-	// Permanently deletes revoked API key metadata for an organization. This remains session-only. Active API keys must be revoked before deletion. Raw tokens and token hashes are never returned.
+	// Permanently deletes revoked API key metadata for an organization. The slug stays reserved in this organization. This remains session-only. Active API keys must be revoked before deletion. Raw tokens and token hashes are never returned.
 	//
 	// Corresponds with POST /organizations/{slug}/api-keys/{api_key_slug}/delete (the `DeleteRevokedAPIKey` operationId).
 	DeleteRevokedAPIKey(ctx context.Context, slug SlugParam, apiKeySlug APIKeySlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -32197,7 +32197,7 @@ type ClientInterface interface {
 
 	// PurgeQuery Permanently purge a deleted query
 	//
-	// Permanently deletes a soft-deleted query and its execution history. Active queries must be soft-deleted before purge.
+	// Permanently deletes an archived query and its execution history. The data source keeps the query slug reserved.
 	//
 	// Corresponds with DELETE /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/purge (the `PurgeQuery` operationId).
 	PurgeQuery(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, querySlug QuerySlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -32292,7 +32292,7 @@ type ClientInterface interface {
 
 	// DeleteEnvironment Delete an environment
 	//
-	// Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects. Revokes stored secret credentials for the environment. Protected environments require the environment slug as confirmation.
+	// Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects. The environment slug stays reserved in the organization. Revokes stored secret credentials for the environment. Protected environments require the environment slug as confirmation.
 	//
 	// Corresponds with DELETE /organizations/{slug}/environments/{environment_slug} (the `DeleteEnvironment` operationId).
 	DeleteEnvironment(ctx context.Context, slug SlugParam, environmentSlug EnvironmentSlugParam, params *DeleteEnvironmentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -32711,7 +32711,7 @@ type ClientInterface interface {
 
 	// DeleteProject Delete a project
 	//
-	// Permanently deletes a project and its owned project-scoped resources. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git remotes with static credentials, saved GitHub App repositories with an active installation, and saved GitLab repositories attached to a verified organization connection with API and Git write access.
+	// Permanently deletes a project and its owned project-scoped resources. The project slug stays reserved in the organization. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git remotes with static credentials, saved GitHub App repositories with an active installation, and saved GitLab repositories attached to a verified organization connection with API and Git write access.
 	//
 	// Corresponds with DELETE /organizations/{slug}/projects/{project_slug} (the `DeleteProject` operationId).
 	DeleteProject(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, params *DeleteProjectParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -32978,7 +32978,7 @@ type ClientInterface interface {
 
 	// DeletePipelineTrigger Delete pipeline trigger
 	//
-	// Deletes one environment-scoped trigger and its schedule fires, webhook deliveries, and directly attached retry attempts. Revokes webhook credentials and marks retained completion trigger revisions as revoked.
+	// Deletes one environment-scoped trigger and its schedule fires, webhook deliveries, and directly attached retry attempts. Revokes webhook credentials and marks retained completion trigger revisions as revoked. The trigger slug stays reserved in this project and environment.
 	//
 	// Corresponds with DELETE /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug} (the `DeletePipelineTrigger` operationId).
 	DeletePipelineTrigger(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -33601,7 +33601,7 @@ type ClientInterface interface {
 
 	// DeleteDataSourceRef Delete a logical data source ref
 	//
-	// Deletes a pipeline-scoped logical data source reference and its environment bindings.
+	// Deletes a pipeline-scoped logical data source reference and its environment bindings. The slug stays reserved in this pipeline. To switch sources, update the binding instead.
 	//
 	// Corresponds with DELETE /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/data-source-refs/{data_source_ref_slug} (the `DeleteDataSourceRef` operationId).
 	DeleteDataSourceRef(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, dataSourceRefSlug DataSourceRefSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -34005,7 +34005,7 @@ type ClientInterface interface {
 
 	// DeleteRole Archive a role
 	//
-	// Archives a custom role with a required audit record. Delegated users and machines need write consent and delete permission on the selected role. The default role is protected. Archived roles are unavailable for normal role reads, updates, assignments, and authorization until restored.
+	// Archives a custom role with a required audit record. Delegated users and machines need write consent and delete permission on the selected role. The default role is protected. Archived roles are unavailable for normal role reads, updates, assignments, and authorization until restored. Their slugs stay reserved.
 	//
 	// Corresponds with DELETE /organizations/{slug}/roles/{role_slug} (the `DeleteRole` operationId).
 	DeleteRole(ctx context.Context, slug SlugParam, roleSlug RoleSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -34281,7 +34281,7 @@ type ClientInterface interface {
 
 	// DeleteRevokedPersonalAccessToken Delete a revoked personal access token
 	//
-	// Permanently deletes revoked personal access token metadata owned by the authenticated session user. This remains session-only. Active tokens must be revoked before deletion. Raw tokens and token hashes are never returned.
+	// Permanently deletes revoked personal access token metadata owned by the authenticated session user. The slug stays reserved for this account. This remains session-only. Active tokens must be revoked before deletion. Raw tokens and token hashes are never returned.
 	//
 	// Corresponds with POST /users/profile/personal-access-tokens/{pat_slug}/delete (the `DeleteRevokedPersonalAccessToken` operationId).
 	DeleteRevokedPersonalAccessToken(ctx context.Context, patSlug PATSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -34816,7 +34816,7 @@ func (c *Client) ListOrganizations(ctx context.Context, params *ListOrganization
 
 // CreateOrganizationWithBody Create an organization
 //
-// Creates a new organization with default roles and environments. The authenticated user becomes its admin. Use the slug returned by Core. Core may append a suffix if the requested or generated slug is taken. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
+// Creates a new organization with default roles and environments. The authenticated user becomes its admin. A reserved slug returns HTTP 409. If you omit the slug, Core may add a suffix to the generated slug. Use the slug returned by Core. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
 //
 // Takes any type of body and a specified content type.
 //
@@ -34835,7 +34835,7 @@ func (c *Client) CreateOrganizationWithBody(ctx context.Context, contentType str
 
 // CreateOrganization Create an organization
 //
-// Creates a new organization with default roles and environments. The authenticated user becomes its admin. Use the slug returned by Core. Core may append a suffix if the requested or generated slug is taken. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
+// Creates a new organization with default roles and environments. The authenticated user becomes its admin. A reserved slug returns HTTP 409. If you omit the slug, Core may add a suffix to the generated slug. Use the slug returned by Core. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -34854,7 +34854,7 @@ func (c *Client) CreateOrganization(ctx context.Context, body CreateOrganization
 
 // DeleteOrganizationWithBody Delete an organization
 //
-// Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
+// Permanently removes the organization, its memberships and settings. Its slug stays reserved across the installation. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
 //
 // Takes any type of body and a specified content type.
 //
@@ -34873,7 +34873,7 @@ func (c *Client) DeleteOrganizationWithBody(ctx context.Context, slug SlugParam,
 
 // DeleteOrganization Delete an organization
 //
-// Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
+// Permanently removes the organization, its memberships and settings. Its slug stays reserved across the installation. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -35019,7 +35019,7 @@ func (c *Client) CreateAlertDestination(ctx context.Context, slug SlugParam, bod
 
 // DeleteAlertDestination Delete an alert destination
 //
-// Deletes an alert destination and removes policy bindings to it. Existing notification records remain unchanged.
+// Deletes an alert destination and removes policy bindings to it. The slug stays reserved in this organization. Existing notification records remain unchanged.
 //
 // Corresponds with DELETE /organizations/{slug}/alert-destinations/{alert_destination_slug} (the `DeleteAlertDestination` operationId).
 func (c *Client) DeleteAlertDestination(ctx context.Context, slug SlugParam, alertDestinationSlug AlertDestinationSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -35163,7 +35163,7 @@ func (c *Client) CreateAlertPolicy(ctx context.Context, slug SlugParam, body Cre
 
 // DeleteAlertPolicy Delete an alert policy
 //
-// Deletes an alert policy. Notification records selected by previous policy evaluations remain durable records.
+// Deletes an alert policy. The slug stays reserved in this organization. Notification records selected by previous policy evaluations remain durable records.
 //
 // Corresponds with DELETE /organizations/{slug}/alert-policies/{alert_policy_slug} (the `DeleteAlertPolicy` operationId).
 func (c *Client) DeleteAlertPolicy(ctx context.Context, slug SlugParam, alertPolicySlug AlertPolicySlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -35379,7 +35379,7 @@ func (c *Client) UpdateAPIKey(ctx context.Context, slug SlugParam, apiKeySlug AP
 
 // DeleteRevokedAPIKey Delete a revoked API key
 //
-// Permanently deletes revoked API key metadata for an organization. This remains session-only. Active API keys must be revoked before deletion. Raw tokens and token hashes are never returned.
+// Permanently deletes revoked API key metadata for an organization. The slug stays reserved in this organization. This remains session-only. Active API keys must be revoked before deletion. Raw tokens and token hashes are never returned.
 //
 // Corresponds with POST /organizations/{slug}/api-keys/{api_key_slug}/delete (the `DeleteRevokedAPIKey` operationId).
 func (c *Client) DeleteRevokedAPIKey(ctx context.Context, slug SlugParam, apiKeySlug APIKeySlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -36448,7 +36448,7 @@ func (c *Client) GetQueryExecution(ctx context.Context, slug SlugParam, dsSlug D
 
 // PurgeQuery Permanently purge a deleted query
 //
-// Permanently deletes a soft-deleted query and its execution history. Active queries must be soft-deleted before purge.
+// Permanently deletes an archived query and its execution history. The data source keeps the query slug reserved.
 //
 // Corresponds with DELETE /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/purge (the `PurgeQuery` operationId).
 func (c *Client) PurgeQuery(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, querySlug QuerySlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -36673,7 +36673,7 @@ func (c *Client) CreateEnvironment(ctx context.Context, slug SlugParam, body Cre
 
 // DeleteEnvironment Delete an environment
 //
-// Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects. Revokes stored secret credentials for the environment. Protected environments require the environment slug as confirmation.
+// Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects. The environment slug stays reserved in the organization. Revokes stored secret credentials for the environment. Protected environments require the environment slug as confirmation.
 //
 // Corresponds with DELETE /organizations/{slug}/environments/{environment_slug} (the `DeleteEnvironment` operationId).
 func (c *Client) DeleteEnvironment(ctx context.Context, slug SlugParam, environmentSlug EnvironmentSlugParam, params *DeleteEnvironmentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -37642,7 +37642,7 @@ func (c *Client) CreateProject(ctx context.Context, slug SlugParam, body CreateP
 
 // DeleteProject Delete a project
 //
-// Permanently deletes a project and its owned project-scoped resources. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git remotes with static credentials, saved GitHub App repositories with an active installation, and saved GitLab repositories attached to a verified organization connection with API and Git write access.
+// Permanently deletes a project and its owned project-scoped resources. The project slug stays reserved in the organization. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git remotes with static credentials, saved GitHub App repositories with an active installation, and saved GitLab repositories attached to a verified organization connection with API and Git write access.
 //
 // Corresponds with DELETE /organizations/{slug}/projects/{project_slug} (the `DeleteProject` operationId).
 func (c *Client) DeleteProject(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, params *DeleteProjectParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -38229,7 +38229,7 @@ func (c *Client) CreatePipelineTrigger(ctx context.Context, slug SlugParam, proj
 
 // DeletePipelineTrigger Delete pipeline trigger
 //
-// Deletes one environment-scoped trigger and its schedule fires, webhook deliveries, and directly attached retry attempts. Revokes webhook credentials and marks retained completion trigger revisions as revoked.
+// Deletes one environment-scoped trigger and its schedule fires, webhook deliveries, and directly attached retry attempts. Revokes webhook credentials and marks retained completion trigger revisions as revoked. The trigger slug stays reserved in this project and environment.
 //
 // Corresponds with DELETE /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug} (the `DeletePipelineTrigger` operationId).
 func (c *Client) DeletePipelineTrigger(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -39582,7 +39582,7 @@ func (c *Client) CreateDataSourceRef(ctx context.Context, slug SlugParam, projec
 
 // DeleteDataSourceRef Delete a logical data source ref
 //
-// Deletes a pipeline-scoped logical data source reference and its environment bindings.
+// Deletes a pipeline-scoped logical data source reference and its environment bindings. The slug stays reserved in this pipeline. To switch sources, update the binding instead.
 //
 // Corresponds with DELETE /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/data-source-refs/{data_source_ref_slug} (the `DeleteDataSourceRef` operationId).
 func (c *Client) DeleteDataSourceRef(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, dataSourceRefSlug DataSourceRefSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -40446,7 +40446,7 @@ func (c *Client) CreateRole(ctx context.Context, slug SlugParam, body CreateRole
 
 // DeleteRole Archive a role
 //
-// Archives a custom role with a required audit record. Delegated users and machines need write consent and delete permission on the selected role. The default role is protected. Archived roles are unavailable for normal role reads, updates, assignments, and authorization until restored.
+// Archives a custom role with a required audit record. Delegated users and machines need write consent and delete permission on the selected role. The default role is protected. Archived roles are unavailable for normal role reads, updates, assignments, and authorization until restored. Their slugs stay reserved.
 //
 // Corresponds with DELETE /organizations/{slug}/roles/{role_slug} (the `DeleteRole` operationId).
 func (c *Client) DeleteRole(ctx context.Context, slug SlugParam, roleSlug RoleSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -41062,7 +41062,7 @@ func (c *Client) UpdatePersonalAccessToken(ctx context.Context, patSlug PATSlugP
 
 // DeleteRevokedPersonalAccessToken Delete a revoked personal access token
 //
-// Permanently deletes revoked personal access token metadata owned by the authenticated session user. This remains session-only. Active tokens must be revoked before deletion. Raw tokens and token hashes are never returned.
+// Permanently deletes revoked personal access token metadata owned by the authenticated session user. The slug stays reserved for this account. This remains session-only. Active tokens must be revoked before deletion. Raw tokens and token hashes are never returned.
 //
 // Corresponds with POST /users/profile/personal-access-tokens/{pat_slug}/delete (the `DeleteRevokedPersonalAccessToken` operationId).
 func (c *Client) DeleteRevokedPersonalAccessToken(ctx context.Context, patSlug PATSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -58611,7 +58611,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateOrganizationWithBodyWithResponse Create an organization
 	//
-	// Creates a new organization with default roles and environments. The authenticated user becomes its admin. Use the slug returned by Core. Core may append a suffix if the requested or generated slug is taken. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
+	// Creates a new organization with default roles and environments. The authenticated user becomes its admin. A reserved slug returns HTTP 409. If you omit the slug, Core may add a suffix to the generated slug. Use the slug returned by Core. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58620,7 +58620,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateOrganizationWithResponse Create an organization
 	//
-	// Creates a new organization with default roles and environments. The authenticated user becomes its admin. Use the slug returned by Core. Core may append a suffix if the requested or generated slug is taken. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
+	// Creates a new organization with default roles and environments. The authenticated user becomes its admin. A reserved slug returns HTTP 409. If you omit the slug, Core may add a suffix to the generated slug. Use the slug returned by Core. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58629,7 +58629,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteOrganizationWithBodyWithResponse Delete an organization
 	//
-	// Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
+	// Permanently removes the organization, its memberships and settings. Its slug stays reserved across the installation. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58638,7 +58638,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteOrganizationWithResponse Delete an organization
 	//
-	// Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
+	// Permanently removes the organization, its memberships and settings. Its slug stays reserved across the installation. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58710,7 +58710,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteAlertDestinationWithResponse Delete an alert destination
 	//
-	// Deletes an alert destination and removes policy bindings to it. Existing notification records remain unchanged.
+	// Deletes an alert destination and removes policy bindings to it. The slug stays reserved in this organization. Existing notification records remain unchanged.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -58782,7 +58782,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteAlertPolicyWithResponse Delete an alert policy
 	//
-	// Deletes an alert policy. Notification records selected by previous policy evaluations remain durable records.
+	// Deletes an alert policy. The slug stays reserved in this organization. Notification records selected by previous policy evaluations remain durable records.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -58890,7 +58890,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteRevokedAPIKeyWithResponse Delete a revoked API key
 	//
-	// Permanently deletes revoked API key metadata for an organization. This remains session-only. Active API keys must be revoked before deletion. Raw tokens and token hashes are never returned.
+	// Permanently deletes revoked API key metadata for an organization. The slug stays reserved in this organization. This remains session-only. Active API keys must be revoked before deletion. Raw tokens and token hashes are never returned.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -59431,7 +59431,7 @@ type ClientWithResponsesInterface interface {
 
 	// PurgeQueryWithResponse Permanently purge a deleted query
 	//
-	// Permanently deletes a soft-deleted query and its execution history. Active queries must be soft-deleted before purge.
+	// Permanently deletes an archived query and its execution history. The data source keeps the query slug reserved.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -59548,7 +59548,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteEnvironmentWithResponse Delete an environment
 	//
-	// Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects. Revokes stored secret credentials for the environment. Protected environments require the environment slug as confirmation.
+	// Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects. The environment slug stays reserved in the organization. Revokes stored secret credentials for the environment. Protected environments require the environment slug as confirmation.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -60033,7 +60033,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteProjectWithResponse Delete a project
 	//
-	// Permanently deletes a project and its owned project-scoped resources. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git remotes with static credentials, saved GitHub App repositories with an active installation, and saved GitLab repositories attached to a verified organization connection with API and Git write access.
+	// Permanently deletes a project and its owned project-scoped resources. The project slug stays reserved in the organization. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git remotes with static credentials, saved GitHub App repositories with an active installation, and saved GitLab repositories attached to a verified organization connection with API and Git write access.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -60332,7 +60332,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeletePipelineTriggerWithResponse Delete pipeline trigger
 	//
-	// Deletes one environment-scoped trigger and its schedule fires, webhook deliveries, and directly attached retry attempts. Revokes webhook credentials and marks retained completion trigger revisions as revoked.
+	// Deletes one environment-scoped trigger and its schedule fires, webhook deliveries, and directly attached retry attempts. Revokes webhook credentials and marks retained completion trigger revisions as revoked. The trigger slug stays reserved in this project and environment.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -61021,7 +61021,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteDataSourceRefWithResponse Delete a logical data source ref
 	//
-	// Deletes a pipeline-scoped logical data source reference and its environment bindings.
+	// Deletes a pipeline-scoped logical data source reference and its environment bindings. The slug stays reserved in this pipeline. To switch sources, update the binding instead.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -61465,7 +61465,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteRoleWithResponse Archive a role
 	//
-	// Archives a custom role with a required audit record. Delegated users and machines need write consent and delete permission on the selected role. The default role is protected. Archived roles are unavailable for normal role reads, updates, assignments, and authorization until restored.
+	// Archives a custom role with a required audit record. Delegated users and machines need write consent and delete permission on the selected role. The default role is protected. Archived roles are unavailable for normal role reads, updates, assignments, and authorization until restored. Their slugs stay reserved.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -61765,7 +61765,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteRevokedPersonalAccessTokenWithResponse Delete a revoked personal access token
 	//
-	// Permanently deletes revoked personal access token metadata owned by the authenticated session user. This remains session-only. Active tokens must be revoked before deletion. Raw tokens and token hashes are never returned.
+	// Permanently deletes revoked personal access token metadata owned by the authenticated session user. The slug stays reserved for this account. This remains session-only. Active tokens must be revoked before deletion. Raw tokens and token hashes are never returned.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -63775,6 +63775,8 @@ type CreateAPIKeyResponse struct {
 	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorResponse
 }
 
 // GetJSON201 returns the response for an HTTP 201 `application/json` response
@@ -63790,6 +63792,11 @@ func (r CreateAPIKeyResponse) GetJSON401() *ErrorResponse {
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
 func (r CreateAPIKeyResponse) GetJSON403() *ErrorResponse {
 	return r.JSON403
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CreateAPIKeyResponse) GetJSON409() *ErrorResponse {
+	return r.JSON409
 }
 
 // GetBody returns the raw response body bytes
@@ -78809,6 +78816,8 @@ type CreatePersonalAccessTokenResponse struct {
 	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorResponse
 }
 
 // GetJSON201 returns the response for an HTTP 201 `application/json` response
@@ -78824,6 +78833,11 @@ func (r CreatePersonalAccessTokenResponse) GetJSON401() *ErrorResponse {
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
 func (r CreatePersonalAccessTokenResponse) GetJSON403() *ErrorResponse {
 	return r.JSON403
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CreatePersonalAccessTokenResponse) GetJSON409() *ErrorResponse {
+	return r.JSON409
 }
 
 // GetBody returns the raw response body bytes
@@ -79665,7 +79679,7 @@ func (c *ClientWithResponses) ListOrganizationsWithResponse(ctx context.Context,
 
 // CreateOrganizationWithBodyWithResponse Create an organization
 //
-// Creates a new organization with default roles and environments. The authenticated user becomes its admin. Use the slug returned by Core. Core may append a suffix if the requested or generated slug is taken. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
+// Creates a new organization with default roles and environments. The authenticated user becomes its admin. A reserved slug returns HTTP 409. If you omit the slug, Core may add a suffix to the generated slug. Use the slug returned by Core. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -79680,7 +79694,7 @@ func (c *ClientWithResponses) CreateOrganizationWithBodyWithResponse(ctx context
 
 // CreateOrganizationWithResponse Create an organization
 //
-// Creates a new organization with default roles and environments. The authenticated user becomes its admin. Use the slug returned by Core. Core may append a suffix if the requested or generated slug is taken. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
+// Creates a new organization with default roles and environments. The authenticated user becomes its admin. A reserved slug returns HTTP 409. If you omit the slug, Core may add a suffix to the generated slug. Use the slug returned by Core. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -79695,7 +79709,7 @@ func (c *ClientWithResponses) CreateOrganizationWithResponse(ctx context.Context
 
 // DeleteOrganizationWithBodyWithResponse Delete an organization
 //
-// Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
+// Permanently removes the organization, its memberships and settings. Its slug stays reserved across the installation. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -79710,7 +79724,7 @@ func (c *ClientWithResponses) DeleteOrganizationWithBodyWithResponse(ctx context
 
 // DeleteOrganizationWithResponse Delete an organization
 //
-// Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
+// Permanently removes the organization, its memberships and settings. Its slug stays reserved across the installation. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -79830,7 +79844,7 @@ func (c *ClientWithResponses) CreateAlertDestinationWithResponse(ctx context.Con
 
 // DeleteAlertDestinationWithResponse Delete an alert destination
 //
-// Deletes an alert destination and removes policy bindings to it. Existing notification records remain unchanged.
+// Deletes an alert destination and removes policy bindings to it. The slug stays reserved in this organization. Existing notification records remain unchanged.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -79950,7 +79964,7 @@ func (c *ClientWithResponses) CreateAlertPolicyWithResponse(ctx context.Context,
 
 // DeleteAlertPolicyWithResponse Delete an alert policy
 //
-// Deletes an alert policy. Notification records selected by previous policy evaluations remain durable records.
+// Deletes an alert policy. The slug stays reserved in this organization. Notification records selected by previous policy evaluations remain durable records.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -80130,7 +80144,7 @@ func (c *ClientWithResponses) UpdateAPIKeyWithResponse(ctx context.Context, slug
 
 // DeleteRevokedAPIKeyWithResponse Delete a revoked API key
 //
-// Permanently deletes revoked API key metadata for an organization. This remains session-only. Active API keys must be revoked before deletion. Raw tokens and token hashes are never returned.
+// Permanently deletes revoked API key metadata for an organization. The slug stays reserved in this organization. This remains session-only. Active API keys must be revoked before deletion. Raw tokens and token hashes are never returned.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -81025,7 +81039,7 @@ func (c *ClientWithResponses) GetQueryExecutionWithResponse(ctx context.Context,
 
 // PurgeQueryWithResponse Permanently purge a deleted query
 //
-// Permanently deletes a soft-deleted query and its execution history. Active queries must be soft-deleted before purge.
+// Permanently deletes an archived query and its execution history. The data source keeps the query slug reserved.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -81220,7 +81234,7 @@ func (c *ClientWithResponses) CreateEnvironmentWithResponse(ctx context.Context,
 
 // DeleteEnvironmentWithResponse Delete an environment
 //
-// Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects. Revokes stored secret credentials for the environment. Protected environments require the environment slug as confirmation.
+// Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects. The environment slug stays reserved in the organization. Revokes stored secret credentials for the environment. Protected environments require the environment slug as confirmation.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -82035,7 +82049,7 @@ func (c *ClientWithResponses) CreateProjectWithResponse(ctx context.Context, slu
 
 // DeleteProjectWithResponse Delete a project
 //
-// Permanently deletes a project and its owned project-scoped resources. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git remotes with static credentials, saved GitHub App repositories with an active installation, and saved GitLab repositories attached to a verified organization connection with API and Git write access.
+// Permanently deletes a project and its owned project-scoped resources. The project slug stays reserved in the organization. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git remotes with static credentials, saved GitHub App repositories with an active installation, and saved GitLab repositories attached to a verified organization connection with API and Git write access.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -82526,7 +82540,7 @@ func (c *ClientWithResponses) CreatePipelineTriggerWithResponse(ctx context.Cont
 
 // DeletePipelineTriggerWithResponse Delete pipeline trigger
 //
-// Deletes one environment-scoped trigger and its schedule fires, webhook deliveries, and directly attached retry attempts. Revokes webhook credentials and marks retained completion trigger revisions as revoked.
+// Deletes one environment-scoped trigger and its schedule fires, webhook deliveries, and directly attached retry attempts. Revokes webhook credentials and marks retained completion trigger revisions as revoked. The trigger slug stays reserved in this project and environment.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -83653,7 +83667,7 @@ func (c *ClientWithResponses) CreateDataSourceRefWithResponse(ctx context.Contex
 
 // DeleteDataSourceRefWithResponse Delete a logical data source ref
 //
-// Deletes a pipeline-scoped logical data source reference and its environment bindings.
+// Deletes a pipeline-scoped logical data source reference and its environment bindings. The slug stays reserved in this pipeline. To switch sources, update the binding instead.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -84373,7 +84387,7 @@ func (c *ClientWithResponses) CreateRoleWithResponse(ctx context.Context, slug S
 
 // DeleteRoleWithResponse Archive a role
 //
-// Archives a custom role with a required audit record. Delegated users and machines need write consent and delete permission on the selected role. The default role is protected. Archived roles are unavailable for normal role reads, updates, assignments, and authorization until restored.
+// Archives a custom role with a required audit record. Delegated users and machines need write consent and delete permission on the selected role. The default role is protected. Archived roles are unavailable for normal role reads, updates, assignments, and authorization until restored. Their slugs stay reserved.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -84877,7 +84891,7 @@ func (c *ClientWithResponses) UpdatePersonalAccessTokenWithResponse(ctx context.
 
 // DeleteRevokedPersonalAccessTokenWithResponse Delete a revoked personal access token
 //
-// Permanently deletes revoked personal access token metadata owned by the authenticated session user. This remains session-only. Active tokens must be revoked before deletion. Raw tokens and token hashes are never returned.
+// Permanently deletes revoked personal access token metadata owned by the authenticated session user. The slug stays reserved for this account. This remains session-only. Active tokens must be revoked before deletion. Raw tokens and token hashes are never returned.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -86381,6 +86395,13 @@ func ParseCreateAPIKeyResponse(rsp *http.Response) (*CreateAPIKeyResponse, error
 			return nil, err
 		}
 		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	}
 
@@ -98210,6 +98231,13 @@ func ParseCreatePersonalAccessTokenResponse(rsp *http.Response) (*CreatePersonal
 			return nil, err
 		}
 		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	}
 

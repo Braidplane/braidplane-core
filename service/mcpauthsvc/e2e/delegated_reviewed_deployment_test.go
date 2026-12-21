@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -20,7 +21,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/proofreceiptsvc"
 )
 
-func checkReviewedDeployment(t *testing.T, db *pgxpool.Pool, bindingService proofreceiptsvc.BindingResolver, readOnly, writer, machine, hash string,
+func checkReviewedDeployment(t *testing.T, db *pgxpool.Pool, bindingService proofreceiptsvc.BindingResolver, readOnly, writer, machine, hash string, flat []byte,
 	request func(*testing.T, string, string, string, string, int) string, modern, legacy mcpFixtureCall, admission *observedAdmission,
 ) {
 	t.Helper()
@@ -80,8 +81,14 @@ DELETE FROM roles WHERE id=2150;
 		require.Equal(t, want, revision)
 	}
 	t.Run("set up a missing reference before confirming deployment", func(t *testing.T) {
+		originalHash := hash
+		defer func() { hash = originalHash }()
+		missing := strings.Replace(string(flat), `"data_source_ref":"compile-ref"`, `"data_source_ref":"new-source-ref"`, 1)
+		hash = fmt.Sprintf("%x", sha256.Sum256([]byte(missing)))
+		_, err := db.Exec(t.Context(), `INSERT INTO pipeline_versions (id,project_id,pipeline_slug,spec_jsonb,spec_hash)
+			VALUES (2151,11,'catalog',$1,$2)`, missing, hash)
+		require.NoError(t, err)
 		exec(`
-UPDATE data_source_refs SET slug='compile-ref-fixture-held' WHERE id=201;
 INSERT INTO roles (id,organization_id,name,slug) VALUES (2151,10,'Reference setup fixture','reference-setup-fixture');
 INSERT INTO permissions (resource,action) VALUES ('datasources','create'),('datasources','update'),('datasources','read') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions (role_id,permission_id) SELECT 2151,id FROM permissions
@@ -90,15 +97,15 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 VALUES (10,NULL,15,2151,'organization','organizations',10);`)
 		defer exec(`
 DELETE FROM pipeline_deployments WHERE project_environment_id=2150;
-DELETE FROM data_source_bindings WHERE data_source_ref_id IN (SELECT id FROM data_source_refs WHERE pipeline_spec_id=71 AND slug='compile-ref');
-DELETE FROM data_source_refs WHERE pipeline_spec_id=71 AND slug='compile-ref';
-UPDATE data_source_refs SET slug='compile-ref' WHERE id=201;
+DELETE FROM data_source_bindings WHERE data_source_ref_id IN (SELECT id FROM data_source_refs WHERE pipeline_spec_id=71 AND slug='new-source-ref');
+DELETE FROM data_source_refs WHERE pipeline_spec_id=71 AND slug='new-source-ref';
+DELETE FROM pipeline_versions WHERE id=2151;
 DELETE FROM authorization_scoped_grants WHERE role_id=2151;
 DELETE FROM roles WHERE id=2151;`)
 		candidate := fmt.Sprintf(`{"spec_hash":%q}`, hash)
 		checkPreviewError := func() {
 			t.Helper()
-			const message = "Set up reference compile-ref before reviewing again. Create it for this pipeline if needed"
+			const message = "Set up reference new-source-ref before reviewing again. Create it for this pipeline if needed"
 			require.Contains(t, request(t, http.MethodPost, target+"/deployment:preview", writer, candidate, http.StatusBadRequest), message)
 			for _, result := range []string{
 				modern(writer, "preview_deployment_targets", args(candidate), http.StatusOK),
@@ -111,21 +118,21 @@ DELETE FROM roles WHERE id=2151;`)
 			checkRevision(0)
 		}
 		denied := request(t, http.MethodPost, target+"/deployment:preview", writer, candidate, http.StatusForbidden)
-		require.NotContains(t, denied, "compile-ref")
+		require.NotContains(t, denied, "new-source-ref")
 		denied = modern(writer, "preview_deployment_targets", args(candidate), http.StatusOK)
 		requireMCPErrorCode(t, denied, "AUTH_FORBIDDEN")
-		require.NotContains(t, denied, "compile-ref")
+		require.NotContains(t, denied, "new-source-ref")
 		exec(`INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,2151,'resource','project_environments',2150)`)
 		checkPreviewError()
-		const create = `{"path":{"project_slug":"visible","pipeline_slug":"catalog"},"body":{"name":"Reviewed source","slug":"compile-ref","data_source_type":"postgres","required_capabilities":["pipeline_source"]}}`
+		const create = `{"path":{"project_slug":"visible","pipeline_slug":"catalog"},"body":{"name":"Reviewed source","slug":"new-source-ref","data_source_type":"postgres","required_capabilities":["pipeline_source"]}}`
 		requireMCPErrorCode(t, modern(readOnly, "create_data_source_ref", create, http.StatusOK), "AUTH_FORBIDDEN")
-		require.Contains(t, mcpStructuredResult(t, legacy(machine, "create_data_source_ref", create, http.StatusOK)), "compile-ref")
-		request(t, http.MethodGet, "/organizations/first/projects/visible/pipelines/catalog/data-source-refs/compile-ref", writer, "", http.StatusForbidden)
+		require.Contains(t, mcpStructuredResult(t, legacy(machine, "create_data_source_ref", create, http.StatusOK)), "new-source-ref")
+		request(t, http.MethodGet, "/organizations/first/projects/visible/pipelines/catalog/data-source-refs/new-source-ref", writer, "", http.StatusForbidden)
 		checkPreviewError()
 		exec(`INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,2151,'organization','organizations',10)`)
-		const bind = `{"path":{"project_slug":"visible","pipeline_slug":"catalog","environment_slug":"reviewed-deploy-qa","data_source_ref_slug":"compile-ref"},"body":{"data_source_slug":"binding-base","protected_environment_confirmation":"reviewed-deploy-qa"}}`
+		const bind = `{"path":{"project_slug":"visible","pipeline_slug":"catalog","environment_slug":"reviewed-deploy-qa","data_source_ref_slug":"new-source-ref"},"body":{"data_source_slug":"binding-base","protected_environment_confirmation":"reviewed-deploy-qa"}}`
 		requireMCPErrorCode(t, modern(writer, "upsert_data_source_binding", strings.Replace(bind, `,"protected_environment_confirmation":"reviewed-deploy-qa"`, "", 1), http.StatusOK), "PROTECTED_ENVIRONMENT_CONFIRMATION_REQUIRED")
 		require.Contains(t, mcpStructuredResult(t, modern(writer, "upsert_data_source_binding", bind, http.StatusOK)), "binding-base")
 		p := preview(writer)

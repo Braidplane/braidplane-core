@@ -110,13 +110,16 @@ INSERT INTO queries (id, data_source_id, slug, name, data) VALUES (40,31,'saved'
 	exec(`INSERT INTO role_permissions (role_id, permission_id) VALUES (13,22)`)
 	_, err = service.Read(caller(grant, "rotated-credential"), org, project, receipt.ID, 0)
 	require.NoError(t, err)
-	exec(`DELETE FROM queries WHERE id=40; INSERT INTO queries (id,data_source_id,slug,name,data) VALUES (41,31,'saved','Replacement','{}')`)
-	_, err = service.Read(caller(grant, "rotated-credential"), org, project, receipt.ID, 0)
-	require.ErrorIs(t, err, authorization.ErrDelegatedAuthorizationChanged)
-	exec(`UPDATE queries SET id=40 WHERE id=41`)
 	exec(`UPDATE pipeline_reconciliation_report_chunks target SET ciphertext=other.ciphertext
 FROM pipeline_reconciliation_report_chunks other
 WHERE target.report_id=$1 AND other.report_id=target.report_id AND target.sequence=0 AND other.sequence=1`, receipt.ID.String())
 	_, err = service.Read(caller(grant, "rotated-credential"), org, project, receipt.ID, 0)
 	require.ErrorIs(t, err, crypto.ErrCredentialCiphertext)
+
+	exec(`DELETE FROM queries WHERE id=40`)
+	_, err = pool.Exec(t.Context(), `INSERT INTO queries (id,data_source_id,slug,name,data) VALUES (41,31,'saved','Replacement','{}')`)
+	require.True(t, postgres.IsUniqueViolation(err, "queries_data_source_id_slug_key"), "%v", err)
+	exec(`INSERT INTO queries (id,data_source_id,slug,name,data) VALUES (41,31,'replacement','Replacement','{}')`)
+	_, err = service.Read(caller(grant, "rotated-credential"), org, project, receipt.ID, 0)
+	require.ErrorIs(t, err, authorization.ErrDelegatedAuthorizationChanged)
 }

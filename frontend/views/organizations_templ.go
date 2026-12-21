@@ -2838,7 +2838,7 @@ func RoleArchiveConfirmModal(modalID string, roleName string, roleSlug string, a
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 231, "</p><p class=\"mt-1 text-xs text-base-content/60\">Archived roles are hidden from assignment and stop granting permissions until restored.</p></div><label class=\"form-control mt-4 w-full\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Type <span class=\"font-mono font-semibold text-error\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 231, "</p><p class=\"mt-1 text-xs text-base-content/60\">Archived roles are hidden from assignment and stop granting permissions until restored. The role slug stays reserved.</p></div><label class=\"form-control mt-4 w-full\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Type <span class=\"font-mono font-semibold text-error\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -4641,9 +4641,9 @@ func OrganizationProjectDetailPanel(organization api.Organization, project api.P
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var219 string
-				templ_7745c5c3_Var219, templ_7745c5c3_Err = templ.ResolveAttributeValue(DestructiveConfirmation("Delete", "project", DestructiveResourceLabel(string(project.Name), string(project.Slug)), "Project deletion is permanent and removes project-owned resources."))
+				templ_7745c5c3_Var219, templ_7745c5c3_Err = templ.ResolveAttributeValue(DestructiveConfirmation("Delete", "project", DestructiveResourceLabel(string(project.Name), string(project.Slug)), "This permanently deletes the project and its resources. The project slug stays reserved."))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/organizations.templ`, Line: 1327, Col: 203}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/organizations.templ`, Line: 1327, Col: 225}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var219)
 				if templ_7745c5c3_Err != nil {
@@ -4654,9 +4654,9 @@ func OrganizationProjectDetailPanel(organization api.Organization, project api.P
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var220 string
-				templ_7745c5c3_Var220, templ_7745c5c3_Err = templ.ResolveAttributeValue(DestructiveConfirmation("Delete", "project", DestructiveResourceLabel(string(project.Name), string(project.Slug)), "Project deletion is permanent and removes project-owned resources."))
+				templ_7745c5c3_Var220, templ_7745c5c3_Err = templ.ResolveAttributeValue(DestructiveConfirmation("Delete", "project", DestructiveResourceLabel(string(project.Name), string(project.Slug)), "This permanently deletes the project and its resources. The project slug stays reserved."))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/organizations.templ`, Line: 1328, Col: 217}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/organizations.templ`, Line: 1328, Col: 239}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var220)
 				if templ_7745c5c3_Err != nil {
@@ -6727,7 +6727,7 @@ func OrganizationSecurityPageContent(organization api.Organization, apiKeys []ap
 						APIKeyDeleteModalID(key),
 						"Remove API key",
 						"Permanently delete this revoked organization API key.",
-						"This removes the retained metadata from the visible list. The bearer token remains revoked and cannot be recovered.",
+						"This removes the key metadata from the list. The token stays revoked and the key slug stays reserved.",
 						string(key.Name),
 						string(key.Slug),
 						"/organizations/"+string(organization.Slug)+"/security/api-keys/"+string(key.Slug)+"/delete",
