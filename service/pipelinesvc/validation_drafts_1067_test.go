@@ -439,7 +439,8 @@ func TestPublicationRecheck1067(t *testing.T) {
 	raw := must.Fn(json.Marshal(testPipelineSpecWithSlug("orders")))
 	denied := ErrPipelineProposalAuthorityDenied
 	for _, tc := range []struct {
-		name                                                 string
+		name, detail                                         string
+		cause                                                error
 		authErr, backendErr, authorityErr, draftErr, specErr error
 		path                                                 string
 		invalid                                              bool
@@ -452,9 +453,9 @@ func TestPublicationRecheck1067(t *testing.T) {
 		{name: "draft read", draftErr: context.Canceled, want: context.Canceled},
 		{name: "pipeline removed", specErr: ErrPipelineNotFound, want: denied},
 		{name: "pipeline read", specErr: context.Canceled, want: context.Canceled},
-		{name: "blank source", path: " ", want: denied},
-		{name: "corrupt draft", path: "orders.pipeline.json", invalid: true, want: denied},
-		{name: "unsupported source", path: "orders.txt", want: denied},
+		{name: "blank source", path: " ", detail: "proposal source path is unavailable", want: denied},
+		{name: "corrupt draft", path: "orders.pipeline.json", invalid: true, detail: "parse orders.pipeline.json: decode pipeline", want: denied},
+		{name: "unsupported source", path: "orders.txt", cause: pipelinespec.ErrUnsupportedFormat, want: denied},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			draft := &repo.PipelineDraft{SpecJSONB: raw}
@@ -478,6 +479,12 @@ func TestPublicationRecheck1067(t *testing.T) {
 			args := jobs.PipelineGitPublishProposalArgs{OrganizationSlug: "acme", ProjectSlug: "default", PipelineSlug: "orders", MemberSlug: "alice", DataSourceSlug: "pipeline-git", Authority: testProposalAuthority().Payload()}
 			err := svc.AuthorizeProposalPublish(t.Context(), args)
 			require.ErrorIs(t, err, tc.want)
+			if tc.detail != "" {
+				require.ErrorContains(t, err, tc.detail)
+			}
+			if tc.cause != nil {
+				require.ErrorIs(t, err, tc.cause)
+			}
 			if tc.draftErr != nil || tc.authErr != nil || tc.backendErr != nil || tc.authorityErr != nil {
 				require.Zero(t, store.findSpecCalls)
 			} else {
