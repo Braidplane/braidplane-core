@@ -184,13 +184,11 @@ head requires a new comparison. Git cannot lock the tracked branch during
 a proposal push. If it advances during the push, the branch may remain,
 and the executor withholds success.
 
-GitHub and GitLab accept branch names when creating reviews. Only enable
-creation when the repository can keep both refs at the verified commits
-through the provider operation. Supply that guarantee through
-`ApplicationReviewProtection`. A local worker lock leaves other writers
-free to change the branches. Without protection, the executor can recover
-an existing review but stops before opening a new one. The pushed branch
-remains available for inspection.
+GitHub and GitLab create reviews by branch name. The executor checks both
+heads before creation, verifies the returned commit and checks both heads
+again before reporting success. If either branch moves during creation,
+the review may already exist. Inspect it and compare the changed commits
+before retrying.
 
 Before creating a PR or MR, persist a single reservation per proposal across
 all attempts. After a lost response, retry with the same job. The executor
