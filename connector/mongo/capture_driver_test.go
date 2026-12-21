@@ -36,7 +36,7 @@ func newCaptureFixture(t *testing.T) *captureFixture {
 	opts := options.Client().SetMonitor(&event.CommandMonitor{Started: func(_ context.Context, e *event.CommandStartedEvent) {
 		f.commands = append(f.commands, append(bson.Raw(nil), e.Command...))
 	}})
-	// The v2 driver exposes its in-memory deployment through ClientOptions.
+	//nolint:staticcheck // The pinned v2 driver's in-memory MockDeployment requires this test-only hook.
 	opts.Deployment = f.server
 	client, err := mongo.Connect(opts)
 	require.NoError(t, err)
@@ -77,8 +77,8 @@ func TestSnapshotCaptureReplay(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 2, *out.DocumentCount)
 	require.Equal(t, "snapshot", out.Documents[0]["operation"])
-	require.Equal(t, `{"_id":"a"}`, out.Documents[0]["payload"])
-	require.Equal(t, `{"_id":"b"}`, out.Documents[1]["document_key"])
+	require.JSONEq(t, `{"_id":"a"}`, out.Documents[0]["payload"].(string))
+	require.JSONEq(t, `{"_id":"b"}`, out.Documents[1]["document_key"].(string))
 	window := CaptureWindow{Upper: captureBound(out.ChangeCursor)}
 	bound, err := decodeCaptureBound(json.RawMessage(window.Upper))
 	require.NoError(t, err)
@@ -91,9 +91,11 @@ func TestSnapshotCaptureReplay(t *testing.T) {
 	require.Equal(t, out, replay)
 	find := f.commands[len(f.commands)-1]
 	seconds, increment := find.Lookup("readConcern", "atClusterTime").Timestamp()
-	require.Equal(t, f.position.At, bson.Timestamp{T: seconds, I: increment})
+	actualTime := bson.Timestamp{T: seconds, I: increment}
+	require.Equal(t, f.position.At, actualTime)
 	subtype, id := find.Lookup("collectionUUID").Binary()
-	require.Equal(t, f.position.CollectionID, bson.Binary{Subtype: subtype, Data: id})
+	actualID := bson.Binary{Subtype: subtype, Data: id}
+	require.Equal(t, f.position.CollectionID, actualID)
 
 	f.identify()
 	f.server.AddResponses(captureBatch(bson.M{"_id": "a"}))
@@ -134,7 +136,8 @@ func TestChangeCaptureResumeAndReplay(t *testing.T) {
 		return f.commands[len(f.commands)-2].Lookup("pipeline", "0", "$changeStream").Document()
 	}
 	seconds, increment := stage().Lookup("startAtOperationTime").Timestamp()
-	require.Equal(t, f.position.At, bson.Timestamp{T: seconds, I: increment})
+	actualTime := bson.Timestamp{T: seconds, I: increment}
+	require.Equal(t, f.position.At, actualTime)
 	window.Upper = first
 	f.limits.MaxResultRows = 2
 	require.Equal(t, first, poll("a"))
