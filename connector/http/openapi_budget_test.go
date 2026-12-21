@@ -260,3 +260,60 @@ func TestOpenAPICaseVariantsInComponentFields(t *testing.T) {
 		})
 	}
 }
+
+func TestOpenAPILocalReferenceTargets(t *testing.T) {
+	root := map[string]any{"x/a~b": []any{"first", "second"}, "X/A~B": []any{"other", "alias"}}
+	budget := &openAPIWorkBudget{ctx: t.Context(), remaining: 8192, refTargets: map[string][]any{}, fields: map[string]map[string][]openAPIReferenceValue{}}
+	// Count both spellings because the loader may match field names without case.
+	targets, path, err := budget.localReferences(root, "#/x~1a~0b/1")
+	require.NoError(t, err)
+	require.Equal(t, "/x~1a~0b/1", path)
+	require.ElementsMatch(t, []any{"second", "alias"}, targets)
+	for _, ref := range []string{"#/x~1a~0b/2", "#/x~1a~0b/-1", "#/x~1a~0b/name", "#anchor", "#/%zz", "other.json#/items"} {
+		targets, _, err := budget.localReferences(root, ref)
+		require.NoError(t, err, ref)
+		require.Empty(t, targets, ref)
+	}
+}
+
+func TestOpenAPILocalReferenceQuota(t *testing.T) {
+	// A failed lookup must not cache incomplete results. Retry the same
+	// pointer after restoring the budget to check all targets are retained.
+	root := map[string]any{"items": []any{"first", "second"}}
+	for _, limit := range []int64{0, 64, 128, 160, 200} {
+		budget := &openAPIWorkBudget{ctx: t.Context(), remaining: limit, refTargets: map[string][]any{}, fields: map[string]map[string][]openAPIReferenceValue{}}
+		targets, _, err := budget.localReferences(root, "#/items/1")
+		require.ErrorContains(t, err, "OpenAPI expansion", "limit %d", limit)
+		require.Empty(t, targets)
+		budget.remaining = 8192
+		targets, _, err = budget.localReferences(root, "#/items/1")
+		require.NoError(t, err)
+		require.Equal(t, []any{"second"}, targets)
+	}
+}
+
+func TestOpenAPIOperationQuotaDiscardsPartialSchema(t *testing.T) {
+	spec := []byte(`{"openapi":"3.0.3","info":{"title":"Synthetic","version":"1"},"paths":{"/items":{"get":{"responses":{}},"post":{"requestBody":{},"responses":{"204":{"description":""}}}}}}`)
+	for _, tc := range []struct {
+		items, bytes int
+		detail       string
+	}{{1, 8192, "item limit"}, {2, 0, "byte limit"}} {
+		schema, err := parseOpenAPIWithQuota(schemaquota.WithQuota(t.Context(), tc.items, tc.bytes), spec)
+		require.ErrorContains(t, err, tc.detail)
+		require.Nil(t, schema)
+	}
+	schema, err := parseOpenAPIWithQuota(schemaquota.WithQuota(t.Context(), 2, 8192), spec)
+	require.NoError(t, err)
+	require.Len(t, schema.Operations, 2)
+	for _, op := range schema.Operations {
+		require.Nil(t, op.RequestBody)
+		require.Nil(t, op.Responses)
+	}
+}
+
+func TestOpenAPIUnresolvedLocalReference(t *testing.T) {
+	spec := []byte(`{"openapi":"3.0.3","info":{"title":"Synthetic","version":"1"},"paths":{"/items":{"get":{"responses":{"200":{"$ref":"#/components/responses/Missing"}}}}}}`)
+	schema, err := parseOpenAPI(spec)
+	require.ErrorContains(t, err, "Missing")
+	require.Nil(t, schema)
+}
