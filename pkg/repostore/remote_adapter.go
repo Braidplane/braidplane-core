@@ -331,7 +331,7 @@ func cloneRemote(ctx context.Context, repoURL, branch string, env []string, chec
 		).WithPublicDetail(publicDetail)
 	}
 
-	if checkout != nil {
+	if checkout != nil && checkout.path != "" {
 		if err := prepareFileCheckout(ctx, targetDir, *checkout, env); err != nil {
 			cleanup()
 			return nil, "", nil, err

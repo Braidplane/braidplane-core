@@ -212,7 +212,8 @@ func TestApplicationReviewLostResponse(t *testing.T) {
 	p.Authority.ProviderRepositoryID = "123"
 	c := &reviewClientStub{}
 	result := &ProposalResult{Provider: "github", BranchHeadSHA: p.BaseCommit}
-	review := func() error { return p.review(t.Context(), c, g, g.saved, result, func() error { return nil }) }
+	attempt := applicationAttempt{p, g.saved, g}
+	review := func() error { return attempt.review(t.Context(), c, result, func() error { return nil }) }
 	for range 2 {
 		require.ErrorIs(t, review(), gitprovider.ErrProposalWriteUncertain)
 	}
@@ -234,7 +235,8 @@ func TestApplicationReviewCreation(t *testing.T) {
 		SourceBranch: p.Branch, TargetBranch: p.BaseBranch, State: gitprovider.ProposalStateOpen, HeadSHA: head,
 	}}
 	result := &ProposalResult{Provider: "github", BranchHeadSHA: head}
-	review := func() error { return p.review(t.Context(), c, g, g.saved, result, func() error { return nil }) }
+	attempt := applicationAttempt{p, g.saved, g}
+	review := func() error { return attempt.review(t.Context(), c, result, func() error { return nil }) }
 	require.NoError(t, review())
 	require.Equal(t, "17", result.ProposalID)
 	require.Equal(t, 1, c.calls)
@@ -252,9 +254,11 @@ func publishFixture(ctx context.Context, r fakeGitAuthResolver, g *applicationGu
 	if err != nil {
 		return nil, err
 	}
-	return a.execute(ctx, func(child context.Context) (*datasourcessvc.GitDataSourceAuth, error) {
-		return r.ResolveGitAuth(child, p.Organization, p.DataSource)
-	}, nil)
+	auth, err := r.ResolveGitAuth(ctx, p.Organization, p.DataSource)
+	if err != nil || !p.matches(auth) {
+		return nil, ErrProposalAuthorityInvalid
+	}
+	return a.publish(providercall.WithCheck(ctx, a.check), auth, repostore.NewRemoteGit(), nil)
 }
 
 type applicationCredentials struct {
@@ -296,9 +300,13 @@ func TestApplicationCredentialRelease(t *testing.T) {
 	require.Nil(t, result)
 }
 
-type lostPush struct{ repostore.RemoteGit }
+type lostPush struct {
+	repostore.RemoteGit
+	t *testing.T
+}
 
 func (r lostPush) PushRemote(ctx context.Context, dir, url string, env []string, opts repostore.PushOptions) error {
+	require.NoFileExists(r.t, filepath.Join(dir, "applications/sales/other.yaml"))
 	if err := r.RemoteGit.PushRemote(ctx, dir, url, env, opts); err != nil {
 		return err
 	}
@@ -311,26 +319,20 @@ func TestApplicationLostPush(t *testing.T) {
 	require.NoError(t, err)
 	auth, err := r.ResolveGitAuth(t.Context(), p.Organization, p.DataSource)
 	require.NoError(t, err)
-	e := proposalExecutor{remoteGit: lostPush{repostore.NewRemoteGit()}, beforeMutation: a.check}
+	remote := lostPush{repostore.NewRemoteGit(), t}
 	ctx := providercall.WithCheck(t.Context(), a.check)
-	result, err := e.publishApplication(ctx, auth, p, a.files, a.digest, nil, g)
+	result, err := a.publish(ctx, auth, remote, nil)
 	require.ErrorIs(t, err, gitprovider.ErrProposalWriteUncertain)
 	require.Nil(t, result)
 	head := strings.TrimSpace(appGit(t, auth.RepoURL, "rev-parse", p.Branch))
-	result, err = e.publishApplication(ctx, auth, p, a.files, a.digest, nil, g)
+	result, err = a.publish(ctx, auth, remote, nil)
 	require.NoError(t, err)
 	require.Equal(t, head, result.BranchHeadSHA)
 }
 
-func TestApplicationReviewFiles(t *testing.T) {
+func TestApplicationCannotDropDelegation(t *testing.T) {
 	p, g, _ := applicationFixture(t)
-	review, err := p.ReviewFiles()
-	require.NoError(t, err)
-	require.Len(t, review, 3)
-	require.Equal(t, review[0].BeforeSHA256, review[0].AfterSHA256)
-	require.Equal(t, ApplicationFileReview{Path: "applications/sales/metrics.yaml", BeforeSHA256: appHash("old"), AfterSHA256: appHash("new\r\n")}, review[1])
-	require.Empty(t, review[2].BeforeSHA256)
-	require.Equal(t, appHash("{}"), review[2].AfterSHA256)
+	var err error
 	p.GrantID, p.CredentialHash = "", ""
 	g.saved, err = p.Digest()
 	require.NoError(t, err)
@@ -357,9 +359,8 @@ func TestApplicationConcurrentBranchCreation(t *testing.T) {
 	remote := competingPush{repostore.NewRemoteGit(), func() {
 		appGit(t, auth.RepoURL, "branch", p.Branch, p.BaseCommit)
 	}}
-	e := proposalExecutor{remoteGit: remote, beforeMutation: a.check}
 	ctx := providercall.WithCheck(t.Context(), a.check)
-	result, err := e.publishApplication(ctx, auth, p, a.files, a.digest, nil, g)
+	result, err := a.publish(ctx, auth, remote, nil)
 	require.ErrorIs(t, err, gitprovider.ErrProposalWriteUncertain)
 	require.Nil(t, result)
 	require.Equal(t, p.BaseCommit+"\n", appGit(t, auth.RepoURL, "rev-parse", p.Branch))
@@ -376,4 +377,42 @@ func TestApplicationRetryDoesNotRestoreDeletedReviewBranch(t *testing.T) {
 	require.ErrorIs(t, err, ErrProposalBranchHeadConflict)
 	require.Nil(t, result)
 	require.Empty(t, appGit(t, p.Authority.GitRepository, "branch", "--list", p.Branch))
+}
+
+func TestApplicationAttemptKeepsReviewedFiles(t *testing.T) {
+	p, g, _ := applicationFixture(t)
+	a, err := p.authorize(t.Context(), g)
+	require.NoError(t, err)
+	require.Len(t, a.Files, 3)
+	require.Nil(t, a.Files[0].Content)
+	require.Equal(t, p.Files[0].BeforeSHA256, a.Files[0].BeforeSHA256)
+	require.Equal(t, "applications/sales/metrics.yaml", a.Files[1].Path)
+	require.Empty(t, a.Files[2].BeforeSHA256)
+	p.Files[1].Content[0] = 'X'
+	p.Files[2].Path = "other.yaml"
+	require.Equal(t, "new\r\n", string(a.Files[1].Content))
+	require.Equal(t, "applications/sales/pages/home.json", a.Files[2].Path)
+}
+
+func TestApplicationProposalLimits(t *testing.T) {
+	p, _, _ := applicationFixture(t)
+	p.Files[1].Content = make([]byte, 1<<20+1)
+	_, err := p.Digest()
+	require.ErrorIs(t, err, repostore.ErrInvalidPath)
+	block := make([]byte, 1<<20)
+	p.Files = p.Files[:1]
+	for i := range 4 {
+		p.Files = append(p.Files, repostore.ProposalFile{Path: fmt.Sprintf("part%d.yaml", i), Content: block})
+	}
+	_, err = p.Digest()
+	require.NoError(t, err)
+	p.Files = append(p.Files, repostore.ProposalFile{Path: "extra.yaml", Content: []byte("x")})
+	_, err = p.Digest()
+	require.ErrorIs(t, err, repostore.ErrInvalidPath)
+	p.Files = p.Files[:2]
+	for i := range 63 {
+		p.Files = append(p.Files, repostore.ProposalFile{Path: fmt.Sprintf("input%d.yaml", i), BeforeSHA256: appHash("input")})
+	}
+	_, err = p.Digest()
+	require.ErrorIs(t, err, repostore.ErrInvalidPath)
 }

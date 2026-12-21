@@ -162,8 +162,8 @@ internal integration point. It adds no editor, queue consumer or MCP route.
    requires a new path. Supply bytes only for creates and edits. The executor
    accepts up to 64 YAML or JSON files, 1 MiB per edit and 4 MiB of edits
    in total. It supports neither deletion nor moves.
-2. Use `ReviewFiles` to show the full comparison. Bind the confirmed bytes
-   and destination to one job and one unique branch under
+2. Show the full comparison from `ApplicationProposal.Files` in the editor.
+   Bind the confirmed bytes and destination to one job and one unique branch under
    `braidplane/applications/`. Save the operation digest separately from
    the payload. Keep the job ID and admission time stable across retries.
 3. Implement `ApplicationProposalGuard` against the live claim. Verify the

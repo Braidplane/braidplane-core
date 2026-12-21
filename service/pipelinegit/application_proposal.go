@@ -141,72 +141,40 @@ func (p ApplicationProposal) Digest() (string, error) {
 	return fmt.Sprintf("%x", sha256.Sum256(raw)), nil
 }
 
-// ApplicationFileReview includes unchanged inputs without exposing file bodies.
-type ApplicationFileReview struct {
-	Path, BeforeSHA256, AfterSHA256 string
-}
-
-// ReviewFiles returns the full comparison for an authorized author.
-func (p ApplicationProposal) ReviewFiles() ([]ApplicationFileReview, error) {
-	if _, err := p.Digest(); err != nil {
-		return nil, err
-	}
-	review := make([]ApplicationFileReview, 0, len(p.Files))
-	for _, f := range p.Files {
-		after := f.BeforeSHA256
-		if f.Content != nil {
-			after = fmt.Sprintf("%x", sha256.Sum256(f.Content))
-		}
-		review = append(review, ApplicationFileReview{Path: p.Root + "/" + f.Path, BeforeSHA256: f.BeforeSHA256, AfterSHA256: after})
-	}
-	return review, nil
-}
-
+// Keep one private snapshot with repository-relative paths for all effects.
 type applicationAttempt struct {
-	proposal ApplicationProposal
-	files    []repostore.ProposalFile
-	digest   string
-	guard    ApplicationProposalGuard
+	ApplicationProposal
+	digest string
+	guard  ApplicationProposalGuard
 }
 
 func (p ApplicationProposal) authorize(ctx context.Context, guard ApplicationProposalGuard) (*applicationAttempt, error) {
 	if guard == nil {
 		return nil, ErrProposalAuthorityInvalid
 	}
-	if len(p.Files) > 64 {
-		return nil, repostore.ErrInvalidPath
-	}
-	p.Files = append([]repostore.ProposalFile(nil), p.Files...)
-	total := 0
-	for i := range p.Files {
-		total += len(p.Files[i].Content)
-		if total > 4<<20 || len(p.Files[i].Content) > 1<<20 {
-			return nil, repostore.ErrInvalidPath
-		}
-		p.Files[i].Content = bytes.Clone(p.Files[i].Content)
-	}
 	digest, err := p.Digest()
 	if err != nil {
 		return nil, err
 	}
-	files := append([]repostore.ProposalFile(nil), p.Files...)
-	for i := range files {
-		files[i].Path = p.Root + "/" + files[i].Path
+	p.Files = append([]repostore.ProposalFile(nil), p.Files...)
+	for i, f := range p.Files {
+		p.Files[i].Path = p.Root + "/" + f.Path
+		p.Files[i].Content = bytes.Clone(f.Content)
 	}
-	attempt := &applicationAttempt{p, files, digest, guard}
-	if err := attempt.check(ctx); err != nil {
+	a := &applicationAttempt{p, digest, guard}
+	if err := a.check(ctx); err != nil {
 		return nil, err
 	}
-	return attempt, nil
+	return a, nil
 }
 
 func (a *applicationAttempt) check(ctx context.Context) error {
-	binding, err := a.guard.CurrentBinding(ctx, a.proposal.JobID)
-	if err != nil || binding.GrantID != a.proposal.GrantID || binding.CredentialHash != a.proposal.CredentialHash || binding.Digest != a.digest {
+	binding, err := a.guard.CurrentBinding(ctx, a.JobID)
+	if err != nil || binding.GrantID != a.GrantID || binding.CredentialHash != a.CredentialHash || binding.Digest != a.digest {
 		return ErrProposalAuthorityInvalid
 	}
-	for _, f := range a.files {
-		if ctx.Err() != nil || a.guard.CheckPath(ctx, a.proposal.JobID, f.Path, f.Content != nil) != nil {
+	for _, f := range a.Files {
+		if ctx.Err() != nil || a.guard.CheckPath(ctx, a.JobID, f.Path, f.Content != nil) != nil {
 			return ErrProposalAuthorityInvalid
 		}
 	}
@@ -283,27 +251,23 @@ func ExecuteResolvedApplicationProposal(ctx context.Context, request datasources
 	if !p.bound(request) {
 		return nil, ErrProposalAuthorityInvalid
 	}
-	return attempt.execute(ctx, func(child context.Context) (*datasourcessvc.GitDataSourceAuth, error) {
-		if request.DataSourceType == model.DataSourceTypeGitlab {
-			return datasourcessvc.PrepareGitLabProposalExecutionAuth(child, request, p.Authority)
-		}
-		return datasourcessvc.PrepareGitExecutionAuth(child, request)
-	}, request.ProviderAPI)
-}
-
-func (a *applicationAttempt) execute(ctx context.Context, prepare func(context.Context) (*datasourcessvc.GitDataSourceAuth, error), api *datasourcessvc.GitProviderAPIAccess) (*ProposalResult, error) {
-	p := a.proposal
+	api := request.ProviderAPI
 	original := ctx
 	ctx = providercall.WithCheck(ctx, func(child context.Context) error {
 		if providercall.Check(original) != nil || api != nil && !api.ExpiresAt.After(time.Now()) {
 			return ErrProposalAuthorityInvalid
 		}
-		return a.check(child)
+		return attempt.check(child)
 	})
 	if providercall.Check(ctx) != nil {
 		return nil, ErrProposalAuthorityInvalid
 	}
-	auth, err := prepare(ctx)
+	var auth *datasourcessvc.GitDataSourceAuth
+	if request.DataSourceType == model.DataSourceTypeGitlab {
+		auth, err = datasourcessvc.PrepareGitLabProposalExecutionAuth(ctx, request, p.Authority)
+	} else {
+		auth, err = datasourcessvc.PrepareGitExecutionAuth(ctx, request)
+	}
 	if err != nil || auth == nil {
 		return nil, ErrProposalAuthorityInvalid
 	}
@@ -330,8 +294,7 @@ func (a *applicationAttempt) execute(ctx context.Context, prepare func(context.C
 			return nil, ErrProposalAuthorityInvalid
 		}
 	}
-	e := proposalExecutor{remoteGit: repostore.NewRemoteGit(), beforeMutation: providercall.Check}
-	return e.publishApplication(ctx, auth, p, a.files, a.digest, client, a.guard)
+	return attempt.publish(ctx, auth, repostore.NewRemoteGit(), client)
 }
 
 func (p ApplicationProposal) matches(auth *datasourcessvc.GitDataSourceAuth) bool {
@@ -368,25 +331,25 @@ func (p ApplicationProposal) matches(auth *datasourcessvc.GitDataSourceAuth) boo
 		auth.GitCredentialRevision == a.GitCredentialRevision
 }
 
-func (e *proposalExecutor) publishApplication(ctx context.Context, auth *datasourcessvc.GitDataSourceAuth, p ApplicationProposal, files []repostore.ProposalFile, digest string, client gitprovider.ProposalClient, guard ApplicationProposalGuard) (*ProposalResult, error) {
-	if err := e.beforeMutation(ctx); err != nil {
+func (a *applicationAttempt) publish(ctx context.Context, auth *datasourcessvc.GitDataSourceAuth, remote repostore.RemoteGit, client gitprovider.ProposalClient) (*ProposalResult, error) {
+	if err := providercall.Check(ctx); err != nil {
 		return nil, ErrProposalAuthorityInvalid
 	}
-	_, dir, cleanup, err := e.remoteGit.CloneRemote(ctx, auth.RepoURL, p.BaseBranch, auth.Env)
+	dir, cleanup, err := repostore.CloneProposal(ctx, auth.RepoURL, a.BaseBranch, auth.Env)
 	if err != nil {
 		return nil, repostore.ErrRepositorySetup
 	}
 	defer cleanup()
-	commit, err := repostore.StageProposal(ctx, dir, p.BaseBranch, p.BaseCommit, digest, p.AdmittedUnix, files)
+	commit, err := repostore.StageProposal(ctx, dir, a.BaseBranch, a.BaseCommit, a.digest, a.AdmittedUnix, a.Files)
 	if err != nil {
 		return nil, ErrProposalBranchHeadConflict
 	}
 	heads := func() (string, error) {
-		base, head, err := repostore.ProposalHeads(ctx, auth.RepoURL, p.BaseBranch, p.Branch, auth.Env)
+		base, head, err := repostore.ProposalHeads(ctx, auth.RepoURL, a.BaseBranch, a.Branch, auth.Env)
 		if err != nil {
 			return "", repostore.ErrRepositorySetup
 		}
-		if base != p.BaseCommit || head != "" && head != commit {
+		if base != a.BaseCommit || head != "" && head != commit {
 			return "", ErrProposalBranchHeadConflict
 		}
 		return head, nil
@@ -396,22 +359,22 @@ func (e *proposalExecutor) publishApplication(ctx context.Context, auth *datasou
 		return nil, err
 	}
 	if head == "" {
-		binding, err := guard.CurrentBinding(ctx, p.JobID)
-		if err != nil || binding.Digest != digest {
+		binding, err := a.guard.CurrentBinding(ctx, a.JobID)
+		if err != nil || binding.Digest != a.digest {
 			return nil, ErrProposalAuthorityInvalid
 		}
 		if binding.ReviewReserved {
 			return nil, ErrProposalBranchHeadConflict
 		}
-		if err := e.beforeMutation(ctx); err != nil {
+		if err := providercall.Check(ctx); err != nil {
 			return nil, ErrProposalAuthorityInvalid
 		}
-		if err := e.remoteGit.PushRemote(ctx, dir, auth.RepoURL, auth.Env, repostore.PushOptions{CreateOnly: true, Refspec: commit + ":refs/heads/" + p.Branch}); err != nil {
+		if err := remote.PushRemote(ctx, dir, auth.RepoURL, auth.Env, repostore.PushOptions{CreateOnly: true, Refspec: commit + ":refs/heads/" + a.Branch}); err != nil {
 			return nil, gitprovider.ErrProposalWriteUncertain
 		}
 	}
 	verify := func() error {
-		if err := e.beforeMutation(ctx); err != nil {
+		if err := providercall.Check(ctx); err != nil {
 			return ErrProposalAuthorityInvalid
 		}
 		current, err := heads()
@@ -421,14 +384,14 @@ func (e *proposalExecutor) publishApplication(ctx context.Context, auth *datasou
 		if current != commit {
 			return ErrProposalBranchHeadConflict
 		}
-		return e.beforeMutation(ctx)
+		return providercall.Check(ctx)
 	}
 	if err := verify(); err != nil {
 		return nil, err
 	}
-	result := &ProposalResult{Provider: auth.Provider, BranchName: p.Branch, BranchHeadSHA: commit}
+	result := &ProposalResult{Provider: auth.Provider, BranchName: a.Branch, BranchHeadSHA: commit}
 	if client != nil {
-		if err := p.review(ctx, client, guard, digest, result, verify); err != nil {
+		if err := a.review(ctx, client, result, verify); err != nil {
 			return nil, err
 		}
 		if err := verify(); err != nil {
@@ -438,8 +401,8 @@ func (e *proposalExecutor) publishApplication(ctx context.Context, auth *datasou
 	return result, nil
 }
 
-func (p ApplicationProposal) review(ctx context.Context, client gitprovider.ProposalClient, guard ApplicationProposalGuard, digest string, result *ProposalResult, verify func() error) error {
-	refs, err := client.ListOpenProposals(ctx, gitprovider.ProposalListRequest{SourceBranch: p.Branch, TargetBranch: p.BaseBranch})
+func (a *applicationAttempt) review(ctx context.Context, client gitprovider.ProposalClient, result *ProposalResult, verify func() error) error {
+	refs, err := client.ListOpenProposals(ctx, gitprovider.ProposalListRequest{SourceBranch: a.Branch, TargetBranch: a.BaseBranch})
 	if err != nil || len(refs) > 1 {
 		return gitprovider.ErrProposalWriteUncertain
 	}
@@ -450,23 +413,23 @@ func (p ApplicationProposal) review(ctx context.Context, client gitprovider.Prop
 		if err := verify(); err != nil {
 			return err
 		}
-		reserved, err := guard.ReserveReview(ctx, p.JobID, digest)
+		reserved, err := a.guard.ReserveReview(ctx, a.JobID, a.digest)
 		if err != nil || !reserved {
 			return gitprovider.ErrProposalWriteUncertain
 		}
 		if err := verify(); err != nil {
 			return err
 		}
-		ref, err = client.CreateProposal(ctx, gitprovider.ProposalRequest{SourceBranch: p.Branch, TargetBranch: p.BaseBranch, Title: "Propose application changes"})
+		ref, err = client.CreateProposal(ctx, gitprovider.ProposalRequest{SourceBranch: a.Branch, TargetBranch: a.BaseBranch, Title: "Propose application changes"})
 		if err != nil || ref == nil {
 			return gitprovider.ErrProposalWriteUncertain
 		}
 	}
 	id, err := strconv.ParseInt(ref.ID, 10, 64)
 	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != ref.ID || string(ref.Provider) != result.Provider ||
-		ref.RepositoryID != p.Authority.ProviderRepositoryID ||
-		ref.SourceBranch != p.Branch ||
-		ref.TargetBranch != p.BaseBranch ||
+		ref.RepositoryID != a.Authority.ProviderRepositoryID ||
+		ref.SourceBranch != a.Branch ||
+		ref.TargetBranch != a.BaseBranch ||
 		ref.State != gitprovider.ProposalStateOpen ||
 		ref.Closed ||
 		ref.Merged {

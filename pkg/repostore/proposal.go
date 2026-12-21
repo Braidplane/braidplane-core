@@ -50,6 +50,18 @@ func ProposalHeads(ctx context.Context, url, base, branch string, env []string) 
 	return tip, "", nil
 }
 
+// CloneProposal fetches the base without checking out unrelated files.
+// StageProposal initializes the index from the verified commit.
+func CloneProposal(ctx context.Context, url, branch string, env []string) (string, func(), error) {
+	url, env, cleanup, err := providerPATGitEnv(url, env, DetectProvider(url))
+	if err != nil {
+		return "", nil, err
+	}
+	defer cleanup()
+	_, dir, release, err := cloneRemote(ctx, url, branch, env, &fileCheckout{}, false)
+	return dir, release, err
+}
+
 // ProposalFile names a required input. Empty BeforeSHA256 requires absence.
 // Nil Content preserves the original blob.
 type ProposalFile struct {
@@ -67,32 +79,16 @@ func StageProposal(ctx context.Context, dir, branch, base, digest string, unix i
 	if _, err := hex.DecodeString(digest); err != nil || len(digest) != 64 || unix <= 0 {
 		return "", ErrInvalidPath
 	}
-	tree, _, err := runGitCommandRawOutput(ctx, dir, nil, "ls-tree", "-rtz", "HEAD")
+	modes, err := proposalModes(ctx, dir, files)
 	if err != nil {
-		return "", ErrRepositorySetup
-	}
-	modes := map[string]string{}
-	for entry := range strings.SplitSeq(tree, "\x00") {
-		meta, name, ok := strings.Cut(entry, "\t")
-		if ok {
-			mode, _, _ := strings.Cut(meta, " ")
-			modes[name] = mode
-		}
+		return "", err
 	}
 	if _, err := runGitCommand(ctx, dir, nil, "read-tree", "HEAD"); err != nil {
 		return "", ErrRepositorySetup
 	}
 	changed := false
 	for _, f := range files {
-		name, err := validatedCheckoutPath(f.Path)
-		if err != nil || name != f.Path {
-			return "", ErrInvalidPath
-		}
-		for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
-			if m := modes[parent]; m != "" && m != "040000" {
-				return "", ErrInvalidPath
-			}
-		}
+		name := f.Path
 		mode := modes[name]
 		if mode == "" {
 			if f.BeforeSHA256 != "" || f.Content == nil {
@@ -139,6 +135,48 @@ func StageProposal(ctx context.Context, dir, branch, base, digest string, unix i
 		return "", ErrRepositorySetup
 	}
 	return commit, nil
+}
+
+// Query exact paths at each depth. Mixing directories with their children
+// in one ls-tree request can expand unrelated siblings.
+func proposalModes(ctx context.Context, dir string, files []ProposalFile) (map[string]string, error) {
+	byDepth := map[int][]string{}
+	modes := map[string]string{}
+	for _, f := range files {
+		name, err := validatedCheckoutPath(f.Path)
+		if err != nil || name != f.Path {
+			return nil, ErrInvalidPath
+		}
+		for part := name; part != "."; part = path.Dir(part) {
+			if _, seen := modes[part]; seen {
+				break
+			}
+			modes[part] = ""
+			depth := strings.Count(part, "/")
+			byDepth[depth] = append(byDepth[depth], part)
+		}
+	}
+	for _, names := range byDepth {
+		args := []string{"--literal-pathspecs", "ls-tree", "-z", "HEAD", "--"}
+		tree, _, err := runGitCommandRawOutput(ctx, dir, nil, append(args, names...)...)
+		if err != nil {
+			return nil, ErrRepositorySetup
+		}
+		for entry := range strings.SplitSeq(tree, "\x00") {
+			meta, name, ok := strings.Cut(entry, "\t")
+			if ok {
+				modes[name], _, _ = strings.Cut(meta, " ")
+			}
+		}
+	}
+	for _, f := range files {
+		for parent := path.Dir(f.Path); parent != "."; parent = path.Dir(parent) {
+			if m := modes[parent]; m != "" && m != "040000" {
+				return nil, ErrInvalidPath
+			}
+		}
+	}
+	return modes, nil
 }
 
 func proposalBlob(ctx context.Context, dir string, data []byte) (string, error) {
