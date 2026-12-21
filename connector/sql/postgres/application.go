@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -67,6 +69,11 @@ func (p ReportingSelect) verify(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, "SET LOCAL search_path = pg_catalog"); err != nil {
 		return xerror.SourceQueryInvalid().With(err)
 	}
+	// Keep the checked relation and columns stable through statement execution.
+	relation := pgx.Identifier{p.Schema, p.Table}.Sanitize()
+	if _, err := tx.ExecContext(ctx, "LOCK TABLE ONLY "+relation+" IN ACCESS SHARE MODE"); err != nil {
+		return xerror.SourceQueryInvalid().With(err)
+	}
 	var ok bool
 	err := tx.QueryRowContext(ctx, `SELECT current_user = $1 AND session_user = current_user
  AND current_setting('transaction_read_only') = 'on'
@@ -79,6 +86,9 @@ func (p ReportingSelect) verify(ctx context.Context, tx *sql.Tx) error {
    AND has_any_column_privilege(other.oid,'SELECT,INSERT,UPDATE'))
  AND NOT has_table_privilege(c.oid,'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER')
  AND has_table_privilege(c.oid,'SELECT')
+ AND NOT EXISTS (SELECT FROM unnest($5::text[]) requested(name)
+   WHERE NOT EXISTS (SELECT FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0
+     AND NOT a.attisdropped AND a.attname=requested.name))
  AND NOT EXISTS (SELECT FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
    AND (a.atttypid NOT IN ('text'::regtype,'int4'::regtype,'int8'::regtype,'date'::regtype,'bool'::regtype)
         OR has_column_privilege(c.oid,a.attnum,'INSERT,UPDATE')))
@@ -86,7 +96,7 @@ func (p ReportingSelect) verify(ctx context.Context, tx *sql.Tx) error {
    WHERE i.indrelid=c.oid AND i.indisprimary AND i.indnkeyatts=1 AND a.attname=$4)
  FROM pg_roles r, pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
  WHERE r.rolname=current_user AND n.nspname=$2 AND c.relname=$3 AND c.relkind='r'
- AND NOT c.relhassubclass AND NOT c.relrowsecurity AND NOT c.relhasrules`, p.Role, p.Schema, p.Table, p.Key).Scan(&ok)
+ AND NOT c.relhassubclass AND NOT c.relrowsecurity AND NOT c.relhasrules`, p.Role, p.Schema, p.Table, p.Key, p.Columns).Scan(&ok)
 	if err != nil || !ok {
 		return xerror.SourceQueryInvalid()
 	}

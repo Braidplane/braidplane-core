@@ -3,6 +3,7 @@ package queriessvc
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -22,6 +23,8 @@ type applicationExecutor func(context.Context, ConnectorExecutionRequest) (*resu
 func (f applicationExecutor) ExecuteConnector(ctx context.Context, r ConnectorExecutionRequest) (*result.ExecutionResult, error) {
 	return f(ctx, r)
 }
+
+func (applicationExecutor) SupportsApplicationReads() bool { return true }
 
 func TestReadApplication(t *testing.T) {
 	ref := func(kind string, name slug.Slug) authorization.ApplicationTarget {
@@ -79,9 +82,11 @@ func TestReadApplication(t *testing.T) {
 		}
 		return result.NewSQLResult("postgres", &result.SQLResult{ColumnNames: plan.Select.Columns, RowCount: 1, Rows: []map[string]any{row}}, 1, nil), nil
 	})
+	s.connectorExecutor = exec
+	wrapped := NewServiceWithLogging(s, slog.Default())
 	read := func(allowed bool, want int) {
 		t.Helper()
-		rows, err := s.readApplication(t.Context(), exec, policy, plan, values)
+		rows, err := ReadApplication(t.Context(), wrapped, policy, plan, values)
 		if allowed {
 			require.NoError(t, err)
 			require.Len(t, rows, 1)

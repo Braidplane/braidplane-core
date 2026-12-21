@@ -39,18 +39,27 @@ type ApplicationRead struct {
 	Current                   func(context.Context) error
 }
 
+// IsApplicationRead identifies a server-issued, in-process request. The
+// private marker cannot be supplied by a serialized connector payload.
+func (r ConnectorExecutionRequest) IsApplicationRead() bool { return r.applicationRead }
+
 // ReadApplication returns only the approved columns. Remote workers cannot
 // carry the in-process authority guard, so this path requires local admission.
 func ReadApplication(ctx context.Context, queries Service, policy authorization.Service, plan ApplicationRead, values map[string]any) ([]map[string]any, error) {
+	if logged, ok := queries.(ServiceWithLogging); ok {
+		queries = logged._base
+	}
 	s, ok := queries.(*service)
 	if !ok || s == nil {
 		return nil, authorization.ErrApplicationUnavailable
 	}
-	executor, ok := s.connectorExecutor.(localConnectorExecutor)
-	if !ok {
-		return nil, authorization.ErrApplicationUnavailable
+	if _, local := s.connectorExecutor.(localConnectorExecutor); !local {
+		broker, ok := s.connectorExecutor.(interface{ SupportsApplicationReads() bool })
+		if !ok || !broker.SupportsApplicationReads() {
+			return nil, authorization.ErrApplicationUnavailable
+		}
 	}
-	return s.readApplication(ctx, executor, policy, plan, values)
+	return s.readApplication(ctx, s.connectorExecutor, policy, plan, values)
 }
 
 func (s *service) readApplication(ctx context.Context, executor ConnectorExecutor, policy authorization.Service, plan ApplicationRead, values map[string]any) ([]map[string]any, error) {
@@ -68,6 +77,7 @@ func (s *service) readApplication(ctx context.Context, executor ConnectorExecuto
 	defer cancel()
 	org, source, query := a.Organization, a.Live[0].Source.Target.Slug, a.Live[0].Query.Target.Slug
 	var current *preparedExecution
+	var credentialPin string
 	check := func(child context.Context) error {
 		if child.Err() != nil || a.CheckCurrent(child, s.txm, policy) != nil || plan.Current(child) != nil {
 			return denied
@@ -79,6 +89,13 @@ func (s *service) readApplication(ctx context.Context, executor ConnectorExecuto
 		ds, err := s.datasourcesSvc.FindBySlug(child, org, source)
 		if err != nil || ds == nil || !ds.IsActive || !ds.ReadOnly || ds.Type != model.DataSourceTypePostgres || jsonPayloadVersion(ds.Config) != plan.ConfigDigest {
 			return denied
+		}
+		if credentialPin != "" {
+			resolved, err := s.resolveCredential(child, org, source, credentialPin)
+			clear(resolved.PlaintextJSON)
+			if err != nil || resolved.Version != credentialPin {
+				return denied
+			}
 		}
 		if current == nil {
 			current = prepared
@@ -101,6 +118,7 @@ func (s *service) readApplication(ctx context.Context, executor ConnectorExecuto
 		return nil, denied
 	}
 	defer clear(credentials)
+	credentialPin = reference
 	var login pg.Credentials
 	if json.Unmarshal(credentials, &login) != nil || login.Username != plan.Select.Role || login.Password == "" || version != plan.ConfigDigest ||
 		deploymentplan.PinSource(ctx, source, version, reference) != nil || deploymentplan.Admit(ctx, source, reference) != nil {

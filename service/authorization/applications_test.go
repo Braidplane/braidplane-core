@@ -49,8 +49,9 @@ func appPolicy(t *testing.T, grants map[string][]string) Service {
 				{Scope: "environment", ScopeID: "test", Permissions: grants["environment"]},
 			},
 		}
-		if target.Kind == "runs" {
+		if target.Kind == "runs" || target.Kind == "pipeline_triggers" && target.Slug == "scheduled" {
 			facts.AncestorIDs = []string{"pipelines:load"}
+			facts.Bindings = append(facts.Bindings, model.AuthorizationBinding{Scope: "resource", ScopeID: "pipelines:load", Permissions: grants["pipelines:load"]})
 		}
 		return facts, nil
 	})
@@ -133,6 +134,7 @@ func TestApplicationHistoricalComparison(t *testing.T) {
 		a.Operation = op
 		require.NoError(t, a.Check(t.Context(), svc))
 	}
+	grants["pipelines:load"] = []string{"pipeline_triggers:read"}
 	a.Operation = "inspectApplicationEvidence"
 	require.Error(t, a.Check(t.Context(), svc))
 	grants["pipeline_triggers:scheduled"] = []string{"pipeline_triggers:read"}

@@ -61,7 +61,7 @@ func (a ApplicationAccess) CheckCurrent(ctx context.Context, txm postgres.Transa
 	if txm == nil {
 		return ErrApplicationUnavailable
 	}
-	ctx = WithDecisionScope(postgres.WithoutTransaction(ctx))
+	ctx = postgres.ForkTransactionChecks(postgres.WithoutTransaction(ctx))
 	if a.Check(ctx, policy) != nil || txm.RunRead(ctx, func(context.Context, postgres.DBTX) error { return nil }) != nil || ctx.Err() != nil {
 		return ErrApplicationUnavailable
 	}

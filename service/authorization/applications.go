@@ -41,7 +41,7 @@ var applicationRules = map[string]applicationRule{
 	"readApplicationSummary":       {"Read approved totals", "view use", dataChecks},
 	"readApplicationDetail":        {"Read approved detail rows", "view use", dataChecks},
 	"previewApplicationDetail":     {"Disclose draft detail rows", "update metadata preview", bindingChecks + " queries:execute=queries"},
-	"inspectApplicationEvidence":   {"Inspect run evidence", "view use", dataChecks + " pipeline_triggers:read=pipeline_triggers"},
+	"inspectApplicationEvidence":   {"Inspect run evidence", "view use", dataChecks + " pipeline_triggers:read=pipeline_triggers pipeline_triggers:read@trigger_history=pipeline_triggers"},
 	"inspectApplicationDefinition": {"Inspect the Git definition and prior bindings", "update metadata", bindingChecks},
 	"exportApplication":            {"Export approved table columns", "view use export", dataChecks},
 }
@@ -153,6 +153,9 @@ func (a ApplicationAccess) walk(visit func(Input) bool) error {
 			fallthrough
 		case "projects", "pipelines":
 			input.ExpectedProjectID = strings.TrimPrefix(a.Project.ID, "projects:")
+		}
+		if kind == "pipeline_triggers" {
+			input.CheckPurpose = "trigger_history"
 		}
 		if kind == "runs" {
 			input.ExpectedAncestorID = producerID

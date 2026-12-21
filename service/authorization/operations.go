@@ -199,6 +199,9 @@ func permitsOperation(input Input, facts model.AuthorizationFacts) bool {
 	if input.ExpectedTargetID != "" && input.ExpectedTargetID != facts.TargetID {
 		return false
 	}
+	if input.Operation == "inspectApplicationEvidence" && input.Resource == model.ResourcePipelineTriggers && input.CheckPurpose != "trigger_history" {
+		return false
+	}
 	if input.Operation == "patchUsersProfile" && input.CheckPurpose == "mfa" &&
 		(input.Source != SourceSession || !RecentSessionAuthentication(input.SessionAuthenticatedAt)) {
 		return false
