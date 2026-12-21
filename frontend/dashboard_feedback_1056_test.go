@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Braidplane/braidplane-core/frontend/views"
@@ -109,10 +110,21 @@ func TestDashboardInventoryBoundaries1056(t *testing.T) {
 		require.True(t, data.PipelineStatus.DeploymentsUnavailable)
 	}
 	for _, cursor := range []string{" ", "loop"} {
+		var calls atomic.Int32
+		expected := int32(1)
+		if cursor == "loop" {
+			expected = 2
+		}
 		router := feedbackRouter1056(t, func(w http.ResponseWriter, r *http.Request) {
+			if calls.Add(1) > expected {
+				t.Error("unexpected extra query page")
+				w.WriteHeader(500)
+				return
+			}
 			writeJSON(w, `{"queries":[{}],"has_more":true,"next_cursor":"`+cursor+`"}`)
 		})
 		count, status, _, err := router.countDataSourceQueriesViaAPI(t.Context(), "", "acme-hq", "ledger", false)
+		require.Equal(t, expected, calls.Load())
 		if cursor == "loop" {
 			require.Error(t, err)
 			require.Zero(t, count)

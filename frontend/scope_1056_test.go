@@ -167,7 +167,12 @@ func TestDashboardPanelFailures1056(t *testing.T) {
 		t.Run(endpoint, func(t *testing.T) {
 			for _, code := range []int{401, 503} {
 				router := feedbackRouter1056(t, func(w http.ResponseWriter, r *http.Request) {
-					if strings.HasSuffix(r.URL.Path, "/"+endpoint) || r.URL.Query().Get("status") == endpoint {
+					target := strings.HasSuffix(r.URL.Path, "/"+endpoint)
+					if strings.HasSuffix(r.URL.Path, "/runs") {
+						filter := r.URL.Query().Get("status")
+						target = (endpoint == "runs" && filter == "") || filter == endpoint
+					}
+					if target {
 						w.WriteHeader(code)
 						writeJSON(w, "{}")
 						return
@@ -175,28 +180,41 @@ func TestDashboardPanelFailures1056(t *testing.T) {
 					writeJSON(w, `{"data_sources":[{"slug":"ledger"}],"data_source_refs":[{"slug":"ledger"}],"pipelines":[],"runs":[]}`)
 				})
 				var data views.DashboardData
-				var expired, unavailable bool
+				var expired bool
 				switch endpoint {
 				case "runs", "succeeded", "failed":
 					expired = router.loadDashboardRunData(t.Context(), "", shell, &data)
-					unavailable = data.IncidentQueue.Unavailable
+
+					if code == 503 {
+						require.Equal(t, endpoint == "runs", data.RecentRuns.Unavailable)
+						require.Equal(t, endpoint == "failed", data.IncidentQueue.Unavailable)
+						if endpoint == "runs" {
+							require.Equal(t, "Recent runs are unavailable.", data.RecentRuns.Message)
+							require.Equal(t, "No failed runs returned for this runtime target.", data.IncidentQueue.Message)
+						}
+					}
 					if endpoint == "failed" && code == 503 {
 						require.Equal(t, "Failed runs are unavailable.", data.IncidentQueue.Message)
 					}
 				case "pipelines", "pipeline-deployments":
 					expired = router.loadDashboardPipelineData(t.Context(), "", shell, &data)
-					unavailable = data.PipelineStatus.Unavailable || data.PipelineStatus.DeploymentsUnavailable
+					if code == 503 {
+						require.Equal(t, endpoint == "pipelines", data.PipelineStatus.Unavailable)
+						require.Equal(t, endpoint == "pipeline-deployments", data.PipelineStatus.DeploymentsUnavailable)
+					}
 				case "data-source-refs", "data-source-bindings":
 					expired = router.loadDashboardContractData(t.Context(), "", shell, &data)
-					unavailable = data.ContractChecks.Unavailable
+					if code == 503 {
+						require.True(t, data.ContractChecks.Unavailable)
+					}
 				default:
 					expired = router.loadDashboardInventoryData(t.Context(), "", shell, &data)
-					unavailable = data.QueryInventory.Unavailable
+					if code == 503 {
+						require.True(t, data.QueryInventory.Unavailable)
+					}
 				}
 				require.Equal(t, code == 401, expired)
-				if code == 503 {
-					require.Equal(t, endpoint != "succeeded", unavailable)
-				}
+
 			}
 		})
 	}
