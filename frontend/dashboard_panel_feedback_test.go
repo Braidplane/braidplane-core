@@ -15,9 +15,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestDashboardHost1056(t *testing.T) {
+func TestDashboardHostPreservesTenantScopeAndSession(t *testing.T) {
 	t.Parallel()
-	router := feedbackRouter1056(t, func(w http.ResponseWriter, r *http.Request) {
+	router := newOperationsPageTestRouter(t, func(w http.ResponseWriter, r *http.Request) {
 		if !handleAlertsCommonTestAPI(w, r, "admin") {
 			w.WriteHeader(404)
 		}
@@ -58,7 +58,7 @@ func TestDashboardHost1056(t *testing.T) {
 	require.Equal(t, "Scoped dashboard", string(body))
 }
 
-func TestDashboardOrigin1056(t *testing.T) {
+func TestDashboardPresentationRestrictsAnalyticsToConfiguredOrigins(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		hostname, origin, id string
@@ -87,10 +87,10 @@ func TestDashboardOrigin1056(t *testing.T) {
 	}
 }
 
-func TestDashboardInventoryBoundaries1056(t *testing.T) {
+func TestDashboardInventoryHandlesMissingTargetsAndStalledQueryPages(t *testing.T) {
 	t.Parallel()
 	for _, code := range []int{200, 403} {
-		router := feedbackRouter1056(t, func(w http.ResponseWriter, r *http.Request) {
+		router := newOperationsPageTestRouter(t, func(w http.ResponseWriter, r *http.Request) {
 			if strings.HasSuffix(r.URL.Path, "/environments") {
 				w.WriteHeader(code)
 			}
@@ -115,7 +115,7 @@ func TestDashboardInventoryBoundaries1056(t *testing.T) {
 		if cursor == "loop" {
 			expected = 2
 		}
-		router := feedbackRouter1056(t, func(w http.ResponseWriter, r *http.Request) {
+		router := newOperationsPageTestRouter(t, func(w http.ResponseWriter, r *http.Request) {
 			if calls.Add(1) > expected {
 				t.Error("unexpected extra query page")
 				w.WriteHeader(500)
@@ -137,7 +137,7 @@ func TestDashboardInventoryBoundaries1056(t *testing.T) {
 	}
 }
 
-func TestUnreadableFeedback1056(t *testing.T) {
+func TestOperationalPagesReportMalformedBackendResponses(t *testing.T) {
 	t.Parallel()
 	const runtime = "/projects/ops/environments/prod"
 	const review = runtime + "/proof-observation-reviews/review"
@@ -164,7 +164,7 @@ func TestUnreadableFeedback1056(t *testing.T) {
 		{"/data-sources/ledger/proof", "/data-sources/ledger/proof", "enabled=on", 503, "Proof configuration is unavailable."},
 	} {
 		t.Run(tc.route, func(t *testing.T) {
-			status, body, _ := requestFeedback1056(t, feedbackOrg1056+tc.route, tc.form, func(w http.ResponseWriter, r *http.Request) bool {
+			status, body, _ := requestOperationsPage(t, operationsOrgPath+tc.route, tc.form, func(w http.ResponseWriter, r *http.Request) bool {
 				if r.URL.Path != "/api/organizations/acme-hq"+tc.apiPath {
 					return false
 				}

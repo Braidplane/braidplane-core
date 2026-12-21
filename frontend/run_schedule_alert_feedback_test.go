@@ -20,11 +20,11 @@ import (
 )
 
 const (
-	feedbackOrg1056     = "/orgs/acme-hq"
-	feedbackProject1056 = feedbackOrg1056 + "/projects/ops"
+	operationsOrgPath     = "/orgs/acme-hq"
+	operationsProjectPath = operationsOrgPath + "/projects/ops"
 )
 
-func requestFeedback1056(t *testing.T, path, form string, intercept func(http.ResponseWriter, *http.Request) bool) (int, string, string) {
+func requestOperationsPage(t *testing.T, path, form string, intercept func(http.ResponseWriter, *http.Request) bool) (int, string, string) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -58,7 +58,7 @@ func requestFeedback1056(t *testing.T, path, form string, intercept func(http.Re
 	return resp.StatusCode, string(body), resp.Header.Get("Location")
 }
 
-func TestAlertValidation1056(t *testing.T) {
+func TestAlertFormsRejectInvalidPolicyAndUnconfirmedDeletion(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ field, value, want string }{
 		{"name", "", "policy name is required"},
@@ -77,17 +77,17 @@ func TestAlertValidation1056(t *testing.T) {
 		t.Run(tc.field+"/"+tc.value, func(t *testing.T) {
 			form := url.Values{"name": {"Ops"}, "destination_slug": {"ops-email"}}
 			form.Set(tc.field, tc.value)
-			status, html, _ := requestFeedback1056(t, feedbackOrg1056+"/alerts/policies", form.Encode(), rejectWrites1056(t))
+			status, html, _ := requestOperationsPage(t, operationsOrgPath+"/alerts/policies", form.Encode(), rejectOperationsPageWrites(t))
 			require.Equal(t, 400, status)
 			assert.Contains(t, html, tc.want)
 		})
 	}
-	status, html, _ := requestFeedback1056(t, feedbackOrg1056+"/alerts/destinations/ops-email/delete", "destination_confirmation=other", rejectWrites1056(t))
+	status, html, _ := requestOperationsPage(t, operationsOrgPath+"/alerts/destinations/ops-email/delete", "destination_confirmation=other", rejectOperationsPageWrites(t))
 	require.Equal(t, 400, status)
 	require.Contains(t, html, "type the destination slug")
 }
 
-func rejectWrites1056(t *testing.T) func(http.ResponseWriter, *http.Request) bool {
+func rejectOperationsPageWrites(t *testing.T) func(http.ResponseWriter, *http.Request) bool {
 	return func(w http.ResponseWriter, r *http.Request) bool {
 		if r.Method == http.MethodGet {
 			return false
@@ -98,7 +98,7 @@ func rejectWrites1056(t *testing.T) func(http.ResponseWriter, *http.Request) boo
 	}
 }
 
-func TestAlertDelivery1056(t *testing.T) {
+func TestAlertDeliverySummaryAndSlackDestinationBinding(t *testing.T) {
 	t.Parallel()
 	require.Equal(t, "Alert destination test accepted.", alertDestinationTestSuccessSummary(nil))
 	require.Equal(t, "Alert destination test accepted for 1 recipient and 1 delivery job.", alertDestinationTestSuccessSummary(&api.AlertDestinationTestResponse{RecipientCount: 1, EnqueuedJobs: []api.AlertDestinationTestJob{{}}}))
@@ -109,10 +109,10 @@ func TestAlertDelivery1056(t *testing.T) {
 	form.ConnectionSlug = "ops-chat"
 	payload, msg := alertCreateDestinationPayloadFromForm(form)
 	require.Empty(t, msg)
-	require.JSONEq(t, `{"connection_slug":"ops-chat"}`, string(mustMarshal1056(t, payload.NonSecretConfig)))
+	require.JSONEq(t, `{"connection_slug":"ops-chat"}`, string(mustMarshalAlertDestinationConfig(t, payload.NonSecretConfig)))
 }
 
-func TestAlertMutationFeedback1056(t *testing.T) {
+func TestAlertMutationFailuresRedirectOrRenderFeedback(t *testing.T) {
 	t.Parallel()
 	const policy = "name=Ops&destination_slug=ops-email"
 	const email = "name=Ops&to=ops%40example.com"
@@ -134,7 +134,7 @@ func TestAlertMutationFeedback1056(t *testing.T) {
 				body string
 			}{{401, "{}"}, {503, "{}"}, {401, "{"}} {
 				var calls atomic.Int32
-				status, html, location := requestFeedback1056(t, feedbackOrg1056+"/alerts/"+tc.route, tc.form, func(w http.ResponseWriter, r *http.Request) bool {
+				status, html, location := requestOperationsPage(t, operationsOrgPath+"/alerts/"+tc.route, tc.form, func(w http.ResponseWriter, r *http.Request) bool {
 					if r.Method == "GET" {
 						return false
 					}
@@ -164,20 +164,20 @@ func TestAlertMutationFeedback1056(t *testing.T) {
 	}
 }
 
-func mustMarshal1056(t *testing.T, v any) []byte {
+func mustMarshalAlertDestinationConfig(t *testing.T, v any) []byte {
 	t.Helper()
 	b, err := json.Marshal(v)
 	require.NoError(t, err)
 	return b
 }
 
-func TestScheduleHistory1056(t *testing.T) {
+func TestTriggerDetailDistinguishesDeploymentDeliveryAndFireHistory(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{"completion", "webhook", "schedule"} {
 		t.Run(kind, func(t *testing.T) {
 			for _, code := range []int{200, 404, 503} {
 				for _, direction := range []string{"prev", "next"} {
-					router := feedbackRouter1056(t, func(w http.ResponseWriter, r *http.Request) {
+					router := newOperationsPageTestRouter(t, func(w http.ResponseWriter, r *http.Request) {
 						if strings.HasSuffix(r.URL.Path, "/pipeline-triggers/ledger") {
 							writeJSON(w, `{"slug":"ledger","pipeline_slug":"sync","type":"`+kind+`"}`)
 							return
@@ -228,9 +228,9 @@ func TestScheduleHistory1056(t *testing.T) {
 	require.Contains(t, d.ErrorDetails, "invalid")
 }
 
-func TestReplayFeedback1056(t *testing.T) {
+func TestWebhookReplayReturnsToHistoryWithOutcome(t *testing.T) {
 	t.Parallel()
-	const target = feedbackProject1056 + "/schedules/ledger"
+	const target = operationsProjectPath + "/schedules/ledger"
 	for _, tc := range []struct {
 		code           int
 		body, key, msg string
@@ -241,7 +241,7 @@ func TestReplayFeedback1056(t *testing.T) {
 		{200, "{", "delivery_error", "Webhook delivery replay failed."},
 	} {
 		var calls atomic.Int32
-		status, _, location := requestFeedback1056(t, target+"/deliveries/evt-1/replay", "environment_slug=prod&list_return=page%2B1", func(w http.ResponseWriter, r *http.Request) bool {
+		status, _, location := requestOperationsPage(t, target+"/deliveries/evt-1/replay", "environment_slug=prod&list_return=page%2B1", func(w http.ResponseWriter, r *http.Request) bool {
 			if r.Method != "POST" {
 				return false
 			}
@@ -264,7 +264,7 @@ func TestReplayFeedback1056(t *testing.T) {
 	}
 }
 
-func TestFeedbackMissingRuntime1056(t *testing.T) {
+func TestRuntimePagesDistinguishEmptyTargetsFromExpiredSessions(t *testing.T) {
 	t.Parallel()
 	for route, msg := range map[string]string{
 		"/runs":           "Select a project runtime target before viewing pipeline runs.",
@@ -274,7 +274,7 @@ func TestFeedbackMissingRuntime1056(t *testing.T) {
 	} {
 		t.Run(route, func(t *testing.T) {
 			for _, code := range []int{200, 401} {
-				status, html, location := requestFeedback1056(t, feedbackProject1056+route, "", func(w http.ResponseWriter, r *http.Request) bool {
+				status, html, location := requestOperationsPage(t, operationsProjectPath+route, "", func(w http.ResponseWriter, r *http.Request) bool {
 					if !strings.HasSuffix(r.URL.Path, "/environments") {
 						return false
 					}
@@ -294,10 +294,10 @@ func TestFeedbackMissingRuntime1056(t *testing.T) {
 	}
 }
 
-func TestProgressRestart1056(t *testing.T) {
+func TestRunProgressPollRestartsAfterRejectedCursor(t *testing.T) {
 	t.Parallel()
 	var polls atomic.Int32
-	status, html, _ := requestFeedback1056(t, feedbackProject1056+"/runs/ledger?environment_slug=prod&progress_poll=1&progress_revision=3&progress_events=7&progress_status=running", "", func(w http.ResponseWriter, r *http.Request) bool {
+	status, html, _ := requestOperationsPage(t, operationsProjectPath+"/runs/ledger?environment_slug=prod&progress_poll=1&progress_revision=3&progress_events=7&progress_status=running", "", func(w http.ResponseWriter, r *http.Request) bool {
 		if !strings.HasSuffix(r.URL.Path, "/ledger/progress") {
 			return false
 		}
@@ -318,7 +318,7 @@ func TestProgressRestart1056(t *testing.T) {
 	require.NotContains(t, html, "<html")
 }
 
-func TestFeedbackUnavailable1056(t *testing.T) {
+func TestOperationalPagesHandleForbiddenAndExpiredSessions(t *testing.T) {
 	t.Parallel()
 	const runtime = "/projects/ops/environments/prod"
 	const review = runtime + "/proof-observation-reviews/review"
@@ -342,7 +342,7 @@ func TestFeedbackUnavailable1056(t *testing.T) {
 		t.Run(tc.route, func(t *testing.T) {
 			for _, code := range []int{401, 403} {
 				var calls atomic.Int32
-				status, html, location := requestFeedback1056(t, feedbackOrg1056+tc.route, tc.form, func(w http.ResponseWriter, r *http.Request) bool {
+				status, html, location := requestOperationsPage(t, operationsOrgPath+tc.route, tc.form, func(w http.ResponseWriter, r *http.Request) bool {
 					if r.URL.Path != "/api/organizations/acme-hq"+tc.endpoint {
 						return false
 					}
@@ -364,7 +364,7 @@ func TestFeedbackUnavailable1056(t *testing.T) {
 	}
 }
 
-func TestFeedbackFilters1056(t *testing.T) {
+func TestActivityRunAndNotificationFiltersSurvivePagination(t *testing.T) {
 	t.Parallel()
 	const filters = "actor_type=user&actor_slug=alice&entity_type=pipeline&entity_slug=ledger&action=update"
 	for _, tc := range []struct{ route, endpoint, query, body string }{
@@ -381,7 +381,7 @@ func TestFeedbackFilters1056(t *testing.T) {
 				expected.Del("event_class")
 				expected.Set("limit", "20")
 				var calls atomic.Int32
-				status, html, _ := requestFeedback1056(t, feedbackOrg1056+tc.route+"?"+query, "", func(w http.ResponseWriter, r *http.Request) bool {
+				status, html, _ := requestOperationsPage(t, operationsOrgPath+tc.route+"?"+query, "", func(w http.ResponseWriter, r *http.Request) bool {
 					if !strings.HasSuffix(r.URL.Path, tc.endpoint) {
 						return false
 					}
@@ -398,7 +398,7 @@ func TestFeedbackFilters1056(t *testing.T) {
 		})
 	}
 	for _, key := range []string{"occurred_from", "occurred_before"} {
-		status, body, _ := requestFeedback1056(t, feedbackOrg1056+"/events/export?"+key+"=yesterday", "", func(w http.ResponseWriter, r *http.Request) bool {
+		status, body, _ := requestOperationsPage(t, operationsOrgPath+"/events/export?"+key+"=yesterday", "", func(w http.ResponseWriter, r *http.Request) bool {
 			assert.NotContains(t, r.URL.Path, "security-audit-events")
 			return false
 		})
@@ -407,7 +407,7 @@ func TestFeedbackFilters1056(t *testing.T) {
 	}
 }
 
-func TestDashboardScopeGaps1056(t *testing.T) {
+func TestDashboardEmptyScopeMessagesAndMissingBindingLimit(t *testing.T) {
 	t.Parallel()
 	router := &Router{}
 	var data views.DashboardData
