@@ -19,7 +19,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/proofreceiptsvc"
 )
 
-func TestProofReceiptLookup1064(t *testing.T) {
+func TestProofReceiptLookupAuditsOnlySuccessfulScopedReads(t *testing.T) {
 	const path = "projects/ops/environments/prod/proof-receipts"
 	var audits, lookups int
 	checkScope := func(o, p, e slug.Slug) {
@@ -28,7 +28,7 @@ func TestProofReceiptLookup1064(t *testing.T) {
 		assert.Equal(t, slug.Slug("ops"), p)
 		assert.Equal(t, slug.Slug("prod"), e)
 	}
-	cfg := testServerConfig{authService: auth1064(true), eventsService: &fakeEventsService{CreateEventFn: func(_ context.Context, input eventssvc.CreateEventParams) (*model.Event, error) {
+	cfg := testServerConfig{authService: environmentRepositoryProofAuth(true), eventsService: &fakeEventsService{CreateEventFn: func(_ context.Context, input eventssvc.CreateEventParams) (*model.Event, error) {
 		audits++
 		assert.Equal(t, "current", input.Metadata["proof_receipt_slug"])
 		return &model.Event{}, nil
@@ -53,11 +53,11 @@ func TestProofReceiptLookup1064(t *testing.T) {
 			}, nil
 		},
 	}}
-	checkResponse1064(t, cfg, "GET", path, nil, 404)
-	checkResponse1064(t, cfg, "GET", path+"/missing", nil, 404)
+	checkEnvironmentRepositoryProofResponse(t, cfg, "GET", path, nil, 404)
+	checkEnvironmentRepositoryProofResponse(t, cfg, "GET", path+"/missing", nil, 404)
 	require.Zero(t, audits)
 	var receipt api.ProofReceipt
-	require.NoError(t, json.Unmarshal(checkResponse1064(t, cfg, "GET", path+"/current", nil, http.StatusOK), &receipt))
+	require.NoError(t, json.Unmarshal(checkEnvironmentRepositoryProofResponse(t, cfg, "GET", path+"/current", nil, http.StatusOK), &receipt))
 	require.Equal(t, 3, lookups)
 	require.Equal(t, 1, audits)
 	require.Equal(t, new("previous"), receipt.SupersedesReceiptId)
@@ -73,7 +73,7 @@ func TestProofReceiptLookup1064(t *testing.T) {
 	require.Equal(t, "breaking", string(comparison.Findings[0].Severity))
 }
 
-func TestProofSelectors1064(t *testing.T) {
+func TestProofObservationPlansValidateConnectorSelectors(t *testing.T) {
 	for _, raw := range []string{
 		`{"connector_type":"mongodb","host":"db.example.org","port":0,"database":"sales","collection":"orders"}`,
 		`{"connector_type":"postgres","host":"db.example.org","port":65536,"database":"sales","schema":"public","table":"orders"}`,
@@ -101,7 +101,7 @@ func TestProofSelectors1064(t *testing.T) {
 	}
 }
 
-func TestOperationalSelectionScope1064(t *testing.T) {
+func TestOperationalProofSelectionRejectsInvalidWindowAndIdentity(t *testing.T) {
 	valid := toAPIOperationalSelection(model.ProofOperationalSelection{
 		Candidate:     model.ProofCandidateIdentity{OrganizationSlug: "acme", ProjectSlug: "ops", EnvironmentSlug: "prod", ProviderConnectionSlug: "repo"},
 		CandidateSlug: "change", Pipeline: "orders", Run: "run", Step: "step",
@@ -125,7 +125,7 @@ func TestOperationalSelectionScope1064(t *testing.T) {
 	}
 }
 
-func TestOperationalInputValidation1064(t *testing.T) {
+func TestOperationalProofCompilationValidatesSourceAndSelection(t *testing.T) {
 	s := &server{proofReceiptService: &fakeOperationalReceiptService{}}
 	scope := proofreceiptsvc.ObservationScope{Organization: "acme", Project: "ops", Environment: "prod"}
 	for _, source := range []string{"bad!", "source"} {

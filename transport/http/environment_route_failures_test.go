@@ -17,7 +17,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/environmentssvc"
 )
 
-func checkResponse1064(t *testing.T, cfg testServerConfig, method, path string, body any, status int) []byte {
+func checkEnvironmentRepositoryProofResponse(t *testing.T, cfg testServerConfig, method, path string, body any, status int) []byte {
 	t.Helper()
 	app, store := newTestApp(t, cfg)
 	resp := authenticatedRequest(t, app, store, must.Slug("johndoe"), jsonRequest(t, method, "/organizations/acme/"+path, body))
@@ -29,11 +29,11 @@ func checkResponse1064(t *testing.T, cfg testServerConfig, method, path string, 
 	return data
 }
 
-func auth1064(allowed bool) fakeAuthService {
+func environmentRepositoryProofAuth(allowed bool) fakeAuthService {
 	return fakeAuthService{CanFn: func(context.Context, authorization.Input) (bool, error) { return allowed, nil }}
 }
 
-func TestEnvironmentFailures1064(t *testing.T) {
+func TestEnvironmentRoutesDistinguishDeniedAndMissingResources(t *testing.T) {
 	const env = "environments/prod"
 	const project = "projects/ops/environments"
 	const variables = env + "/runtime-variables"
@@ -97,17 +97,17 @@ func TestEnvironmentFailures1064(t *testing.T) {
 					return nil, missing(o, e)
 				},
 			}
-			cfg := testServerConfig{authService: auth1064(false), environmentsService: service}
-			checkResponse1064(t, cfg, tc.method, tc.path, tc.body, http.StatusForbidden)
+			cfg := testServerConfig{authService: environmentRepositoryProofAuth(false), environmentsService: service}
+			checkEnvironmentRepositoryProofResponse(t, cfg, tc.method, tc.path, tc.body, http.StatusForbidden)
 			require.Zero(t, calls)
-			cfg.authService = auth1064(true)
-			checkResponse1064(t, cfg, tc.method, tc.path, tc.body, http.StatusNotFound)
+			cfg.authService = environmentRepositoryProofAuth(true)
+			checkEnvironmentRepositoryProofResponse(t, cfg, tc.method, tc.path, tc.body, http.StatusNotFound)
 			require.Equal(t, 1, calls)
 		})
 	}
 }
 
-func TestEnvironmentInvalidConfirmation1064(t *testing.T) {
+func TestEnvironmentChangesRejectInvalidConfirmationAndEmptySecret(t *testing.T) {
 	const env = "environments/prod"
 	const project = "projects/ops/environments/prod"
 	const variable = env + "/runtime-variables/prefix"
@@ -127,7 +127,7 @@ func TestEnvironmentInvalidConfirmation1064(t *testing.T) {
 		{"PUT", project, map[string]string{"protected_environment_confirmation": "bad!"}},
 	} {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
-			checkResponse1064(t, testServerConfig{authService: auth1064(true), environmentsService: &fakeEnvironmentsService{}}, tc.method, tc.path, tc.body, http.StatusBadRequest)
+			checkEnvironmentRepositoryProofResponse(t, testServerConfig{authService: environmentRepositoryProofAuth(true), environmentsService: &fakeEnvironmentsService{}}, tc.method, tc.path, tc.body, http.StatusBadRequest)
 		})
 	}
 }

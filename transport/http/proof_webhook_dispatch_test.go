@@ -24,13 +24,13 @@ import (
 	"github.com/Braidplane/braidplane-core/service/proofwebhooksvc"
 )
 
-type resolver1064 struct {
+type recordingGitLabProofBindingResolver struct {
 	route string
 	token string
 	err   error
 }
 
-func (r *resolver1064) Resolve(_ context.Context, key string) (gitlabproofwebhooksvc.ResolvedWebhook, error) {
+func (r *recordingGitLabProofBindingResolver) Resolve(_ context.Context, key string) (gitlabproofwebhooksvc.ResolvedWebhook, error) {
 	r.route = key
 	return gitlabproofwebhooksvc.ResolvedWebhook{
 		SigningToken: r.token, Organization: "north",
@@ -38,7 +38,7 @@ func (r *resolver1064) Resolve(_ context.Context, key string) (gitlabproofwebhoo
 	}, r.err
 }
 
-func postWebhook1064(t *testing.T, app *fiber.App, req *http.Request, status int) {
+func assertProofWebhookResponse(t *testing.T, app *fiber.App, req *http.Request, status int) {
 	t.Helper()
 	resp, err := app.Test(req, fiber.TestConfig{Timeout: 0})
 	require.NoError(t, err)
@@ -46,7 +46,7 @@ func postWebhook1064(t *testing.T, app *fiber.App, req *http.Request, status int
 	require.Equal(t, status, resp.StatusCode)
 }
 
-func TestGitLabDelivery1064(t *testing.T) {
+func TestGitLabProofDeliveryResolvesBindingBeforeEnqueue(t *testing.T) {
 	key := []byte("01234567890123456789012345678901")
 	valid := []byte(`{"object_kind":"merge_request","event_type":"merge_request","project":{"id":42},"object_attributes":{"iid":7,"state":"opened","action":"update","source_branch":"feature","target_branch":"main","last_commit":{"id":"a123456789012345678901234567890123456789"}}}`)
 	require.Error(t, RegisterGitLabProofWebhookRoute(fiber.New(), nil, &recordingProofWebhookAcceptor{}, nil))
@@ -69,7 +69,7 @@ func TestGitLabDelivery1064(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app := fiber.New()
-			resolver := &resolver1064{token: "whsec_" + base64.StdEncoding.EncodeToString(key), err: tc.resolveErr}
+			resolver := &recordingGitLabProofBindingResolver{token: "whsec_" + base64.StdEncoding.EncodeToString(key), err: tc.resolveErr}
 			queue := &recordingProofWebhookAcceptor{err: tc.queueErr}
 			require.NoError(t, RegisterGitLabProofWebhookRoute(app, resolver, queue, nil))
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/webhooks/gitlab/merge-requests/route-7", bytes.NewReader(tc.body))
@@ -83,7 +83,7 @@ func TestGitLabDelivery1064(t *testing.T) {
 				_, _ = mac.Write(tc.body)
 				req.Header.Set("webhook-signature", "v1,"+base64.StdEncoding.EncodeToString(mac.Sum(nil)))
 			}
-			postWebhook1064(t, app, req, tc.status)
+			assertProofWebhookResponse(t, app, req, tc.status)
 			require.Equal(t, "route-7", resolver.route)
 			if tc.queueErr == nil && tc.status != 202 {
 				require.Empty(t, queue.events)
@@ -99,22 +99,22 @@ func TestGitLabDelivery1064(t *testing.T) {
 	}
 }
 
-type lifecycle1064 struct {
+type recordingGitHubInstallationLifecycle struct {
 	events []githubprovider.InstallationLifecycleEvent
 	err    error
 }
 
-func (l *lifecycle1064) ApplyLifecycle(_ context.Context, event githubprovider.InstallationLifecycleEvent) error {
+func (l *recordingGitHubInstallationLifecycle) ApplyLifecycle(_ context.Context, event githubprovider.InstallationLifecycleEvent) error {
 	l.events = append(l.events, event)
 	return l.err
 }
 
-func TestGitHubWebhookDispatch1064(t *testing.T) {
+func TestGitHubProofAndStandaloneLifecycleDispatch(t *testing.T) {
 	key := []byte("01234567890123456789012345678901")
 	valid := []byte(`{"action":"suspend","installation":{"id":9001}}`)
 	large := bytes.Repeat([]byte("x"), gitprovider.MaxChangeWebhookBytes+1)
 	require.Error(t, RegisterGitHubProofWebhookRoute(fiber.New(), &recordingProofWebhookAcceptor{}, nil, key, nil))
-	require.Error(t, RegisterGitHubAppWebhookRoute(fiber.New(), &lifecycle1064{}, nil, nil))
+	require.Error(t, RegisterGitHubAppWebhookRoute(fiber.New(), &recordingGitHubInstallationLifecycle{}, nil, nil))
 	for _, tc := range []struct {
 		name, event                        string
 		body                               []byte
@@ -136,7 +136,7 @@ func TestGitHubWebhookDispatch1064(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app := fiber.New()
-			lifecycle := &lifecycle1064{err: tc.failure}
+			lifecycle := &recordingGitHubInstallationLifecycle{err: tc.failure}
 			queue := &recordingProofWebhookAcceptor{err: tc.failure}
 			if tc.proof {
 				require.NoError(t, RegisterGitHubProofWebhookRoute(app, queue, lifecycle, key, nil))
@@ -149,7 +149,7 @@ func TestGitHubWebhookDispatch1064(t *testing.T) {
 			if !tc.unsigned {
 				req.Header.Set("X-Hub-Signature-256", webhookSignature(key, tc.body))
 			}
-			postWebhook1064(t, app, req, tc.status)
+			assertProofWebhookResponse(t, app, req, tc.status)
 			require.Len(t, queue.events, tc.queueCalls)
 			require.Len(t, lifecycle.events, tc.lifecycleCalls)
 			if tc.lifecycleCalls > 0 {

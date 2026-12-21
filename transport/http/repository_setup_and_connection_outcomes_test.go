@@ -25,24 +25,24 @@ import (
 	"github.com/Braidplane/braidplane-core/service/githubappsvc"
 )
 
-type installationRepo1064 struct {
+type repositoryCallbackInstallationStore struct {
 	callbackIntentRepository
 	reads        []slug.Slug
 	installation *githubapps.Installation
 	err          error
 }
 
-func (r *installationRepo1064) GetInstallation(_ context.Context, _ postgres.DBTX, org slug.Slug) (*githubapps.Installation, error) {
+func (r *repositoryCallbackInstallationStore) GetInstallation(_ context.Context, _ postgres.DBTX, org slug.Slug) (*githubapps.Installation, error) {
 	r.reads = append(r.reads, org)
 	return r.installation, r.err
 }
 
-func (r *installationRepo1064) ListRepositories(_ context.Context, _ postgres.DBTX, org slug.Slug) ([]githubapps.RepositoryBinding, error) {
+func (r *repositoryCallbackInstallationStore) ListRepositories(_ context.Context, _ postgres.DBTX, org slug.Slug) ([]githubapps.RepositoryBinding, error) {
 	r.reads = append(r.reads, org)
 	return []githubapps.RepositoryBinding{{ID: 42, FullName: "team/orders"}}, nil
 }
 
-func TestRepositoryCallback1064(t *testing.T) {
+func TestGitHubRepositoryCallbackRequiresInstallationBinding(t *testing.T) {
 	state := strings.Repeat("s", 40)
 	unavailable := xerror.Unavailable(xerror.Organization)
 	for _, tc := range []struct {
@@ -57,7 +57,7 @@ func TestRepositoryCallback1064(t *testing.T) {
 		{"completed", nil, nil, true, 200},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			repo := &installationRepo1064{err: tc.readErr}
+			repo := &repositoryCallbackInstallationStore{err: tc.readErr}
 			repo.stateHash = fmt.Sprintf("%x", sha256.Sum256([]byte(state)))
 			repo.intent = githubapps.Intent{ID: 1, Organization: "acme", Actor: "alice", RepositorySetupSlug: "setup-one", ExpiresAt: time.Now().Add(time.Minute)}
 			if tc.bound {
@@ -76,7 +76,7 @@ func TestRepositoryCallback1064(t *testing.T) {
 				assert.Equal(t, int64(9), auth.InstallationID)
 				return &model.ProjectRepositorySetup{Slug: id, ProjectSlug: "ops", FailureCode: "source_test_required", RepositoryID: "42"}, tc.completeErr
 			}}
-			app, store := newTestApp(t, testServerConfig{authService: auth1064(true), githubAppService: svc, repositorySetupService: setup})
+			app, store := newTestApp(t, testServerConfig{authService: environmentRepositoryProofAuth(true), githubAppService: svc, repositorySetupService: setup})
 			path := "/github-app-connection/callback?state=" + state + "&code=synthetic-code&installation_id=9"
 			resp := authenticatedRequest(t, app, store, "alice", jsonRequest(t, http.MethodGet, path, nil))
 			defer func() { require.NoError(t, resp.Body.Close()) }()
@@ -102,7 +102,7 @@ func TestRepositoryCallback1064(t *testing.T) {
 	}
 }
 
-func TestRepositorySetupLookups1064(t *testing.T) {
+func TestRepositorySetupLookupFailuresAndAbsentAuthorization(t *testing.T) {
 	const path = "projects/ops/repository-setup"
 	body := map[string]any{"state": "state", "code": "synthetic-code", "installation_id": 9}
 	var calls []slug.Slug
@@ -120,24 +120,24 @@ func TestRepositorySetupLookups1064(t *testing.T) {
 			return lookup(o, p, id)
 		},
 	}
-	cfg := testServerConfig{authService: auth1064(true), repositorySetupService: service}
-	checkResponse1064(t, cfg, "GET", path, nil, http.StatusUnprocessableEntity)
-	checkResponse1064(t, cfg, "GET", path+"s/setup-one", nil, http.StatusUnprocessableEntity)
-	checkResponse1064(t, cfg, "POST", path+"/github-authorization", body, http.StatusUnprocessableEntity)
+	cfg := testServerConfig{authService: environmentRepositoryProofAuth(true), repositorySetupService: service}
+	checkEnvironmentRepositoryProofResponse(t, cfg, "GET", path, nil, http.StatusUnprocessableEntity)
+	checkEnvironmentRepositoryProofResponse(t, cfg, "GET", path+"s/setup-one", nil, http.StatusUnprocessableEntity)
+	checkEnvironmentRepositoryProofResponse(t, cfg, "POST", path+"/github-authorization", body, http.StatusUnprocessableEntity)
 	require.Equal(t, []slug.Slug{"", "setup-one", ""}, calls)
 	service.get = func(context.Context, slug.Slug, slug.Slug) (*model.ProjectRepositorySetup, error) {
 		return nil, nil //nolint:nilnil // No current setup maps to 204 on read and prevents authorization.
 	}
 	cfg.repositorySetupService = service
-	checkResponse1064(t, cfg, "GET", path, nil, 204)
-	checkResponse1064(t, cfg, "POST", path+"/github-authorization", body, 400)
+	checkEnvironmentRepositoryProofResponse(t, cfg, "GET", path, nil, 204)
+	checkEnvironmentRepositoryProofResponse(t, cfg, "POST", path+"/github-authorization", body, 400)
 }
 
-type discoveryCredentials1064 struct{ *fakeCredentialsService }
+type gitLabDiscoveryEnabledCredentials struct{ *fakeCredentialsService }
 
-func (discoveryCredentials1064) GitLabRepositoryDiscoveryAvailable() bool { return true }
+func (gitLabDiscoveryEnabledCredentials) GitLabRepositoryDiscoveryAvailable() bool { return true }
 
-func TestGitLabConnectionFailures1064(t *testing.T) {
+func TestOrganizationGitLabConnectionMapsCredentialFailures(t *testing.T) {
 	unavailable := xerror.Unavailable(xerror.Organization)
 	var calls []slug.Slug
 	credentials := &fakeCredentialsService{
@@ -162,29 +162,29 @@ func TestGitLabConnectionFailures1064(t *testing.T) {
 			return nil, unavailable
 		},
 	}
-	cfg := testServerConfig{authService: auth1064(true), credentialsService: credentials}
-	checkResponse1064(t, cfg, "GET", "gitlab-connection", nil, http.StatusUnprocessableEntity)
-	checkResponse1064(t, cfg, "POST", "gitlab-connection/authorization", map[string]bool{"include_write_scopes": false}, http.StatusUnprocessableEntity)
-	checkResponse1064(t, cfg, "DELETE", "gitlab-connection", nil, http.StatusUnprocessableEntity)
-	data := checkResponse1064(t, cfg, "POST", "gitlab-connection/refresh", nil, http.StatusBadRequest)
+	cfg := testServerConfig{authService: environmentRepositoryProofAuth(true), credentialsService: credentials}
+	checkEnvironmentRepositoryProofResponse(t, cfg, "GET", "gitlab-connection", nil, http.StatusUnprocessableEntity)
+	checkEnvironmentRepositoryProofResponse(t, cfg, "POST", "gitlab-connection/authorization", map[string]bool{"include_write_scopes": false}, http.StatusUnprocessableEntity)
+	checkEnvironmentRepositoryProofResponse(t, cfg, "DELETE", "gitlab-connection", nil, http.StatusUnprocessableEntity)
+	data := checkEnvironmentRepositoryProofResponse(t, cfg, "POST", "gitlab-connection/refresh", nil, http.StatusBadRequest)
 	require.Contains(t, string(data), "PROVIDER_NOT_CONFIGURED")
-	cfg.credentialsService = discoveryCredentials1064{credentials}
-	checkResponse1064(t, cfg, "POST", "gitlab-connection/refresh", nil, http.StatusUnprocessableEntity)
-	checkResponse1064(t, cfg, "GET", "gitlab-connection/repositories", nil, http.StatusUnprocessableEntity)
+	cfg.credentialsService = gitLabDiscoveryEnabledCredentials{credentials}
+	checkEnvironmentRepositoryProofResponse(t, cfg, "POST", "gitlab-connection/refresh", nil, http.StatusUnprocessableEntity)
+	checkEnvironmentRepositoryProofResponse(t, cfg, "GET", "gitlab-connection/repositories", nil, http.StatusUnprocessableEntity)
 	require.Equal(t, []slug.Slug{"acme", "acme", "acme", "acme", "acme"}, calls)
 }
 
-func TestGitHubInstallationStart1064(t *testing.T) {
-	repo := &installationRepo1064{err: xerror.Unavailable(xerror.Organization)}
+func TestGitHubInstallationStartRecordsOrganizationIntent(t *testing.T) {
+	repo := &repositoryCallbackInstallationStore{err: xerror.Unavailable(xerror.Organization)}
 	const install = "https://github.com/apps/fixture/installations/new"
 	svc, err := githubappsvc.New(testutil.FakeTransactionManager{}, repo, &blockedCallbackProvider{}, eventtest.NewProducer(nil), install)
 	require.NoError(t, err)
-	cfg := testServerConfig{authService: auth1064(true), githubAppService: svc}
-	checkResponse1064(t, cfg, "GET", "github-app-connection", nil, http.StatusUnprocessableEntity)
+	cfg := testServerConfig{authService: environmentRepositoryProofAuth(true), githubAppService: svc}
+	checkEnvironmentRepositoryProofResponse(t, cfg, "GET", "github-app-connection", nil, http.StatusUnprocessableEntity)
 	require.Equal(t, []slug.Slug{"acme"}, repo.reads)
-	checkResponse1064(t, cfg, "POST", "github-app-connection/authorize", []string{"invalid"}, 400)
+	checkEnvironmentRepositoryProofResponse(t, cfg, "POST", "github-app-connection/authorize", []string{"invalid"}, 400)
 	var result api.GitHubAppInstallStart
-	require.NoError(t, json.Unmarshal(checkResponse1064(t, cfg, "POST", "github-app-connection/install", nil, 200), &result))
+	require.NoError(t, json.Unmarshal(checkEnvironmentRepositoryProofResponse(t, cfg, "POST", "github-app-connection/install", nil, 200), &result))
 	require.True(t, strings.HasPrefix(result.AuthorizationUrl, install+"?state="))
 	require.Equal(t, slug.Slug("acme"), repo.intent.Organization)
 	require.Equal(t, "johndoe", repo.intent.Actor)

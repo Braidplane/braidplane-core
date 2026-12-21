@@ -9,7 +9,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/proofreceiptsvc"
 )
 
-func TestInvalidResourcePaths1064(t *testing.T) {
+func TestEnvironmentRepositoryAndProofRejectInvalidPaths(t *testing.T) {
 	const org = "bad!"
 	const env = "acme/environments/bad!"
 	const project = "acme/projects/bad!"
@@ -69,7 +69,7 @@ func TestInvalidResourcePaths1064(t *testing.T) {
 		{"POST", "acme/data-sources/bad!/gitlab-connection"},
 	} {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
-			app, store := newTestApp(t, testServerConfig{proofReceiptService: &fakeOperationalReceiptService{}, proofObservationService: &proofreceiptsvc.LiveCompiler{}, repositorySetupService: repositorySetupFake{}, authService: auth1064(false)})
+			app, store := newTestApp(t, testServerConfig{proofReceiptService: &fakeOperationalReceiptService{}, proofObservationService: &proofreceiptsvc.LiveCompiler{}, repositorySetupService: repositorySetupFake{}, authService: environmentRepositoryProofAuth(false)})
 			req := jsonRequest(t, tc.method, "/organizations/"+tc.path, nil)
 			resp := authenticatedRequest(t, app, store, "johndoe", req)
 			defer func() { require.NoError(t, resp.Body.Close()) }()
@@ -78,7 +78,7 @@ func TestInvalidResourcePaths1064(t *testing.T) {
 	}
 }
 
-func TestWrongBodyShape1064(t *testing.T) {
+func TestEnvironmentRepositoryAndProofRejectArrayBodies(t *testing.T) {
 	for _, tc := range []struct{ method, path string }{
 		{"POST", "environments"},
 		{"PUT", "environments/prod"},
@@ -97,12 +97,12 @@ func TestWrongBodyShape1064(t *testing.T) {
 		{"POST", "projects/ops/environments/prod/proof-operational-receipts"},
 	} {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
-			checkResponse1064(t, testServerConfig{authService: auth1064(true), proofReceiptService: &fakeOperationalReceiptService{}, repositorySetupService: repositorySetupFake{}}, tc.method, tc.path, []string{"wrong-shape"}, http.StatusBadRequest)
+			checkEnvironmentRepositoryProofResponse(t, testServerConfig{authService: environmentRepositoryProofAuth(true), proofReceiptService: &fakeOperationalReceiptService{}, repositorySetupService: repositorySetupFake{}}, tc.method, tc.path, []string{"wrong-shape"}, http.StatusBadRequest)
 		})
 	}
 }
 
-func TestInvalidChangeInputs1064(t *testing.T) {
+func TestEnvironmentRepositoryAndProofRejectInvalidChanges(t *testing.T) {
 	const activation = "data-sources/repository/proof/activation"
 	for _, tc := range []struct {
 		method, path string
@@ -121,7 +121,7 @@ func TestInvalidChangeInputs1064(t *testing.T) {
 		{"PUT", "data-sources/repository/proof", map[string]any{"targets": []map[string]string{{"project_slug": "bad!", "environment_slug": "prod"}}}},
 	} {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
-			checkResponse1064(t, testServerConfig{authService: auth1064(true), proofReceiptService: &fakeOperationalReceiptService{}, repositorySetupService: repositorySetupFake{}}, tc.method, tc.path, tc.body, http.StatusBadRequest)
+			checkEnvironmentRepositoryProofResponse(t, testServerConfig{authService: environmentRepositoryProofAuth(true), proofReceiptService: &fakeOperationalReceiptService{}, repositorySetupService: repositorySetupFake{}}, tc.method, tc.path, tc.body, http.StatusBadRequest)
 		})
 	}
 }
