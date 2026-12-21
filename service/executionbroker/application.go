@@ -14,9 +14,6 @@ import (
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
 )
 
-// A remote queue cannot retain the live caller's provider checks.
-func (b *Broker) SupportsApplicationReads() bool { return b.runtimePool != nil && b.admission != nil }
-
 // Create and claim atomically. If the shared source limit or an older queued
 // request prevents immediate admission, roll back without leaving work that
 // another worker could pick up. Only a marker crosses the storage boundary.
@@ -50,7 +47,8 @@ func (b *Broker) claimApplication(ctx context.Context, r queriessvc.ConnectorExe
 
 func (b *Broker) executeApplicationRead(ctx context.Context, r queriessvc.ConnectorExecutionRequest) (*result.ExecutionResult, error) {
 	denied := authorization.ErrApplicationUnavailable
-	if !b.SupportsApplicationReads() || !r.IsApplicationRead() || !providercall.HasCheck(ctx) || !r.Limits.ReadOnly ||
+	// Remote workers cannot retain the live caller’s provider checks.
+	if b.runtimePool == nil || b.admission == nil || !r.IsApplicationRead() || !providercall.HasCheck(ctx) || !r.Limits.ReadOnly ||
 		r.DataSourceType != model.DataSourceTypePostgres || r.SinkExecution || r.CredentialReference == "" ||
 		r.CredentialVersion != r.CredentialReference || b.checkConnectorExecution(r) != nil || providercall.Check(ctx) != nil {
 		return nil, denied

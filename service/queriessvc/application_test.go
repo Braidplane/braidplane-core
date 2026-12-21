@@ -24,7 +24,16 @@ func (f applicationExecutor) ExecuteConnector(ctx context.Context, r ConnectorEx
 	return f(ctx, r)
 }
 
-func (applicationExecutor) SupportsApplicationReads() bool { return true }
+type applicationSources struct {
+	datasourcessvc.Service
+	calls  int
+	source *datasourcessvc.DataSource
+}
+
+func (s *applicationSources) FindBySlug(context.Context, slug.Slug, slug.Slug) (*datasourcessvc.DataSource, error) {
+	s.calls++
+	return s.source, nil
+}
 
 func TestReadApplication(t *testing.T) {
 	ref := func(kind string, name slug.Slug) authorization.ApplicationTarget {
@@ -53,8 +62,9 @@ func TestReadApplication(t *testing.T) {
 	}
 	const sql = `SELECT "id", "category" FROM "finance"."sales" WHERE "category" = {{category}} ORDER BY "id"`
 	repo := &runtimeCredentialQueryRepo{query: &queries.Query{Slug: "total", Data: saved(sql)}, params: []*queries.QueryParameter{{Name: "category", DataType: "text", IsRequired: true}}}
+	sources := &applicationSources{source: ds}
 	s := &service{
-		txm: testutil.FakeTransactionManager{}, repo: repo, datasourcesSvc: &runtimeCredentialDataSourceService{ds: ds},
+		txm: testutil.FakeTransactionManager{}, repo: repo, datasourcesSvc: sources,
 		credentials: &recordingCredentialService{payload: []byte(`{"username":"reports","password":"fixture"}`)},
 		limits:      ExecutionLimits{QueryTimeout: time.Minute, ConnectorTimeout: time.Minute, MaxResultRows: 20, MaxResponseBytes: 2 << 20, ConnectorConcurrencyPerDataSource: 2},
 	}
@@ -64,7 +74,7 @@ func TestReadApplication(t *testing.T) {
 	}
 	values := map[string]any{"category": "Joe's"}
 	calls := 0
-	revoke, hidden := false, false
+	revoke, hidden, drift := false, false, false
 	exec := applicationExecutor(func(ctx context.Context, r ConnectorExecutionRequest) (*result.ExecutionResult, error) {
 		calls++
 		require.True(t, r.Limits.ReadOnly)
@@ -73,6 +83,9 @@ func TestReadApplication(t *testing.T) {
 		require.Equal(t, 2, r.ConcurrencyLimit)
 		require.Equal(t, "Joe's", r.Parameters["category"].Value)
 		require.NotContains(t, string(r.StatementJSON), "Joe")
+		if drift {
+			ds.ReadOnly = false
+		}
 		if revoke {
 			permissions = nil
 		}
@@ -86,7 +99,7 @@ func TestReadApplication(t *testing.T) {
 	wrapped := NewServiceWithLogging(s, slog.Default())
 	read := func(allowed bool, want int) {
 		t.Helper()
-		rows, err := ReadApplication(t.Context(), wrapped, policy, plan, values)
+		rows, err := wrapped.ReadApplication(t.Context(), policy, plan, values)
 		if allowed {
 			require.NoError(t, err)
 			require.Len(t, rows, 1)
@@ -97,7 +110,14 @@ func TestReadApplication(t *testing.T) {
 		}
 		require.Equal(t, want, calls)
 	}
+	for _, op := range []string{"listApplicationAttempts", "inspectApplicationEvidence", "inspectApplicationBindings", "openApplication", "unknown"} {
+		plan.Access.Operation = op
+		read(false, 0)
+	}
+	plan.Access.Operation = "readApplicationDetail"
 	read(true, 1)
+	// One lookup at entry, one before dispatch and one before release.
+	require.Equal(t, 3, sources.calls)
 	for _, other := range []string{"DELETE FROM sales", sql + " FOR UPDATE", sql + "; SELECT 1", "SELECT now()", "WITH x AS (DELETE FROM sales) SELECT * FROM x"} {
 		repo.query.Data = saved(other)
 		plan.QueryDigest = ApplicationQueryDigest(repo.query.Data, []*QueryParameter{{Name: "category", DataType: ParameterDataTypeText, IsRequired: true}})
@@ -124,7 +144,11 @@ func TestReadApplication(t *testing.T) {
 	hidden = true
 	read(false, 2)
 	hidden = false
+	drift = true
+	read(false, 3)
+	drift = false
+	ds.ReadOnly = true
 	revoke = true
-	read(false, 3)
-	read(false, 3)
+	read(false, 4)
+	read(false, 4)
 }

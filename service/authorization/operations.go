@@ -199,7 +199,7 @@ func permitsOperation(input Input, facts model.AuthorizationFacts) bool {
 	if input.ExpectedTargetID != "" && input.ExpectedTargetID != facts.TargetID {
 		return false
 	}
-	if input.Operation == "inspectApplicationEvidence" && input.Resource == model.ResourcePipelineTriggers && input.CheckPurpose != "trigger_history" {
+	if applicationRules[input.Operation].evidence && input.Resource == model.ResourcePipelineTriggers && input.CheckPurpose != "trigger_history" {
 		return false
 	}
 	if input.Operation == "patchUsersProfile" && input.CheckPurpose == "mfa" &&

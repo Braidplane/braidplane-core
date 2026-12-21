@@ -15,6 +15,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 )
 
 // ApplicationQueryDigest binds both the saved SQL and its typed parameters.
@@ -45,38 +46,20 @@ func (r ConnectorExecutionRequest) IsApplicationRead() bool { return r.applicati
 
 // ReadApplication returns only the approved columns. Remote workers cannot
 // carry the in-process authority guard, so this path requires local admission.
-func ReadApplication(ctx context.Context, queries Service, policy authorization.Service, plan ApplicationRead, values map[string]any) ([]map[string]any, error) {
-	if logged, ok := queries.(ServiceWithLogging); ok {
-		queries = logged._base
-	}
-	s, ok := queries.(*service)
-	if !ok || s == nil {
-		return nil, authorization.ErrApplicationUnavailable
-	}
-	if _, local := s.connectorExecutor.(localConnectorExecutor); !local {
-		broker, ok := s.connectorExecutor.(interface{ SupportsApplicationReads() bool })
-		if !ok || !broker.SupportsApplicationReads() {
-			return nil, authorization.ErrApplicationUnavailable
-		}
-	}
-	return s.readApplication(ctx, s.connectorExecutor, policy, plan, values)
-}
-
-func (s *service) readApplication(ctx context.Context, executor ConnectorExecutor, policy authorization.Service, plan ApplicationRead, values map[string]any) ([]map[string]any, error) {
+func (s *service) ReadApplication(ctx context.Context, policy authorization.Service, plan ApplicationRead, values map[string]any) ([]map[string]any, error) {
 	denied := authorization.ErrApplicationUnavailable
 	a := plan.Access
 	if plan.QueryDigest == "" || len(a.Live) != 1 || len(a.Attempts) != 0 || plan.Current == nil || sinkbinding.IsSinkExecution(ctx) || postgres.HasTransaction(ctx) {
 		return nil, denied
 	}
-	switch a.Operation {
-	case "readApplicationSummary", "readApplicationDetail", "exportApplication", "previewApplication", "previewApplicationDetail":
-	default:
+	if !a.AllowsLiveRead() {
 		return nil, denied
 	}
 	ctx, cancel := context.WithTimeout(ctx, min(10*time.Second, s.limits.QueryTimeout, s.limits.ConnectorTimeout))
 	defer cancel()
 	org, source, query := a.Organization, a.Live[0].Source.Target.Slug, a.Live[0].Query.Target.Slug
 	var current *preparedExecution
+	var initialSource *datasourcessvc.DataSource
 	var credentialPin string
 	check := func(child context.Context) error {
 		if child.Err() != nil || a.CheckCurrent(child, s.txm, policy) != nil || plan.Current(child) != nil {
@@ -98,7 +81,7 @@ func (s *service) readApplication(ctx context.Context, executor ConnectorExecuto
 			}
 		}
 		if current == nil {
-			current = prepared
+			current, initialSource = prepared, ds
 		}
 		return nil
 	}
@@ -109,11 +92,7 @@ func (s *service) readApplication(ctx context.Context, executor ConnectorExecuto
 	if !ok {
 		return nil, denied
 	}
-	ds, err := s.datasourcesSvc.FindBySlug(ctx, org, source)
-	if err != nil || ds == nil || ds.Type != model.DataSourceTypePostgres || !ds.ReadOnly || !ds.IsActive || jsonPayloadVersion(ds.Config) != plan.ConfigDigest {
-		return nil, denied
-	}
-	config, credentials, version, credentialVersion, reference, err := s.resolveExecutionPayload(ctx, org, source, ds, "")
+	config, credentials, version, credentialVersion, reference, err := s.resolveExecutionPayload(ctx, org, source, initialSource, "")
 	if err != nil {
 		return nil, denied
 	}
@@ -142,8 +121,8 @@ func (s *service) readApplication(ctx context.Context, executor ConnectorExecuto
 	if providercall.Check(ctx) != nil {
 		return nil, denied
 	}
-	result, err := executor.ExecuteConnector(ctx, ConnectorExecutionRequest{
-		applicationRead: true, OrganizationSlug: org, DataSourceSlug: source, DataSourceType: ds.Type,
+	result, err := s.connectorExecutor.ExecuteConnector(ctx, ConnectorExecutionRequest{
+		applicationRead: true, OrganizationSlug: org, DataSourceSlug: source, DataSourceType: initialSource.Type,
 		ConfigJSON: config, CredentialsJSON: credentials, ConfigVersion: version, CredentialVersion: credentialVersion, CredentialReference: reference,
 		StatementJSON: current.statementJSON, Parameters: params, Limits: limits,
 		ConcurrencyLimit: s.limits.ConnectorConcurrencyPerDataSource, ConcurrencyQueueLimit: s.limits.ConnectorConcurrencyMaxQueued,

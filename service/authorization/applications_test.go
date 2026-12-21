@@ -211,9 +211,6 @@ func TestApplicationPendingReviewAndQueue(t *testing.T) {
 		return review.Confirm(ctx, t.Context(), testutil.FakeTransactionManager{}, policy, session, digest)
 	}
 	require.NoError(t, confirm("draft"))
-	require.Contains(t, ReadOnlyUserDelegationScopeKeys(), DelegationScopeKey(a.Source, "openApplication"))
-	require.NotContains(t, ReadOnlyUserDelegationScopeKeys(), DelegationScopeKey(a.Source, "readApplicationDetail"))
-	require.NotContains(t, ReadOnlyUserDelegationScopeKeys(), DelegationScopeKey(a.Source, "exportApplication"))
 	require.Error(t, confirm("different"))
 	inputs, err := a.proposalInputs()
 	require.NoError(t, err)
@@ -225,4 +222,18 @@ func TestApplicationPendingReviewAndQueue(t *testing.T) {
 	grants["primary"] = []string{"*:*"}
 	review.Expires = time.Now().Add(-time.Second)
 	require.Error(t, confirm("draft"))
+}
+
+func TestApplicationScopesStayOutOfConsent(t *testing.T) {
+	full, read := DelegationScopeKeys(SourceDelegatedUser), ReadOnlyUserDelegationScopeKeys()
+	for id := range applicationRules {
+		op := operationRules[id]
+		require.Empty(t, op.route, id)
+		key := DelegationScopeKey(SourceDelegatedUser, id)
+		require.NotEmpty(t, key, id)
+		require.NotContains(t, full, key)
+		require.NotContains(t, read, key)
+		op.route = "POST /organizations/:slug/example"
+		require.NotEqual(t, key, delegationScopeKey(SourceDelegatedUser, id, op))
+	}
 }

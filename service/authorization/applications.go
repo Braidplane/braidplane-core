@@ -11,39 +11,49 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 )
 
-// Application operations are internal until the rollout gate exposes routes.
-// Each distinct disclosure gets a separate, revisioned OAuth scope.
+// Each entry describes one decision. Registration and target checks use
+// the same actions, including when rebuilding a queued proposal.
 type applicationRule struct {
-	description, actions, secondary string
+	actions      []model.Action
+	attemptsOnly bool
+	evidence     bool
 }
 
-const (
-	authorChecks      = "projects:read=projects datasources:read=datasources"
-	bindingChecks     = authorChecks + " queries:read=queries pipelines:read=pipelines|runs"
-	dataChecks        = "datasources:read=datasources queries:execute=queries pipelines:read=pipelines|runs"
-	publicationChecks = bindingChecks + " environments:read=project_environments"
-)
-
 var applicationRules = map[string]applicationRule{
-	"createApplication":            {"Create an application", "create", "projects:read=projects"},
-	"editApplication":              {"Edit the application definition", "update", authorChecks},
-	"getApplicationProposalStatus": {"Inspect an application proposal", "update metadata propose", bindingChecks + " datasources:update=datasources"},
-	"inspectApplicationBindings":   {"Inspect binding fields and dependencies", "update metadata", bindingChecks},
-	"previewApplication":           {"Preview draft data", "update metadata preview", bindingChecks + " queries:execute=queries"},
-	"proposeApplication":           {"Propose reviewed application files", "update metadata propose", bindingChecks + " datasources:update=datasources"},
-	"publishApplication":           {"Publish a reviewed application", "metadata publish", publicationChecks},
-	"rollbackApplication":          {"Restore a reviewed application revision", "metadata publish", publicationChecks},
-	"unpublishApplication":         {"Remove the active publication", "publish", "projects:read=projects environments:read=project_environments"},
-	"retireApplication":            {"Retire an unpublished application", "retire", ""},
-	"listApplications":             {"Find permitted applications", "view", ""},
-	"openApplication":              {"Open a published presentation", "view", ""},
-	"listApplicationAttempts":      {"List permitted attempt summaries", "view use", dataChecks},
-	"readApplicationSummary":       {"Read approved totals", "view use", dataChecks},
-	"readApplicationDetail":        {"Read approved detail rows", "view use", dataChecks},
-	"previewApplicationDetail":     {"Disclose draft detail rows", "update metadata preview", bindingChecks + " queries:execute=queries"},
-	"inspectApplicationEvidence":   {"Inspect run evidence", "view use", dataChecks + " pipeline_triggers:read=pipeline_triggers pipeline_triggers:read@trigger_history=pipeline_triggers"},
-	"inspectApplicationDefinition": {"Inspect the Git definition and prior bindings", "update metadata", bindingChecks},
-	"exportApplication":            {"Export approved table columns", "view use export", dataChecks},
+	"createApplication":            {actions: []model.Action{model.Create}},
+	"editApplication":              {actions: []model.Action{model.Update}},
+	"getApplicationProposalStatus": {actions: []model.Action{model.Update, model.ActionMetadata, model.ActionPropose}},
+	"inspectApplicationBindings":   {actions: []model.Action{model.Update, model.ActionMetadata}},
+	"previewApplication":           {actions: []model.Action{model.Update, model.ActionMetadata, model.ActionPreview}},
+	"previewApplicationDetail":     {actions: []model.Action{model.Update, model.ActionMetadata, model.ActionPreview}},
+	"proposeApplication":           {actions: []model.Action{model.Update, model.ActionMetadata, model.ActionPropose}},
+	"publishApplication":           {actions: []model.Action{model.ActionMetadata, model.ActionPublish}},
+	"rollbackApplication":          {actions: []model.Action{model.ActionMetadata, model.ActionPublish}},
+	"unpublishApplication":         {actions: []model.Action{model.ActionPublish}},
+	"retireApplication":            {actions: []model.Action{model.ActionRetire}},
+	"listApplications":             {actions: []model.Action{model.ActionView}},
+	"openApplication":              {actions: []model.Action{model.ActionView}},
+	"listApplicationAttempts":      {actions: []model.Action{model.ActionView, model.ActionUse}, attemptsOnly: true},
+	"readApplicationSummary":       {actions: []model.Action{model.ActionView, model.ActionUse}},
+	"readApplicationDetail":        {actions: []model.Action{model.ActionView, model.ActionUse}},
+	"inspectApplicationEvidence":   {actions: []model.Action{model.ActionView, model.ActionUse}, attemptsOnly: true, evidence: true},
+	"inspectApplicationDefinition": {actions: []model.Action{model.Update, model.ActionMetadata}},
+	"exportApplication":            {actions: []model.Action{model.ActionView, model.ActionUse, model.ActionExport}},
+}
+
+func (r applicationRule) needs(action model.Action) bool { return slices.Contains(r.actions, action) }
+func (r applicationRule) project() bool {
+	return r.needs(model.Create) || r.needs(model.Update) || r.needs(model.ActionPublish)
+}
+func (r applicationRule) repository() bool {
+	return r.needs(model.Update) || r.needs(model.ActionPublish) && r.needs(model.ActionMetadata)
+}
+func (r applicationRule) data() bool { return r.needs(model.ActionUse) || r.needs(model.ActionPreview) }
+
+// AllowsLiveRead excludes discovery, metadata and historical evidence.
+func (a ApplicationAccess) AllowsLiveRead() bool {
+	r := applicationRules[a.Operation]
+	return r.data() && !r.attemptsOnly
 }
 
 func registerApplications(rules map[string]operation) {
@@ -51,18 +61,40 @@ func registerApplications(rules map[string]operation) {
 		if _, ok := rules[id]; ok {
 			panic("duplicate application operation " + id)
 		}
-		selectors := r.secondary
-		for _, action := range strings.Fields(r.actions) {
+		selectors := make(map[string][]string)
+		for _, action := range r.actions {
 			kind := "applications"
-			if action == "create" {
+			if action == model.Create {
 				kind = "projects"
 			}
-			selectors += " applications:" + action + "=" + kind
+			selectors["applications:"+action.String()] = []string{kind}
 		}
-		rules[id] = operation{
-			class: "tenant", route: "POST /organizations/:slug/applications/" + id,
-			sources: []string{string(SourceSession), string(SourcePAT), string(SourceDelegatedUser)}, selectors: parseSelectors(selectors),
+		if r.project() {
+			selectors["projects:read"] = []string{"projects"}
 		}
+		if r.needs(model.ActionPublish) {
+			selectors["environments:read"] = []string{"project_environments"}
+		}
+		if r.repository() || r.data() {
+			selectors["datasources:read"] = []string{"datasources"}
+		}
+		if r.needs(model.ActionPropose) {
+			selectors["datasources:update"] = []string{"datasources"}
+		}
+		if r.needs(model.ActionMetadata) {
+			selectors["queries:read"] = []string{"queries"}
+		}
+		if r.data() {
+			selectors["queries:execute"] = []string{"queries"}
+		}
+		if r.needs(model.ActionMetadata) || r.data() {
+			selectors["pipelines:read"] = []string{"pipelines", "runs"}
+		}
+		if r.evidence {
+			selectors["pipeline_triggers:read"] = []string{"pipeline_triggers"}
+			selectors["pipeline_triggers:read@trigger_history"] = []string{"pipeline_triggers"}
+		}
+		rules[id] = operation{class: "tenant", sources: []string{string(SourceSession), string(SourcePAT), string(SourceDelegatedUser)}, selectors: selectors}
 	}
 }
 
@@ -119,7 +151,7 @@ func (a ApplicationAccess) Check(ctx context.Context, policy Service) error {
 func (a ApplicationAccess) walk(visit func(Input) bool) error {
 	rule, ok := applicationRules[a.Operation]
 	if !ok || a.Organization == "" || a.User == "" || a.OrganizationID == "" || !strings.HasPrefix(a.PrincipalID, "member:") ||
-		!strings.HasPrefix(a.Project.ID, "projects:") || (a.Operation != "createApplication" && a.EnvironmentID == "") {
+		!strings.HasPrefix(a.Project.ID, "projects:") || (!rule.needs(model.Create) && a.EnvironmentID == "") {
 		return ErrApplicationUnavailable
 	}
 	project, env := a.Project.Target.Slug, a.Environment.Target.EnvironmentSlug
@@ -162,33 +194,31 @@ func (a ApplicationAccess) walk(visit func(Input) bool) error {
 		}
 		return visit(input)
 	}
-	actions := strings.Fields(rule.actions)
-	for _, name := range actions {
-		action, err := model.ActionString(name)
+	for _, action := range rule.actions {
 		target, kind := a.Application, "applications"
-		if name == "create" {
+		if action == model.Create {
 			target, kind = a.Project, "projects"
 		}
-		if err != nil || !check(target, kind, model.ResourceApplications, action) {
+		if !check(target, kind, model.ResourceApplications, action) {
 			return ErrApplicationUnavailable
 		}
 	}
-	if strings.Contains(rule.secondary, "projects:read") && !check(a.Project, "projects", model.ResourceProjects, model.Read) {
+	if rule.project() && !check(a.Project, "projects", model.ResourceProjects, model.Read) {
 		return ErrApplicationUnavailable
 	}
-	if strings.Contains(rule.secondary, "environments:read") && !check(a.Environment, "project_environments", model.ResourceEnvironments, model.Read) {
+	if rule.needs(model.ActionPublish) && !check(a.Environment, "project_environments", model.ResourceEnvironments, model.Read) {
 		return ErrApplicationUnavailable
 	}
-	if strings.Contains(rule.secondary, authorChecks) {
+	if rule.repository() {
 		if !check(a.Repository, "datasources", model.ResourceDataSources, model.Read) {
 			return ErrApplicationUnavailable
 		}
-		if (a.Operation == "proposeApplication" || a.Operation == "getApplicationProposalStatus") && !check(a.Repository, "datasources", model.ResourceDataSources, model.Update) {
+		if rule.needs(model.ActionPropose) && !check(a.Repository, "datasources", model.ResourceDataSources, model.Update) {
 			return ErrApplicationUnavailable
 		}
 	}
-	metadata := slices.Contains(actions, "metadata")
-	data := slices.Contains(actions, "use") || slices.Contains(actions, "preview")
+	metadata := rule.needs(model.ActionMetadata)
+	data := rule.data()
 	if !metadata && !data {
 		return nil
 	}
@@ -210,8 +240,7 @@ func (a ApplicationAccess) walk(visit func(Input) bool) error {
 			return ErrApplicationUnavailable
 		}
 	}
-	evidence := a.Operation == "inspectApplicationEvidence"
-	if (evidence || a.Operation == "listApplicationAttempts") && len(a.Attempts) == 0 {
+	if rule.attemptsOnly && len(a.Attempts) == 0 {
 		return ErrApplicationUnavailable
 	}
 	for _, side := range a.Attempts {
@@ -229,7 +258,7 @@ func (a ApplicationAccess) walk(visit func(Input) bool) error {
 				return ErrApplicationUnavailable
 			}
 		}
-		if evidence {
+		if rule.evidence {
 			for _, trigger := range side.Triggers {
 				if !check(trigger, "pipeline_triggers", model.ResourcePipelineTriggers, model.Read) {
 					return ErrApplicationUnavailable

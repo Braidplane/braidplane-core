@@ -121,6 +121,7 @@ func (l ExecutionLimits) connectorLimits() types.ExecutionLimits {
 
 // Service defines the interface for query business logic.
 type Service interface {
+	ReadApplication(ctx context.Context, policy authorization.Service, plan ApplicationRead, values map[string]any) ([]map[string]any, error)
 	ExecuteSnapshot(context.Context, slug.Slug, slug.Slug, contractplan.OperationContent, map[string]any, *pipelinerun.IncrementalCheckpointInput) (*result.ExecutionResult, *pipelinerun.IncrementalCheckpointObservation, error)
 
 	Create(

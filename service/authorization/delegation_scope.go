@@ -132,6 +132,14 @@ func DelegationScopeKeys(source Source) []string {
 
 // DelegationScopeKey returns the current mapping revision for an operation.
 func DelegationScopeKey(source Source, operation string) string {
+	// Internal mappings can be verified without offering them during consent.
+	// A real route changes the scope digest and requires fresh consent.
+	if _, ok := applicationRules[operation]; ok && source == SourceDelegatedUser {
+		op := operationRules[operation]
+		if op.route == "" && len(op.selectors) > 0 {
+			return delegationScopeKey(source, operation, op)
+		}
+	}
 	return delegatedScopeKeys[source][operation]
 }
 
@@ -170,15 +178,6 @@ func ReadOnlyAccountDelegationScopeKeys() []string {
 // ReadOnlyUserDelegationScopeKeys returns reviewed reads at their current mapping revision.
 func ReadOnlyUserDelegationScopeKeys() []string {
 	var keys []string
-	// Only discovery and presentation belong in read-only consent.
-	for _, id := range []string{"listApplications", "openApplication"} {
-		op := operationRules[id]
-		if len(op.selectors) == 1 && slices.Equal(op.selectors["applications:view"], []string{"applications"}) {
-			if key := DelegationScopeKey(SourceDelegatedUser, id); key != "" {
-				keys = append(keys, key)
-			}
-		}
-	}
 	for _, operationID := range []string{
 		OperationGetEffectivePermissions,
 		"listAPIKeys", "getAPIKey",
@@ -243,10 +242,6 @@ func DelegationScopeDescriptions(keys []string) []string {
 	var descriptions []string
 	for _, key := range keys {
 		operation, _, _ := strings.Cut(key, ":")
-		if rule, ok := applicationRules[operation]; ok {
-			descriptions = append(descriptions, rule.description)
-			continue
-		}
 		switch operation {
 		case OperationGetEffectivePermissions:
 			operation = "Inspect the current permissions available to this grant"
