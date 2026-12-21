@@ -19,7 +19,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 )
 
-type lifecycle1069 struct {
+type sourceCredentialFixture struct {
 	svc       *service
 	repo      *testutil.FakeDataSourceRepo
 	creds     *fakeCredentialService
@@ -30,9 +30,9 @@ type lifecycle1069 struct {
 	probeErr  error
 }
 
-func newLifecycle1069(t *testing.T) *lifecycle1069 {
+func newSourceCredentialFixture(t *testing.T) *sourceCredentialFixture {
 	t.Helper()
-	f := &lifecycle1069{
+	f := &sourceCredentialFixture{
 		repo: testutil.NewFakeDataSourceRepo(), events: &fakeDataSourceEventRecorder{},
 		saved: repods.DataSource{Slug: "prod-db", Name: "Production", Type: model.DataSourceTypePostgres, Config: []byte(`{"host":"db.example.com","port":5432,"database":"app"}`), IsActive: true, ConnectionTestRevision: 7},
 	}
@@ -55,7 +55,7 @@ func newLifecycle1069(t *testing.T) *lifecycle1069 {
 	return f
 }
 
-func TestLifecycle1069PostSaveFailure(t *testing.T) {
+func TestSourceLifecyclePostSaveProbeFailures(t *testing.T) {
 	t.Parallel()
 	for _, operation := range []string{"create", "update", "rotate", "validate", "callback"} {
 		for _, conflict := range []bool{false, true} {
@@ -65,7 +65,7 @@ func TestLifecycle1069PostSaveFailure(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
-				f := newLifecycle1069(t)
+				f := newSourceCredentialFixture(t)
 				actor := model.UserEventActor("alice")
 				credentials := map[string]any{"username": "app", "password": "synthetic-private"}
 				f.repo.CreateFn = func(_ context.Context, _ postgres.DBTX, org slug.Slug, p *repods.CreateParams) (*repods.DataSource, error) {
@@ -143,12 +143,12 @@ func TestLifecycle1069PostSaveFailure(t *testing.T) {
 	}
 }
 
-func TestLifecycle1069WorkspaceInventoryFailure(t *testing.T) {
+func TestSourceLifecycleWorkspaceInventoryResetFailure(t *testing.T) {
 	t.Parallel()
 	for _, op := range []string{"delete", "restore"} {
 		t.Run(op, func(t *testing.T) {
 			t.Parallel()
-			f := newLifecycle1069(t)
+			f := newSourceCredentialFixture(t)
 			f.saved.Type = model.DataSourceTypeGoogleWorkspace
 			schema := testutil.NewFakeSchemaMetadataRepo()
 			f.svc.schemaRepo = schema
@@ -180,7 +180,7 @@ func TestLifecycle1069WorkspaceInventoryFailure(t *testing.T) {
 	}
 }
 
-func TestLifecycle1069RejectedEdits(t *testing.T) {
+func TestSourceLifecycleRejectsInvalidEdits(t *testing.T) {
 	t.Parallel()
 	for name, p := range map[string]*UpdateParams{
 		"nil": nil, "empty": {}, "long name": {Name: strings.Repeat("x", 101)},
@@ -191,7 +191,7 @@ func TestLifecycle1069RejectedEdits(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f := newLifecycle1069(t)
+			f := newSourceCredentialFixture(t)
 			got, err := f.svc.Update(t.Context(), "acme", "prod-db", model.SystemEventActor(), p)
 			require.ErrorIs(t, err, ErrInvalidInput)
 			require.Nil(t, got)
@@ -201,12 +201,12 @@ func TestLifecycle1069RejectedEdits(t *testing.T) {
 	}
 }
 
-func TestLifecycle1069OAuthReplacement(t *testing.T) {
+func TestSourceLifecycleHTTPGrantReplacement(t *testing.T) {
 	t.Parallel()
 	for _, stage := range []string{"pending", "attach", "disable", "configure", "audit", "success"} {
 		t.Run(stage, func(t *testing.T) {
 			t.Parallel()
-			f := newLifecycle1069(t)
+			f := newSourceCredentialFixture(t)
 			f.saved.Type = model.DataSourceTypeHTTP
 			f.saved.Config = []byte(`{"base_url":"https://api.example/v1"}`)
 			f.saved.ReadOnly = true
@@ -286,13 +286,13 @@ func TestLifecycle1069OAuthReplacement(t *testing.T) {
 	}
 }
 
-func TestLifecycle1069GitOwnership(t *testing.T) {
+func TestSourceLifecycleGitBackendOwnershipFailures(t *testing.T) {
 	t.Parallel()
 	for _, operation := range []string{"rotate", "rename"} {
 		for _, stage := range []string{"lock", "reload", "references", "write", "audit"} {
 			t.Run(operation+"/"+stage, func(t *testing.T) {
 				t.Parallel()
-				f := newLifecycle1069(t)
+				f := newSourceCredentialFixture(t)
 				f.saved.Type = model.DataSourceTypeGit
 				f.saved.Config = []byte(`{"repo_url":"https://github.com/acme/repo.git","default_branch":"main"}`)
 				f.creds.credentials["prod-db"] = []byte(`{"auth_type":"https","username":"alice","token":"old"}`)
@@ -362,12 +362,12 @@ func TestLifecycle1069GitOwnership(t *testing.T) {
 	}
 }
 
-func TestLifecycle1069RepositorySelection(t *testing.T) {
+func TestSourceLifecycleGitLabRepositorySelection(t *testing.T) {
 	t.Parallel()
 	for _, stage := range []string{"resolve", "stale", "write", "lost access", "audit unavailable", "probe", "success"} {
 		t.Run(stage, func(t *testing.T) {
 			t.Parallel()
-			f := newLifecycle1069(t)
+			f := newSourceCredentialFixture(t)
 			f.saved.Type = model.DataSourceTypeGitlab
 			f.saved.Config = []byte(`{"base_path":"reports"}`)
 			f.saved.Name = ""
@@ -460,24 +460,24 @@ func TestLifecycle1069RepositorySelection(t *testing.T) {
 	}
 }
 
-type staticFailure1069 struct {
+type failingSourceSecretStore struct {
 	*fakeCredentialService
 	create func(credentialssvc.CreateStaticSecretParams) error
 }
 
-func (s staticFailure1069) CreateStaticSecret(_ context.Context, p credentialssvc.CreateStaticSecretParams) (credentialssvc.CredentialMetadata, error) {
+func (s failingSourceSecretStore) CreateStaticSecret(_ context.Context, p credentialssvc.CreateStaticSecretParams) (credentialssvc.CredentialMetadata, error) {
 	return credentialssvc.CredentialMetadata{}, s.create(p)
 }
 
-func TestLifecycle1069StaticOwnerFailure(t *testing.T) {
+func TestSourceLifecycleStaticSecretOwnerOnFailure(t *testing.T) {
 	t.Parallel()
 	for _, operation := range []string{"create", "replace"} {
 		t.Run(operation, func(t *testing.T) {
 			t.Parallel()
-			f := newLifecycle1069(t)
+			f := newSourceCredentialFixture(t)
 			failure := xerror.New(xerror.KindInternal, "TEST_LIFECYCLE_FAILURE", "credential unavailable")
 			actor := model.UserEventActor("alice")
-			f.svc.credentials = staticFailure1069{f.creds, func(p credentialssvc.CreateStaticSecretParams) error {
+			f.svc.credentials = failingSourceSecretStore{f.creds, func(p credentialssvc.CreateStaticSecretParams) error {
 				require.Equal(t, credentialssvc.CredentialOwner{OrgSlug: "acme", DataSourceSlug: "prod-db"}, p.Owner)
 				require.Equal(t, operation == "replace", p.Replace)
 				require.Equal(t, actor, p.Actor)
@@ -499,12 +499,12 @@ func TestLifecycle1069StaticOwnerFailure(t *testing.T) {
 	}
 }
 
-func TestLifecycle1069OAuthCreateAborts(t *testing.T) {
+func TestSourceLifecycleHTTPGrantCreationAborts(t *testing.T) {
 	t.Parallel()
 	for _, stage := range []string{"pending", "save", "configure"} {
 		t.Run(stage, func(t *testing.T) {
 			t.Parallel()
-			f := newLifecycle1069(t)
+			f := newSourceCredentialFixture(t)
 			failure := xerror.New(xerror.KindInternal, "TEST_OAUTH_FAILURE", "cannot save app")
 			owner := credentialssvc.CredentialOwner{OrgSlug: "acme", DataSourceSlug: "prod-db"}
 			f.creds.createPendingOAuthFn = func(_ context.Context, p credentialssvc.CreatePendingOAuthCredentialParams) (credentialssvc.CredentialMetadata, error) {
@@ -540,12 +540,12 @@ func TestLifecycle1069OAuthCreateAborts(t *testing.T) {
 	}
 }
 
-func TestLifecycle1069OAuthConnect(t *testing.T) {
+func TestSourceLifecycleHTTPGrantConnectionFailures(t *testing.T) {
 	t.Parallel()
 	for _, stage := range []string{"missing", "static", "pending", "active", "probe"} {
 		t.Run(stage, func(t *testing.T) {
 			t.Parallel()
-			f := newLifecycle1069(t)
+			f := newSourceCredentialFixture(t)
 			f.saved.Type = model.DataSourceTypeHTTP
 			f.saved.Config = []byte(`{"base_url":"https://api.example/v1"}`)
 			if stage == "missing" {
@@ -597,12 +597,12 @@ func TestLifecycle1069OAuthConnect(t *testing.T) {
 	}
 }
 
-func TestLifecycle1069ConcurrentSourceChanges(t *testing.T) {
+func TestSourceLifecycleRejectsConcurrentRevisionChanges(t *testing.T) {
 	t.Parallel()
 	for _, stage := range []string{"credential lookup", "locking"} {
 		t.Run(stage, func(t *testing.T) {
 			t.Parallel()
-			f := newLifecycle1069(t)
+			f := newSourceCredentialFixture(t)
 			f.creds.resolveRuntimeFn = func(_ context.Context, p credentialssvc.ResolveRuntimeCredentialParams) (credentialssvc.RuntimeCredential, error) {
 				require.Equal(t, slug.Slug("prod-db"), p.Owner.DataSourceSlug)
 				if stage == "credential lookup" {
@@ -624,7 +624,7 @@ func TestLifecycle1069ConcurrentSourceChanges(t *testing.T) {
 	}
 }
 
-func TestLifecycle1069ProviderCredentialsRequireOnboarding(t *testing.T) {
+func TestSourceLifecycleProviderCredentialsRequireOnboarding(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		typ    model.DataSourceType
@@ -636,7 +636,7 @@ func TestLifecycle1069ProviderCredentialsRequireOnboarding(t *testing.T) {
 	} {
 		t.Run(tc.typ.String(), func(t *testing.T) {
 			t.Parallel()
-			f := newLifecycle1069(t)
+			f := newSourceCredentialFixture(t)
 			f.saved.Type = tc.typ
 			f.saved.Config = []byte(tc.config)
 			got, err := f.svc.UpdateCredentials(t.Context(), "acme", "prod-db", model.UserEventActor("alice"), &UpdateCredentialsParams{Credentials: map[string]any{"token": "synthetic-private"}})
@@ -650,7 +650,7 @@ func TestLifecycle1069ProviderCredentialsRequireOnboarding(t *testing.T) {
 	}
 }
 
-func TestLifecycle1069CreateInputFailure(t *testing.T) {
+func TestSourceLifecycleRejectsInvalidCreateInput(t *testing.T) {
 	t.Parallel()
 	for name, p := range map[string]*CreateParams{
 		"missing":                nil,
@@ -664,7 +664,7 @@ func TestLifecycle1069CreateInputFailure(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f := newLifecycle1069(t)
+			f := newSourceCredentialFixture(t)
 			got, err := f.svc.Create(t.Context(), "acme", model.UserEventActor("alice"), p)
 			require.Nil(t, got)
 			if name == "unknown binding" {
@@ -680,7 +680,7 @@ func TestLifecycle1069CreateInputFailure(t *testing.T) {
 	}
 }
 
-func TestLifecycle1069WorkspaceEdits(t *testing.T) {
+func TestSourceLifecycleWorkspaceConsentEdits(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, current, candidate string }{
 		{"malformed", `{"access_mode":"selected_files"}`, "{"},
@@ -691,7 +691,7 @@ func TestLifecycle1069WorkspaceEdits(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f := newLifecycle1069(t)
+			f := newSourceCredentialFixture(t)
 			f.saved.Type = model.DataSourceTypeGoogleWorkspace
 			f.saved.Config = []byte(tc.current)
 			f.saved.ReadOnly = true
@@ -719,12 +719,12 @@ func TestLifecycle1069WorkspaceEdits(t *testing.T) {
 	}
 }
 
-func TestLifecycle1069DeleteRestoreLookupFailures(t *testing.T) {
+func TestSourceLifecycleDeleteRestoreLookupFailures(t *testing.T) {
 	t.Parallel()
 	for _, stage := range []string{"lock", "delete lookup", "restore lookup"} {
 		t.Run(stage, func(t *testing.T) {
 			t.Parallel()
-			f := newLifecycle1069(t)
+			f := newSourceCredentialFixture(t)
 			f.repo.FindBySlugFn = nil
 			f.repo.LockDataSourceForUpdateFn = func(context.Context, postgres.DBTX, slug.Slug, slug.Slug) error {
 				if stage == "lock" {
@@ -757,12 +757,12 @@ func TestLifecycle1069DeleteRestoreLookupFailures(t *testing.T) {
 	}
 }
 
-func TestLifecycle1069ReviewedWriteRequiresSameCredential(t *testing.T) {
+func TestSourceLifecycleReviewedWriteRequiresSameCredential(t *testing.T) {
 	t.Parallel()
 	for _, stage := range []string{"missing", "replaced", "during resolution", "during probe", "probe failure", "record failure", "read failure", "success"} {
 		t.Run(stage, func(t *testing.T) {
 			t.Parallel()
-			f := newLifecycle1069(t)
+			f := newSourceCredentialFixture(t)
 			f.saved.ReadOnly = true
 			updated := time.Unix(100, 0)
 			if stage != "missing" {
@@ -845,12 +845,12 @@ func TestLifecycle1069ReviewedWriteRequiresSameCredential(t *testing.T) {
 	}
 }
 
-func TestLifecycle1069DisabledConnector(t *testing.T) {
+func TestSourceLifecycleDisabledConnectorRejectsCredentialOperations(t *testing.T) {
 	t.Parallel()
 	for _, operation := range []string{"create", "replace", "connect", "install", "review"} {
 		t.Run(operation, func(t *testing.T) {
 			t.Parallel()
-			f := newLifecycle1069(t)
+			f := newSourceCredentialFixture(t)
 			registry, err := connector.NewRegistry([]string{}, nil)
 			require.NoError(t, err)
 			f.svc.connectorRegistry = registry
@@ -881,12 +881,12 @@ func TestLifecycle1069DisabledConnector(t *testing.T) {
 	}
 }
 
-func TestLifecycle1069TimeoutEditDoesNotResolveCredentials(t *testing.T) {
+func TestSourceLifecycleTimeoutEditDoesNotResolveCredentials(t *testing.T) {
 	t.Parallel()
 	for _, stage := range []string{"lock", "lookup", "write", "projection", "audit", "success"} {
 		t.Run(stage, func(t *testing.T) {
 			t.Parallel()
-			f := newLifecycle1069(t)
+			f := newSourceCredentialFixture(t)
 			failure := xerror.New(xerror.KindInternal, "TEST_EDIT_FAILURE", "edit unavailable")
 			f.creds.resolveRuntimeFn = func(context.Context, credentialssvc.ResolveRuntimeCredentialParams) (credentialssvc.RuntimeCredential, error) {
 				t.Fatal("timeout edit resolved credentials")
