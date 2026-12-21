@@ -11,6 +11,11 @@ Archiving a resource keeps its slug. Restoring it brings back the same
 resource. Permanent deletion removes the resource and reserves its slug
 in that scope. A link to a deleted resource cannot open a new one.
 
+If a queued schedule or webhook tries to recreate a removed run, Core fails
+that attempt without executing the pipeline again. Check the original
+outcome before starting a new run. Grant access to any replacement resource
+separately. A grant scoped to the old resource does not transfer.
+
 If creation returns HTTP 409 for a slug, restore the original resource where
 possible or choose a different slug. When you let Core generate a slug, use
 the value in the response. It may include a suffix.
@@ -82,8 +87,9 @@ The migration preserves existing slugs, names, grants and Proof fingerprints.
 It reserves current and archived slugs. It also recovers some deleted slugs
 from audit events, pending project cleanup jobs, completion trigger revisions
 and run history. The database keeps one digest per resource type, scope and
-slug, even after permanent deletion. This includes events and runs. Allow
-space for these records to grow and time for the migration to scan existing
+slug, even after permanent deletion. This includes accounts, events and runs.
+An operator with database access can check whether a known slug was used.
+Allow space for these records to grow and time for the migration to scan existing
 rows while writes are paused. Include the reservations in database backups
 and preserve them when removing accounts and organizations.
 

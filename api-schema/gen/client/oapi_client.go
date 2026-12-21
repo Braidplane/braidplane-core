@@ -34170,7 +34170,7 @@ type ClientInterface interface {
 
 	// RequestAccountDeletionWithBody Request removal of the current account
 	//
-	// Requires an authenticated browser session, CSRF protection, and explicit confirmation. PATs and organization API keys cannot request account removal. The subject is always the session user. Ownership conflicts leave access intact; otherwise access is revoked and processing cancellation begins. An accepted request remains pending until account-owned processing stops. The account and its private data are then hard-deleted. Minimal legal-acceptance evidence is retained independently. External provider resources and backups are not erased. Save the returned request identifier before leaving the signed-out flow.
+	// Requires an authenticated browser session, CSRF protection, and explicit confirmation. PATs and organization API keys cannot request account removal. The subject is always the session user. Ownership conflicts leave access intact; otherwise access is revoked and processing cancellation begins. An accepted request remains pending until account-owned processing stops. The account and its private data are then hard-deleted. Core keeps a digest to reserve the account slug permanently. Minimal legal-acceptance evidence is retained independently. External provider resources and backups are not erased. Save the returned request identifier before leaving the signed-out flow.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -34179,7 +34179,7 @@ type ClientInterface interface {
 
 	// RequestAccountDeletion Request removal of the current account
 	//
-	// Requires an authenticated browser session, CSRF protection, and explicit confirmation. PATs and organization API keys cannot request account removal. The subject is always the session user. Ownership conflicts leave access intact; otherwise access is revoked and processing cancellation begins. An accepted request remains pending until account-owned processing stops. The account and its private data are then hard-deleted. Minimal legal-acceptance evidence is retained independently. External provider resources and backups are not erased. Save the returned request identifier before leaving the signed-out flow.
+	// Requires an authenticated browser session, CSRF protection, and explicit confirmation. PATs and organization API keys cannot request account removal. The subject is always the session user. Ownership conflicts leave access intact; otherwise access is revoked and processing cancellation begins. An accepted request remains pending until account-owned processing stops. The account and its private data are then hard-deleted. Core keeps a digest to reserve the account slug permanently. Minimal legal-acceptance evidence is retained independently. External provider resources and backups are not erased. Save the returned request identifier before leaving the signed-out flow.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -40821,7 +40821,7 @@ func (c *Client) PatchUsersProfile(ctx context.Context, body PatchUsersProfileJS
 
 // RequestAccountDeletionWithBody Request removal of the current account
 //
-// Requires an authenticated browser session, CSRF protection, and explicit confirmation. PATs and organization API keys cannot request account removal. The subject is always the session user. Ownership conflicts leave access intact; otherwise access is revoked and processing cancellation begins. An accepted request remains pending until account-owned processing stops. The account and its private data are then hard-deleted. Minimal legal-acceptance evidence is retained independently. External provider resources and backups are not erased. Save the returned request identifier before leaving the signed-out flow.
+// Requires an authenticated browser session, CSRF protection, and explicit confirmation. PATs and organization API keys cannot request account removal. The subject is always the session user. Ownership conflicts leave access intact; otherwise access is revoked and processing cancellation begins. An accepted request remains pending until account-owned processing stops. The account and its private data are then hard-deleted. Core keeps a digest to reserve the account slug permanently. Minimal legal-acceptance evidence is retained independently. External provider resources and backups are not erased. Save the returned request identifier before leaving the signed-out flow.
 //
 // Takes any type of body and a specified content type.
 //
@@ -40840,7 +40840,7 @@ func (c *Client) RequestAccountDeletionWithBody(ctx context.Context, contentType
 
 // RequestAccountDeletion Request removal of the current account
 //
-// Requires an authenticated browser session, CSRF protection, and explicit confirmation. PATs and organization API keys cannot request account removal. The subject is always the session user. Ownership conflicts leave access intact; otherwise access is revoked and processing cancellation begins. An accepted request remains pending until account-owned processing stops. The account and its private data are then hard-deleted. Minimal legal-acceptance evidence is retained independently. External provider resources and backups are not erased. Save the returned request identifier before leaving the signed-out flow.
+// Requires an authenticated browser session, CSRF protection, and explicit confirmation. PATs and organization API keys cannot request account removal. The subject is always the session user. Ownership conflicts leave access intact; otherwise access is revoked and processing cancellation begins. An accepted request remains pending until account-owned processing stops. The account and its private data are then hard-deleted. Core keeps a digest to reserve the account slug permanently. Minimal legal-acceptance evidence is retained independently. External provider resources and backups are not erased. Save the returned request identifier before leaving the signed-out flow.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -61648,7 +61648,7 @@ type ClientWithResponsesInterface interface {
 
 	// RequestAccountDeletionWithBodyWithResponse Request removal of the current account
 	//
-	// Requires an authenticated browser session, CSRF protection, and explicit confirmation. PATs and organization API keys cannot request account removal. The subject is always the session user. Ownership conflicts leave access intact; otherwise access is revoked and processing cancellation begins. An accepted request remains pending until account-owned processing stops. The account and its private data are then hard-deleted. Minimal legal-acceptance evidence is retained independently. External provider resources and backups are not erased. Save the returned request identifier before leaving the signed-out flow.
+	// Requires an authenticated browser session, CSRF protection, and explicit confirmation. PATs and organization API keys cannot request account removal. The subject is always the session user. Ownership conflicts leave access intact; otherwise access is revoked and processing cancellation begins. An accepted request remains pending until account-owned processing stops. The account and its private data are then hard-deleted. Core keeps a digest to reserve the account slug permanently. Minimal legal-acceptance evidence is retained independently. External provider resources and backups are not erased. Save the returned request identifier before leaving the signed-out flow.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -61657,7 +61657,7 @@ type ClientWithResponsesInterface interface {
 
 	// RequestAccountDeletionWithResponse Request removal of the current account
 	//
-	// Requires an authenticated browser session, CSRF protection, and explicit confirmation. PATs and organization API keys cannot request account removal. The subject is always the session user. Ownership conflicts leave access intact; otherwise access is revoked and processing cancellation begins. An accepted request remains pending until account-owned processing stops. The account and its private data are then hard-deleted. Minimal legal-acceptance evidence is retained independently. External provider resources and backups are not erased. Save the returned request identifier before leaving the signed-out flow.
+	// Requires an authenticated browser session, CSRF protection, and explicit confirmation. PATs and organization API keys cannot request account removal. The subject is always the session user. Ownership conflicts leave access intact; otherwise access is revoked and processing cancellation begins. An accepted request remains pending until account-owned processing stops. The account and its private data are then hard-deleted. Core keeps a digest to reserve the account slug permanently. Minimal legal-acceptance evidence is retained independently. External provider resources and backups are not erased. Save the returned request identifier before leaving the signed-out flow.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -84696,7 +84696,7 @@ func (c *ClientWithResponses) PatchUsersProfileWithResponse(ctx context.Context,
 
 // RequestAccountDeletionWithBodyWithResponse Request removal of the current account
 //
-// Requires an authenticated browser session, CSRF protection, and explicit confirmation. PATs and organization API keys cannot request account removal. The subject is always the session user. Ownership conflicts leave access intact; otherwise access is revoked and processing cancellation begins. An accepted request remains pending until account-owned processing stops. The account and its private data are then hard-deleted. Minimal legal-acceptance evidence is retained independently. External provider resources and backups are not erased. Save the returned request identifier before leaving the signed-out flow.
+// Requires an authenticated browser session, CSRF protection, and explicit confirmation. PATs and organization API keys cannot request account removal. The subject is always the session user. Ownership conflicts leave access intact; otherwise access is revoked and processing cancellation begins. An accepted request remains pending until account-owned processing stops. The account and its private data are then hard-deleted. Core keeps a digest to reserve the account slug permanently. Minimal legal-acceptance evidence is retained independently. External provider resources and backups are not erased. Save the returned request identifier before leaving the signed-out flow.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -84711,7 +84711,7 @@ func (c *ClientWithResponses) RequestAccountDeletionWithBodyWithResponse(ctx con
 
 // RequestAccountDeletionWithResponse Request removal of the current account
 //
-// Requires an authenticated browser session, CSRF protection, and explicit confirmation. PATs and organization API keys cannot request account removal. The subject is always the session user. Ownership conflicts leave access intact; otherwise access is revoked and processing cancellation begins. An accepted request remains pending until account-owned processing stops. The account and its private data are then hard-deleted. Minimal legal-acceptance evidence is retained independently. External provider resources and backups are not erased. Save the returned request identifier before leaving the signed-out flow.
+// Requires an authenticated browser session, CSRF protection, and explicit confirmation. PATs and organization API keys cannot request account removal. The subject is always the session user. Ownership conflicts leave access intact; otherwise access is revoked and processing cancellation begins. An accepted request remains pending until account-owned processing stops. The account and its private data are then hard-deleted. Core keeps a digest to reserve the account slug permanently. Minimal legal-acceptance evidence is retained independently. External provider resources and backups are not erased. Save the returned request identifier before leaving the signed-out flow.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

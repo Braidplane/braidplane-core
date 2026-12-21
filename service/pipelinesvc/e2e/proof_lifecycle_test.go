@@ -318,6 +318,11 @@ func TestService_ProofLifecycleRequiresExactHeadAndTenant_Integration(t *testing
 	require.NoError(t, deletion.DeleteProject(ctx, orgA, defaultProjectSlug, model.DeleteProjectOptions{}, system))
 	_, err = deletion.CreateProject(ctx, orgA, model.NewProject{Name: "Replacement", Slug: defaultProjectSlug}, system)
 	require.ErrorIs(t, err, projects.ErrSlugTaken)
+	fresh, err := deletion.CreateProject(ctx, orgA, model.NewProject{Name: defaultProjectSlug.String()}, system)
+	require.NoError(t, err)
+	require.Regexp(t, "^"+defaultProjectSlug.String()+"-[a-z0-9]{6}$", fresh.Slug)
+	_, err = deletion.GetProject(ctx, orgA, defaultProjectSlug)
+	require.ErrorIs(t, err, projects.ErrNotFound)
 	_, err = receipts.FindBySlug(ctx, pool, orgA, defaultProjectSlug, environment, exact.ID)
 	require.ErrorIs(t, err, proofreceipts.ErrReceiptNotFound)
 	for _, table := range []string{"proof_observation_jobs", "proof_observation_policies", "proof_lifecycle_links", "proof_receipts", "proof_evidence", "proof_change_candidates", "proof_change_candidate_mappings"} {

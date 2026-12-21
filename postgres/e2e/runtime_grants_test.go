@@ -74,10 +74,12 @@ func TestSelfHostedRuntimeGrantsDenySchemaAndLedgerChanges(t *testing.T) {
 	preflight, err := postgres.NewMigrationPreflight(conn, "core_schema_migrations", version)
 	require.NoError(t, err)
 	require.NoError(t, preflight.Check(t.Context()), "runtime role must support startup schema preflight")
-	_, err = conn.Exec(t.Context(), `INSERT INTO organizations(slug, name) VALUES ('runtime-slug-test', 'Example');
-		DELETE FROM organizations WHERE slug='runtime-slug-test'`)
+	reserved := "runtime-slug-test-" + suffix
+	_, err = conn.Exec(t.Context(), "INSERT INTO organizations(slug, name) VALUES ($1, 'Example')", reserved)
 	require.NoError(t, err)
-	_, err = conn.Exec(t.Context(), "INSERT INTO organizations(slug, name) VALUES ('runtime-slug-test', 'Replacement')")
+	_, err = conn.Exec(t.Context(), "DELETE FROM organizations WHERE slug=$1", reserved)
+	require.NoError(t, err)
+	_, err = conn.Exec(t.Context(), "INSERT INTO organizations(slug, name) VALUES ($1, 'Replacement')", reserved)
 	require.True(t, postgres.IsUniqueViolation(err, "organizations_slug_key"), "%v", err)
 	for _, denied := range []string{
 		"CREATE TABLE public.fixture_forbidden(id int)",

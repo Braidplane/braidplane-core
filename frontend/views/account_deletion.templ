@@ -6,7 +6,7 @@ templ AccountDeletionSection() {
 	<section class="rounded-xl border border-error/35 bg-base-100 p-4 lg:p-6" id="account-removal">
 		<h2 class="text-xl font-semibold text-base-content">Remove account</h2>
 		<p class="mt-2 max-w-2xl text-sm leading-6 text-base-content/70">Organization data is not deleted with your account. Delete any organization where you are the only member first. If other members remain and you are the last admin, transfer ownership first.</p>
-		<p class="mt-2 max-w-2xl text-sm leading-6 text-base-content/70">Your account and private data will be permanently deleted once your processing stops. Minimal legal-acceptance evidence is retained separately.</p>
+		<p class="mt-2 max-w-2xl text-sm leading-6 text-base-content/70">Your account and private data will be permanently deleted once your processing stops. Core keeps a hash of your account slug to prevent reuse. Minimal legal-acceptance evidence is retained separately.</p>
 		<button class="btn btn-error btn-outline btn-sm mt-4" type="button" data-protected-action-trigger="account-removal-confirm">Remove account</button>
 		<noscript><p class="mt-3 text-sm">To request removal without JavaScript, contact your instance administrator.</p></noscript>
 	</section>
@@ -67,11 +67,11 @@ templ AccountDeletionOutcomeContent(receipt *api.AccountDeletionRequest, message
 			} else if receipt.State == "completed" {
 				<h1 class="text-2xl font-semibold text-base-content">Account deleted</h1>
 				<p class="text-sm text-base-content/80">Your account and private account data have been deleted. You are signed out.</p>
-				<p class="text-sm text-base-content/70">Minimal acceptance evidence remains separately. Shared organization data, external provider resources and backups are not deleted by this request.</p>
+				<p class="text-sm text-base-content/70">Your account slug stays reserved. Core keeps a hash to prevent reuse. Minimal acceptance evidence remains separately. Shared organization data, external provider resources and backups are not deleted by this request.</p>
 			} else {
 				<h1 class="text-2xl font-semibold text-base-content">Account deletion pending</h1>
 				<p class="text-sm text-base-content/80">Access has been revoked and you are signed out. Deletion will continue automatically once your processing stops.</p>
-				<p class="text-sm text-base-content/70">This is not confirmation of completed deletion. Minimal acceptance evidence will be retained separately.</p>
+				<p class="text-sm text-base-content/70">Deletion is still in progress. Your account slug will stay reserved. Minimal acceptance evidence will be retained separately.</p>
 			}
 			<div class="border-t border-base-300 pt-4">
 				<p class="text-sm font-semibold">Save your request ID</p>

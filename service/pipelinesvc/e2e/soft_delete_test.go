@@ -218,6 +218,14 @@ func TestService_GitSourceRemovalAndRematerializationPreserveRunsDraftsAndCheckp
 	unchanged, err := store.FindSpec(ctx, orgSlug, defaultProjectSlug, pipelineSlug)
 	require.NoError(t, err)
 	require.Equal(t, updated, unchanged, "a retired ref must roll back the Git import")
+
+	// A new pipeline can use that ref in its own scope. Registration must
+	// see the new pipeline before the import transaction commits.
+	pipeline.Metadata.Slug = "fresh-import"
+	require.NoError(t, importName("Fresh import", "fresh"))
+	ref, err := refs.GetDataSourceRef(ctx, orgSlug, defaultProjectSlug, pipeline.Metadata.Slug, "acme-postgres")
+	require.NoError(t, err)
+	require.Equal(t, slug.Slug("acme-postgres"), ref.Slug)
 }
 
 func seedPipelineSoftDeleteOrgMember(

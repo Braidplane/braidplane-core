@@ -16,6 +16,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinewebhooks"
 	"github.com/Braidplane/braidplane-core/service/authorization"
@@ -364,16 +365,29 @@ func (s *Service) ExecuteClaimedScheduleFire(
 	if !fire.Resuming {
 		at := s.clock.Now().UTC()
 		source := s.runSource(fire.Trigger, fire.Claim, fire.FireSlug, model.SystemEventActor())
-		if err := s.executor.EnsureQueuedTriggerRun(ctx, fire.Claim.OrgSlug, fire.Claim.ProjectSlug, fire.Claim.EnvironmentSlug, fire.Trigger.PipelineSlug, fire.FireSlug, source, fire.Claim.ActualFireAt, args.WorkerJobID); err != nil {
-			return err
+		intakeErr := s.executor.EnsureQueuedTriggerRun(ctx, fire.Claim.OrgSlug, fire.Claim.ProjectSlug, fire.Claim.EnvironmentSlug, fire.Trigger.PipelineSlug, fire.FireSlug, source, fire.Claim.ActualFireAt, args.WorkerJobID)
+		retired := xerror.Is(intakeErr, pipelineruns.ErrRunSlugReserved)
+		if intakeErr != nil && !retired {
+			return intakeErr
 		}
 		if err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-			return s.markClaimedScheduleFireRunning(ctx, tx, fire, at)
+			if err := s.markClaimedScheduleFireRunning(ctx, tx, fire, at); err != nil {
+				return err
+			}
+			// A pre-intake job may outlive its run. Close the owner in the
+			// claim transaction without starting a replacement or attempting effects.
+			if retired {
+				return s.completeExecutedFireTx(ctx, tx, fire, nil, pipelineruns.ErrRunSlugReserved)
+			}
+			return nil
 		}); err != nil {
 			if xerror.Is(err, pipelinetriggers.ErrPipelineTriggerNotFound) {
 				return nil
 			}
 			return err
+		}
+		if retired {
+			return nil
 		}
 	}
 	var run *pipelinesvc.PipelineRunDetail
@@ -463,16 +477,27 @@ func (s *Service) ExecuteTriggerRetryAttempt(
 	}
 	if attempt.Status != model.PipelineTriggerRetryAttemptStatusRunning {
 		at := s.clock.Now().UTC()
-		if err := s.executor.EnsureQueuedTriggerRun(ctx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug, attempt.PipelineSlug, attempt.RunSlug, attempt.Source, attempt.ScheduledAt, args.WorkerJobID); err != nil {
-			return err
+		intakeErr := s.executor.EnsureQueuedTriggerRun(ctx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug, attempt.PipelineSlug, attempt.RunSlug, attempt.Source, attempt.ScheduledAt, args.WorkerJobID)
+		retired := xerror.Is(intakeErr, pipelineruns.ErrRunSlugReserved)
+		if intakeErr != nil && !retired {
+			return intakeErr
 		}
 		if err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-			return s.markTriggerRetryRunning(ctx, tx, attempt, at)
+			if err := s.markTriggerRetryRunning(ctx, tx, attempt, at); err != nil {
+				return err
+			}
+			if retired {
+				return s.completeRetryAttemptTx(ctx, tx, attempt, nil, pipelineruns.ErrRunSlugReserved)
+			}
+			return nil
 		}); err != nil {
 			if xerror.Is(err, pipelinetriggers.ErrPipelineTriggerNotFound) {
 				return nil
 			}
 			return err
+		}
+		if retired {
+			return nil
 		}
 	}
 	var run *pipelinesvc.PipelineRunDetail

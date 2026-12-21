@@ -140,8 +140,8 @@ func (w *pipelineScheduleFireExecutionWorker) Work(
 		if xerror.Is(err, authorization.ErrQueuedDelegationDenied) {
 			return cancelQueuedOperation(err)
 		}
-		if hold := snoozePausedPipeline(err); hold != nil {
-			return hold
+		if control := pipelineJobControl(err); control != nil {
+			return control
 		}
 		w.logger.ErrorContext(ctx, "pipeline schedule fire execution job failed", logging.ErrorAttr(err))
 		return err

@@ -963,7 +963,7 @@ func (s *service) Update(
 		return nil, err
 	}
 
-	repoParams, err := toRepoUpdateParams(params, querySlug)
+	repoParams, err := toRepoUpdateParams(params)
 	if err != nil {
 		return nil, ErrInvalidInput.With(err)
 	}

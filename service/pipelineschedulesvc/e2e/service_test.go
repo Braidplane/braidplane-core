@@ -1001,6 +1001,34 @@ func TestService_DispatchDueScheduleUsesUpdatedEnabledTriggerRevision(t *testing
 	require.Equal(t, "succeeded", completion.status)
 	require.NotNil(t, completion.runSlug)
 	require.Equal(t, run.RunSlug, *completion.runSlug)
+
+	t.Run("a job cannot recreate a removed run", func(t *testing.T) {
+		next := now.Add(24 * time.Hour)
+		setScheduleTriggerTimes(t, pool, orgSlug, triggerSlug, next.Add(-time.Minute))
+		result, err := scheduleSvc.DispatchDueSchedules(ctx, next)
+		require.NoError(t, err)
+		require.Equal(t, 1, result.Enqueued)
+		job := executionArgs
+		job.TriggerRevision, job.ScheduledFireAt = edited.Revision, next
+		removed := pipelineschedulesvc.ScheduleFireClaim{TriggerSlug: triggerSlug, ScheduledFireAt: next}.FireSlug()
+		// Simulate an old queue entry outliving its intake. Normal retention
+		// only removes terminal runs.
+		require.NoError(t, pool.QueryRow(ctx, `
+			DELETE FROM pipeline_runs r USING projects p, organizations o
+			WHERE r.project_id=p.id AND p.organization_id=o.id AND o.slug=$1 AND p.slug=$2
+			    AND r.run_slug=$3 AND r.status='queued' RETURNING r.worker_job_id`,
+			orgSlug, projectSlug, removed).Scan(&job.WorkerJobID))
+		require.Positive(t, job.WorkerJobID)
+		require.NoError(t, scheduleSvc.ExecuteClaimedScheduleFire(ctx, job))
+		require.NoError(t, scheduleSvc.ExecuteClaimedScheduleFire(ctx, job))
+		failed := requireScheduleFireCompletion(ctx, t, pool, orgSlug, projectSlug, environmentSlug, triggerSlug, edited.Revision, next)
+		require.Equal(t, "failed", failed.status)
+		require.Nil(t, failed.runSlug)
+		require.NotNil(t, failed.errorSummary)
+		require.Equal(t, pipelineruns.ErrRunSlugReserved.Error(), *failed.errorSummary)
+		_, err = pipelineSvc.GetRun(ctx, orgSlug, projectSlug, environmentSlug, removed.String())
+		require.ErrorIs(t, err, pipelinesvc.ErrPipelineRunNotFound)
+	})
 }
 
 func TestService_TriggerRetryAttemptRetriesFailedRunTwice(t *testing.T) { // Schedule scanner intentionally crosses tenants and would see parallel schedule E2E fixtures.

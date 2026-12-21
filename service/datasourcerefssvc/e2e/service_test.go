@@ -367,6 +367,10 @@ func TestService_SyncPipelineDataSourceRefsIntegration(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, dataSourceSlug, resolved.Pipeline.Steps[0].Query.DataSourceSlug)
 	require.Equal(t, dataSourceSlug, resolved.Pipeline.Steps[1].Sink.DataSourceSlug)
+	preview, err := svc.PreviewPipelineDataSourceRefs(ctx, org, project, env, pipeline, pipeline, false, nil)
+	require.NoError(t, err)
+	require.Equal(t, resolved.Pipeline, preview.Pipeline)
+	require.Equal(t, resolved.Resolutions, preview.Resolutions)
 	require.Equal(t, refSlug, pipeline.Steps[0].Query.DataSourceSlug)
 	require.Equal(t, refSlug, pipeline.Steps[1].Sink.DataSourceSlug)
 

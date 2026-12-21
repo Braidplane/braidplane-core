@@ -24,6 +24,12 @@ those workflows. Preserve the `braidplane_admin.resource_slug_reservations`
 table when removing data or restoring from backup. Clearing it could make
 an old audit entry or queued job point to a different resource.
 
+Each reservation contains a digest of the resource type, scope and slug.
+It persists after account deletion. An operator who knows a slug and has
+access to this table can check whether it was used. Restrict access to the
+table and its backups accordingly. Core generates random slugs for new
+accounts. Earlier installations may have human-readable account slugs.
+
 ## Read instance inventory
 
 On the instance, sign in as a verified global `super_admin`. Create a personal

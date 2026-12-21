@@ -50,8 +50,8 @@ func (w *pipelineTriggerRetryExecutionWorker) Work(
 		if xerror.Is(err, authorization.ErrQueuedDelegationDenied) {
 			return cancelQueuedOperation(err)
 		}
-		if hold := snoozePausedPipeline(err); hold != nil {
-			return hold
+		if control := pipelineJobControl(err); control != nil {
+			return control
 		}
 		return err
 	}

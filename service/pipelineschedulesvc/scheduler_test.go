@@ -18,6 +18,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
@@ -343,6 +344,42 @@ func TestDispatchDueSchedulesReturnsEnqueueErrorWithoutInlineExecution(t *testin
 	require.Len(t, producer.calls, 1)
 	require.Empty(t, executor.calls)
 	require.Empty(t, repo.completions)
+}
+
+func TestRetiredTriggerRunsCloseOwnersWithoutExecuting(t *testing.T) {
+	t.Parallel()
+	trigger := newDueScheduleTrigger("acme", "prod", "daily-users", "sync-users", true, "0 7 * * *", "UTC", nil)
+	at := time.Date(2026, time.June, 9, 7, 0, 0, 0, time.UTC)
+	fire := ClaimedScheduleFire{Trigger: trigger, FireSlug: "fire-daily-users", Claim: ScheduleFireClaim{
+		OrgSlug: trigger.OrgSlug, ProjectSlug: trigger.ProjectSlug, EnvironmentSlug: trigger.EnvironmentSlug,
+		TriggerSlug: trigger.TriggerSlug, TriggerRevision: trigger.TriggerRevision, ScheduledFireAt: at, ActualFireAt: at,
+	}}
+	retry := TriggerRetryAttempt{
+		OrgSlug: trigger.OrgSlug, ProjectSlug: trigger.ProjectSlug, EnvironmentSlug: trigger.EnvironmentSlug,
+		PipelineSlug: trigger.PipelineSlug, AttemptSlug: "attempt-2", RunSlug: "fire-daily-users-retry-2",
+		ScheduledAt: at.Add(time.Minute), Status: model.PipelineTriggerRetryAttemptStatusQueued,
+	}
+	repo := &recordingScheduleRepository{claimedFires: []ClaimedScheduleFire{fire}, loadedRetryAttempts: []TriggerRetryAttempt{retry}}
+	executor := &recordingPipelineExecutor{intakeErr: xerror.Wrapf("restore intake: %w", pipelineruns.ErrRunSlugReserved)}
+	svc := New(testutil.FakeTransactionManager{}, repo, executor, &recordingScheduleFireProducer{}, nil)
+	require.NoError(t, svc.ExecuteClaimedScheduleFire(t.Context(), jobs.PipelineScheduleFireExecutionArgs{
+		OrganizationSlug: trigger.OrgSlug, ProjectSlug: trigger.ProjectSlug, EnvironmentSlug: trigger.EnvironmentSlug,
+		TriggerSlug: trigger.TriggerSlug, TriggerRevision: trigger.TriggerRevision, ScheduledFireAt: at, WorkerJobID: 11,
+	}))
+	require.Len(t, repo.completions, 1)
+	require.Equal(t, scheduleFireStatusFailed, repo.completions[0].Status)
+	require.Nil(t, repo.completions[0].RunSlug)
+	require.Equal(t, pipelineruns.ErrRunSlugReserved.Error(), *repo.completions[0].ErrorSummary)
+	require.NoError(t, svc.ExecuteTriggerRetryAttempt(t.Context(), jobs.PipelineTriggerRetryExecutionArgs{
+		OrganizationSlug: trigger.OrgSlug, ProjectSlug: trigger.ProjectSlug, EnvironmentSlug: trigger.EnvironmentSlug,
+		RetryAttemptSlug: retry.AttemptSlug, ScheduledAt: retry.ScheduledAt, WorkerJobID: 12,
+	}))
+	require.Len(t, repo.completedRetryAttempts, 1)
+	require.Equal(t, model.PipelineTriggerRetryAttemptStatusFailed, repo.completedRetryAttempts[0].status)
+	require.Equal(t, pipelineruns.ErrRunSlugReserved.Error(), *repo.completedRetryAttempts[0].errorSummary)
+	require.Empty(t, repo.retryAttempts)
+	require.Empty(t, executor.calls)
+	require.Empty(t, executor.versionCalls)
 }
 
 func TestExecuteClaimedScheduleFireCompletesSucceededFireWithRunSourceMetadata(t *testing.T) {
@@ -1869,6 +1906,7 @@ func (p *recordingNotificationProducer) EnqueueCandidate(
 }
 
 type recordingPipelineExecutor struct {
+	intakeErr          error
 	standingCanceled   []slug.Slug
 	unadmittedFailures []slug.Slug
 	reconcileErr       error
@@ -2105,7 +2143,7 @@ func (e *recordingPipelineExecutor) AcceptQueuedRun(context.Context, slug.Slug, 
 }
 
 func (e *recordingPipelineExecutor) EnsureQueuedTriggerRun(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, slug.Slug, pipelinerun.RunSourceSummary, time.Time, int64) error {
-	return nil
+	return e.intakeErr
 }
 
 func (e *recordingPipelineExecutor) StartQueuedRun(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, time.Time) error {

@@ -20,7 +20,7 @@ func TestSavedOperationAttachmentRoundTripAndReplacement(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, ref, decoded.ExpectedInputContractRef)
 	require.Equal(t, shape, decoded.OutputContract)
-	update, err := toRepoUpdateParams(&UpdateParams{Name: "Orders", Data: create.Data, OutputContractRef: ref}, "orders")
+	update, err := toRepoUpdateParams(&UpdateParams{Name: "Orders", Data: create.Data, OutputContractRef: ref})
 	require.NoError(t, err)
 	require.Nil(t, update.OutputContract)
 	require.Nil(t, update.ExpectedInputContractRef)

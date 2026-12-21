@@ -94,6 +94,7 @@ func TestAccountDeletionSubmission(t *testing.T) {
 			if tc.name == "Removed" {
 				require.Contains(t, string(html), "delete-test")
 				require.Contains(t, string(html), "private account data have been deleted")
+				require.Contains(t, string(html), "Your account slug stays reserved.")
 				require.NotContains(t, string(html), `id="shell-layout"`)
 				followup := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/account", nil)
 				followup.Header.Set("Cookie", cookie)

@@ -517,6 +517,7 @@ func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhook
 		}
 	}
 	var source pipelinerun.RunSourceSummary
+	var retired bool
 	if !delivery.Resuming {
 		source, err = webhookRunSource(delivery, args.RunAttempt)
 		if err != nil {
@@ -524,14 +525,19 @@ func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhook
 		}
 		source.ActorType, source.ActorSlug = actor.Type, actor.Slug
 		if !args.Delegated && !args.Standing {
-			if err := s.executor.EnsureQueuedTriggerRun(ctx, delivery.Receiver.OrgSlug, delivery.Receiver.ProjectSlug, delivery.Receiver.EnvironmentSlug, delivery.Receiver.PipelineSlug, runSlug, source, delivery.ReceivedAt, args.WorkerJobID); err != nil {
-				return err
+			intakeErr := s.executor.EnsureQueuedTriggerRun(ctx, delivery.Receiver.OrgSlug, delivery.Receiver.ProjectSlug, delivery.Receiver.EnvironmentSlug, delivery.Receiver.PipelineSlug, runSlug, source, delivery.ReceivedAt, args.WorkerJobID)
+			retired = xerror.Is(intakeErr, pipelineruns.ErrRunSlugReserved)
+			if intakeErr != nil && !retired {
+				return intakeErr
 			}
 		}
 	}
 	if err := authorization.RunQueuedPublication(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) error {
 		if err := s.repo.MarkRunning(ctx, tx, args.ReceiverID, args.DeliveryID, args.RunAttempt, now); err != nil {
 			return err
+		}
+		if retired {
+			return s.complete(ctx, args, "failed", "platform", "execution_rejected", now, delivery.EnvelopeExpiresAt)
 		}
 		if !delivery.Resuming {
 			return s.executor.StartQueuedRun(ctx, delivery.Receiver.OrgSlug, delivery.Receiver.ProjectSlug, delivery.Receiver.EnvironmentSlug, runSlug, now)
@@ -542,6 +548,9 @@ func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhook
 			return nil
 		}
 		return err
+	}
+	if retired {
+		return nil
 	}
 	var run *pipelinesvc.PipelineRunDetail
 	if delivery.Resuming {
@@ -845,6 +854,9 @@ func runFailureKind(run *pipelinesvc.PipelineRunDetail) string {
 }
 
 func permanentExecutionError(err error) bool {
+	if xerror.Is(err, pipelineruns.ErrRunSlugReserved) {
+		return true
+	}
 	var typed *xerror.Error
 	if !xerror.As(err, &typed) {
 		return false
