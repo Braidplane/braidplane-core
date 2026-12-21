@@ -2,6 +2,7 @@ package payload_test
 
 import (
 	"encoding/json"
+	"math"
 	"testing"
 	"time"
 
@@ -460,4 +461,90 @@ func TestTypeDiagnosticIsNotAnAuthoredValidation(t *testing.T) {
 	var rules payload.ContractFieldValidations
 	require.Error(t, yaml.Unmarshal([]byte("type: integer"), &rules))
 	require.Error(t, json.Unmarshal([]byte(`{"type":"integer"}`), &rules))
+}
+
+func TestValidateContractFieldValues_UniqueScalarIdentity(t *testing.T) {
+	t.Parallel()
+
+	instant := time.Date(2026, 1, 1, 0, 0, 0, 1, time.UTC)
+	for _, tc := range []struct {
+		name       string
+		kind       model.ContractFieldType
+		distinct   []any
+		duplicates []any
+	}{
+		{"string", model.ContractFieldTypeValueString, []any{"A", "a"}, []any{"A", "A"}},
+		{"boolean", model.ContractFieldTypeValueBoolean, []any{true, false}, []any{false}},
+		{
+			"integer widths", model.ContractFieldTypeValueInteger,
+			[]any{1, -1},
+			[]any{int8(1), int16(1), int32(1), int64(1), uint(1), uint8(1), uint16(1), uint32(1), uint64(1), float32(1), float64(1)},
+		},
+		{
+			"large integers", model.ContractFieldTypeValueInteger,
+			[]any{int64(1 << 53), int64(1<<53 + 1)},
+			[]any{json.Number("9007199254740993"), uint64(1 << 53)},
+		},
+		{"decimal scale", model.ContractFieldTypeValueDecimal, []any{json.Number("1.10"), json.Number("1.11")}, []any{json.Number("1.1")}},
+		{"number", model.ContractFieldTypeValueNumber, []any{float32(1.5), 2}, []any{json.Number("1.50"), float64(2)}},
+		{"instant", model.ContractFieldTypeValueDatetime, []any{instant, instant.Add(time.Nanosecond)}, []any{"2026-01-01T01:00:00.000000001+01:00"}},
+		{
+			"generic scalar kinds", model.ContractFieldTypeUnknown,
+			[]any{"true", true, "1", 1, uint(1), json.Number("1"), instant},
+			[]any{"true", true, int8(1), int16(1), int32(1), int64(1), uint8(1), uint16(1), uint32(1), uint64(1), float32(1), float64(1), instant.In(time.FixedZone("east", 3600))},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			unique := true
+			field := payload.ContractField{Name: "id", Type: tc.kind, Nullable: true, Validations: &payload.ContractFieldValidations{Unique: &unique}}
+			if tc.kind == model.ContractFieldTypeValueDecimal {
+				precision, scale := 5, 2
+				field.Precision, field.Scale = &precision, &scale
+			}
+			contract := &payload.Contract{Name: "events", Representation: model.ContractRepresentationRows, Fields: []payload.ContractField{field}}
+			rows := []map[string]any{{"id": nil}, {"id": nil}}
+			for _, value := range tc.distinct {
+				rows = append(rows, map[string]any{"id": value})
+			}
+			require.Nil(t, payload.ValidateContractFieldValues(contract, rows))
+			for _, value := range tc.duplicates {
+				// An unsupported key also counts as a violation, even in isolation.
+				row := map[string]any{"id": value}
+				require.Nilf(t, payload.ValidateContractFieldValues(contract, []map[string]any{row}), "standalone %T", value)
+				rows = append(rows, row)
+			}
+			require.Equal(t, &payload.ContractFieldValidationError{
+				ContractName: "events", FieldName: "id", ExpectedType: tc.kind,
+				Rule: payload.ContractValidationRuleUnique, ViolationCount: len(tc.duplicates),
+			}, payload.ValidateContractFieldValues(contract, rows))
+		})
+	}
+}
+
+func TestValidateContractFieldValues_UniqueInvalidValues(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name  string
+		kind  model.ContractFieldType
+		value any
+		rule  payload.ContractValidationRule
+	}{
+		{"fraction", model.ContractFieldTypeValueInteger, float32(1.5), payload.ContractValidationRuleType},
+		{"signed overflow", model.ContractFieldTypeValueInteger, float64(0x1p63), payload.ContractValidationRuleType},
+		{"lossy number", model.ContractFieldTypeValueNumber, json.Number("9007199254740993"), payload.ContractValidationRuleType},
+		{"unkeyable object", model.ContractFieldTypeUnknown, map[string]any{}, payload.ContractValidationRuleUnique},
+		{"nonfinite generic number", model.ContractFieldTypeUnknown, math.Inf(1), payload.ContractValidationRuleUnique},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			unique := true
+			contract := &payload.Contract{Fields: []payload.ContractField{{
+				Name: "items[].id", Type: tc.kind, Validations: &payload.ContractFieldValidations{Unique: &unique},
+			}}}
+			rows := []map[string]any{{"items": []any{map[string]any{"id": tc.value}}}}
+			require.Equal(t, &payload.ContractFieldValidationError{
+				FieldName: "items[].id", ExpectedType: tc.kind, Rule: tc.rule, ViolationCount: 1,
+			}, payload.ValidateContractFieldValues(contract, rows))
+		})
+	}
 }
