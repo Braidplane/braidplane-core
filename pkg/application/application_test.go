@@ -230,3 +230,40 @@ func TestSplitDiagnostic(t *testing.T) {
 		t.Fatal(issues)
 	}
 }
+
+func TestIncompleteConditionalCount(t *testing.T) {
+	d := fixture(t, vending).Definition
+	m := &d.Metrics[0]
+	m.Kind = "conditional_count"
+	m.Unit = "count"
+	m.Missing = "zero"
+	m.Scale = 0
+	d.Pages[0].Components[2].Metric.Format = "number"
+	doc, err := Open(Snapshot{"application.json": encoded(t, d)}, "application.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if issues := doc.Diagnostics(); len(issues) != 1 || issues[0].Code != "incompatible_metric" {
+		t.Fatal(issues)
+	}
+}
+
+func TestSingleObservation(t *testing.T) {
+	d := fixture(t, vending).Definition
+	second := d.Datasets[0]
+	second.Slug = "other"
+	second.Inputs = nil
+	d.Datasets = append(d.Datasets, second)
+	d.Pages[0].Components[4].Table.DatasetRef = "other"
+	d.Pages[0].Interactions = nil
+	if _, issues := Validate(d); len(issues) != 1 || issues[0].Code != "incompatible" {
+		t.Fatal(issues)
+	}
+	set := ResultSet{Slug: "daily", Revision: "r1", MaxRows: 2, MaxBytes: 512, Outputs: []Output{{Slug: "lines", Fields: second.Fields, Grain: second.Grain, Keys: second.Keys}}}
+	if !set.Valid() || set.CheckResults(map[string]Rows{"lines": {}}) == nil {
+		t.Fatal("empty write cannot establish capture")
+	}
+	if err := second.CheckRows(Rows{}); err != nil {
+		t.Fatal(err)
+	}
+}

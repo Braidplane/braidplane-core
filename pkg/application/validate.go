@@ -141,7 +141,7 @@ func metricOK(m Metric, d Dataset) bool {
 	case "field", "sum":
 		return f.Type == "integer" && m.Unit == f.Unit && m.Scale == f.Scale && m.Missing == "null" && (m.Kind != "field" || slices.Equal(m.GroupBy, d.Keys))
 	case "count", "distinct_count", "conditional_count":
-		return m.Unit == "count" && m.Scale == 0 && m.Missing == "zero" && (m.Kind != "conditional_count" || predicate(m.Condition, fields[m.Condition.Field]))
+		return m.Unit == "count" && m.Scale == 0 && m.Missing == "zero" && (m.Kind != "conditional_count" || m.Condition != nil && predicate(m.Condition, fields[m.Condition.Field]))
 	}
 	return false
 }
