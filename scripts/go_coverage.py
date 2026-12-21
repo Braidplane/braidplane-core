@@ -9,12 +9,16 @@ MODULE = "github.com/Braidplane/braidplane-core/"
 
 @cache
 def generated(path):
-    with path.open("rb") as source:
-        for line in source:
-            if line.startswith(b"package "):
-                break
-            if re.fullmatch(rb"// Code generated .* DO NOT EDIT\.\r?\n?", line):
-                return True
+    # Only comments before the first Go token can mark a file as generated.
+    source = path.read_bytes().removeprefix(b"\xef\xbb\xbf")
+    header = re.compile(rb"\s+|//[^\n]*|/\*.*?\*/", re.DOTALL)
+    offset = 0
+    while match := header.match(source, offset):
+        if (offset == 0 or source.startswith(b"\n", offset - 1)) and re.fullmatch(
+            rb"// Code generated .* DO NOT EDIT\.\r?", match[0]
+        ):
+            return True
+        offset = match.end()
     return False
 
 
