@@ -27,21 +27,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type history1067 struct {
+type validationHistoryFaultRepo struct {
 	fakeValidationResultsRepository
 	row               *history.Result
 	readErr, writeErr error
 }
 
-func (h *history1067) FindBySlug(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*history.Result, error) {
+func (h *validationHistoryFaultRepo) FindBySlug(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*history.Result, error) {
 	return h.row, h.readErr
 }
 
-func (h *history1067) List(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, history.ListFilters) ([]*history.Result, error) {
+func (h *validationHistoryFaultRepo) List(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, history.ListFilters) ([]*history.Result, error) {
 	return []*history.Result{{Source: "validate"}, h.row}, h.readErr
 }
 
-func (h *history1067) Create(ctx context.Context, db postgres.DBTX, org, project, env slug.Slug, p history.CreateParams) (*history.Result, error) {
+func (h *validationHistoryFaultRepo) Create(ctx context.Context, db postgres.DBTX, org, project, env slug.Slug, p history.CreateParams) (*history.Result, error) {
 	row, err := h.fakeValidationResultsRepository.Create(ctx, db, org, project, env, p)
 	if h.writeErr != nil {
 		return nil, h.writeErr
@@ -52,10 +52,10 @@ func (h *history1067) Create(ctx context.Context, db postgres.DBTX, org, project
 	return row, err
 }
 
-func TestValidationHistoryIntegrity1067(t *testing.T) {
+func TestValidationHistoryReadsHandleUnknownSourcesAndCorruptRows(t *testing.T) {
 	t.Parallel()
 	svc := newCRUDTestService(t, &fakeServicePipelineStore{}).(*service)
-	h := &history1067{}
+	h := &validationHistoryFaultRepo{}
 	svc.validationResults = h
 	principal := ValidationHistoryPrincipal{UserSlug: "alice"}
 	get := func() (*PipelineValidationResultRecord, error) {
@@ -95,7 +95,7 @@ func TestValidationHistoryIntegrity1067(t *testing.T) {
 	require.Zero(t, h.createCalls)
 }
 
-func TestValidationWrites1067(t *testing.T) {
+func TestRecordValidationResultRejectsMissingPipelineSlugOrSource(t *testing.T) {
 	t.Parallel()
 	p := testPipelineSpec()
 	for _, tc := range []struct {
@@ -109,7 +109,7 @@ func TestValidationWrites1067(t *testing.T) {
 		{"missing source", p, PipelineValidationResultSourceUnknown, "source is required"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := &history1067{}
+			h := &validationHistoryFaultRepo{}
 			svc := newCRUDTestService(t, &fakeServicePipelineStore{}).(*service)
 			svc.validationResults = h
 			record, err := svc.RecordValidationResult(t.Context(), "acme", "default", "dev", ValidationHistoryPrincipal{UserSlug: "alice"}, tc.source, tc.pipeline, nil)
@@ -120,7 +120,7 @@ func TestValidationWrites1067(t *testing.T) {
 	}
 }
 
-func TestRevalidationSnapshotFailures1067(t *testing.T) {
+func TestRevalidatePipelineSnapshotFailuresAvoidDuplicateWrites(t *testing.T) {
 	t.Parallel()
 	p := testPipelineSpec()
 	for _, tc := range []struct {
@@ -144,7 +144,7 @@ func TestRevalidationSnapshotFailures1067(t *testing.T) {
 				return &repo.PipelineSpec{SpecJSONB: raw}, tc.lockErr
 			}}
 			svc := newCRUDTestService(t, store).(*service)
-			h := &history1067{writeErr: tc.writeErr}
+			h := &validationHistoryFaultRepo{writeErr: tc.writeErr}
 			if tc.corruptRow {
 				h.row = &history.Result{DiagnosticsJSONB: []byte("{")}
 			}
@@ -162,33 +162,33 @@ func TestRevalidationSnapshotFailures1067(t *testing.T) {
 	}
 }
 
-type driftHistory1067 struct {
+type driftReportReadFaultRepo struct {
 	fakeDriftImpactRepository
 	row *drift.Report
 	err error
 }
 
-func (d *driftHistory1067) FindBySlug(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug) (*drift.Report, error) {
+func (d *driftReportReadFaultRepo) FindBySlug(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug) (*drift.Report, error) {
 	return d.row, d.err
 }
 
-func (d *driftHistory1067) List(context.Context, postgres.DBTX, slug.Slug, drift.ListFilters) ([]*drift.Report, error) {
+func (d *driftReportReadFaultRepo) List(context.Context, postgres.DBTX, slug.Slug, drift.ListFilters) ([]*drift.Report, error) {
 	return []*drift.Report{{ChangesJSONB: []byte("[]"), ImpactsJSONB: []byte("[]")}, d.row}, d.err
 }
 
-func TestDriftHistoryFailures1067(t *testing.T) {
+func TestDriftImpactHistoryRejectsPartialResults(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name    string
-		repo    *driftHistory1067
+		repo    *driftReportReadFaultRepo
 		want    error
 		message string
 	}{
 		{"disabled", nil, drift.ErrReportNotFound, ""},
-		{"missing", &driftHistory1067{}, drift.ErrReportNotFound, ""},
-		{"read failure", &driftHistory1067{err: context.Canceled}, context.Canceled, ""},
-		{"changes", &driftHistory1067{row: &drift.Report{ChangesJSONB: []byte("{")}}, nil, "decode drift impact changes"},
-		{"impacts", &driftHistory1067{row: &drift.Report{ChangesJSONB: []byte("[]"), ImpactsJSONB: []byte("{")}}, nil, "decode drift impact impacts"},
+		{"missing", &driftReportReadFaultRepo{}, drift.ErrReportNotFound, ""},
+		{"read failure", &driftReportReadFaultRepo{err: context.Canceled}, context.Canceled, ""},
+		{"changes", &driftReportReadFaultRepo{row: &drift.Report{ChangesJSONB: []byte("{")}}, nil, "decode drift impact changes"},
+		{"impacts", &driftReportReadFaultRepo{row: &drift.Report{ChangesJSONB: []byte("[]"), ImpactsJSONB: []byte("{")}}, nil, "decode drift impact impacts"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := newCRUDTestService(t, &fakeServicePipelineStore{}).(*service)
@@ -218,7 +218,7 @@ func TestDriftHistoryFailures1067(t *testing.T) {
 	}
 }
 
-func TestContractBaselineFailures1067(t *testing.T) {
+func TestValidateStopsOnContractBaselineReadFailure(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name                            string
@@ -261,7 +261,7 @@ func TestContractBaselineFailures1067(t *testing.T) {
 	}
 }
 
-func TestDriftSupersedeFailure1067(t *testing.T) {
+func TestValidateKeepsWarningWhenDriftSupersedeFails(t *testing.T) {
 	t.Parallel()
 	current, p := testPipelineSpec(), testPipelineSpec()
 	id := payload.ContractField{Name: "id", Type: model.ContractFieldTypeValueInteger, Required: true}
@@ -288,7 +288,7 @@ func TestDriftSupersedeFailure1067(t *testing.T) {
 	require.Zero(t, reports.createCalls)
 }
 
-func TestValidationQueryDiagnostics1067(t *testing.T) {
+func TestValidateMapsQueryDiagnosticsToStepFields(t *testing.T) {
 	t.Parallel()
 	for _, detail := range []string{"data source ref missing", "query operation_inline invalid", "incremental contract invalid"} {
 		t.Run(detail, func(t *testing.T) {
@@ -306,7 +306,7 @@ func TestValidationQueryDiagnostics1067(t *testing.T) {
 	}
 }
 
-func TestMalformedSavedWorkspace1067(t *testing.T) {
+func TestValidateRejectsMalformedSavedWorkspaceStatements(t *testing.T) {
 	t.Parallel()
 	for _, data := range []string{"{}", `{"statement":"[]"}`} {
 		t.Run(data, func(t *testing.T) {
@@ -332,22 +332,22 @@ func TestMalformedSavedWorkspace1067(t *testing.T) {
 	}
 }
 
-type failedQueue1067 struct {
+type countingDraftProposalProducer struct {
 	recordingPipelineGitProducer
 	publish, refresh int
 }
 
-func (q *failedQueue1067) EnqueuePublishProposal(ctx context.Context, tx postgres.DBTX, args jobs.PipelineGitPublishProposalArgs) (queue.QueuedJob, error) {
+func (q *countingDraftProposalProducer) EnqueuePublishProposal(ctx context.Context, tx postgres.DBTX, args jobs.PipelineGitPublishProposalArgs) (queue.QueuedJob, error) {
 	q.publish++
 	return q.recordingPipelineGitProducer.EnqueuePublishProposal(ctx, tx, args)
 }
 
-func (q *failedQueue1067) EnqueueRefreshProposal(ctx context.Context, tx postgres.DBTX, args jobs.PipelineGitRefreshProposalArgs) (queue.QueuedJob, error) {
+func (q *countingDraftProposalProducer) EnqueueRefreshProposal(ctx context.Context, tx postgres.DBTX, args jobs.PipelineGitRefreshProposalArgs) (queue.QueuedJob, error) {
 	q.refresh++
 	return q.recordingPipelineGitProducer.EnqueueRefreshProposal(ctx, tx, args)
 }
 
-func TestDraftQueueFailures1067(t *testing.T) {
+func TestDraftPublicationAndRefreshFailuresAvoidDuplicateJobs(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name             string
@@ -372,7 +372,7 @@ func TestDraftQueueFailures1067(t *testing.T) {
 			}
 			events := &fakePipelineEventRecorder{}
 			svc := newCRUDTestServiceWithEvents(t, store, events).(*service)
-			q := &failedQueue1067{}
+			q := &countingDraftProposalProducer{}
 			q.err = context.DeadlineExceeded
 			svc.pipelineGitProducer = q
 			svc.projectBackend = tc.backend
@@ -397,7 +397,7 @@ func TestDraftQueueFailures1067(t *testing.T) {
 	}
 }
 
-func TestDraftReadFailures1067(t *testing.T) {
+func TestPipelineAndDraftReadsPropagateDraftFailures(t *testing.T) {
 	t.Parallel()
 	raw := must.Fn(json.Marshal(testPipelineSpecWithSlug("orders")))
 	for _, tc := range []struct {
@@ -434,7 +434,7 @@ func TestDraftReadFailures1067(t *testing.T) {
 	}
 }
 
-func TestPublicationRecheck1067(t *testing.T) {
+func TestAuthorizeProposalPublishRejectsUnavailableDraftOrSource(t *testing.T) {
 	t.Parallel()
 	raw := must.Fn(json.Marshal(testPipelineSpecWithSlug("orders")))
 	denied := ErrPipelineProposalAuthorityDenied
@@ -494,28 +494,28 @@ func TestPublicationRecheck1067(t *testing.T) {
 	}
 }
 
-type bindingRepo1067 struct{ datasourcerefs.Repository }
+type incompatibleWorkspaceBindingRepo struct{ datasourcerefs.Repository }
 
-func (bindingRepo1067) ProjectEnvironmentEnabled(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug) (bool, error) {
+func (incompatibleWorkspaceBindingRepo) ProjectEnvironmentEnabled(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug) (bool, error) {
 	return true, nil
 }
 
-func (bindingRepo1067) FindDataSourceRefBySlug(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*datasourcerefs.DataSourceRef, error) {
+func (incompatibleWorkspaceBindingRepo) FindDataSourceRefBySlug(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*datasourcerefs.DataSourceRef, error) {
 	return &datasourcerefs.DataSourceRef{}, nil
 }
 
-func (bindingRepo1067) ResolveEnvironmentBinding(_ context.Context, _ postgres.DBTX, _, _, pipeline, env, ref slug.Slug) (*datasourcerefs.DataSourceBinding, error) {
+func (incompatibleWorkspaceBindingRepo) ResolveEnvironmentBinding(_ context.Context, _ postgres.DBTX, _, _, pipeline, env, ref slug.Slug) (*datasourcerefs.DataSourceBinding, error) {
 	return &datasourcerefs.DataSourceBinding{PipelineSlug: pipeline, EnvironmentSlug: env, DataSourceRefSlug: ref, DataSourceSlug: "wrong-source", DataSourceType: model.DataSourceTypeGit, DataSourceActive: true, RequiredCapabilities: []model.DataSourceRefCapability{model.DataSourceRefCapabilityPipelineSource}}, nil
 }
 
-func TestRevalidateRecordsBindingDiagnostic1067(t *testing.T) {
+func TestRevalidatePipelinePersistsIncompatibleBindingDetails(t *testing.T) {
 	t.Parallel()
 	p := testPipelineSpec()
 	p.Steps[0].Query = &pipelinespec.QueryRef{DataSourceSlug: "workspace", OperationType: pipelinespec.OperationTypeGoogleWorkspace, OperationRef: "saved"}
 	svc := newCRUDTestService(t, &fakeServicePipelineStore{findSpecForUpdateFn: func(context.Context, slug.Slug, slug.Slug, slug.Slug) (*repo.PipelineSpec, error) {
 		return &repo.PipelineSpec{SpecJSONB: must.Fn(json.Marshal(p))}, nil
 	}}).(*service)
-	svc.dataSourceRefResolver = datasourcerefssvc.New(testutil.FakeTransactionManager{}, bindingRepo1067{}, nil, nil)
+	svc.dataSourceRefResolver = datasourcerefssvc.New(testutil.FakeTransactionManager{}, incompatibleWorkspaceBindingRepo{}, nil, nil)
 	h := &fakeValidationResultsRepository{}
 	svc.validationResults = h
 	record, err := svc.RevalidatePipeline(t.Context(), "acme", "default", "dev", ValidationHistoryPrincipal{UserSlug: "alice"}, p.Metadata.Slug, "alice")
@@ -536,7 +536,7 @@ func TestRevalidateRecordsBindingDiagnostic1067(t *testing.T) {
 	require.Equal(t, model.DataSourceRefCapabilityPipelineSource, *d.RequiredCapability)
 }
 
-func TestRecordValidationNotificationFailure1067(t *testing.T) {
+func TestRecordValidationResultDoesNotRetryFailedNotification(t *testing.T) {
 	t.Parallel()
 	svc := newCRUDTestService(t, &fakeServicePipelineStore{}).(*service)
 	h := &fakeValidationResultsRepository{createdAt: time.Now().UTC()}
@@ -556,7 +556,7 @@ func TestRecordValidationNotificationFailure1067(t *testing.T) {
 	require.Equal(t, 1, attempts)
 }
 
-func TestUpdateDraftSaveConflict1067(t *testing.T) {
+func TestUpdateStopsBeforePublicationOnDraftSaveConflict(t *testing.T) {
 	t.Parallel()
 	p := testPipelineSpecWithSlug("orders")
 	saves, reads := 0, 0
@@ -577,7 +577,7 @@ func TestUpdateDraftSaveConflict1067(t *testing.T) {
 	}
 	events := &fakePipelineEventRecorder{}
 	svc := newCRUDTestServiceWithEvents(t, store, events).(*service)
-	q := &failedQueue1067{}
+	q := &countingDraftProposalProducer{}
 	svc.pipelineGitProducer = q
 	actor := model.UserEventActor("alice")
 	for _, bad := range []*pipelinespec.Pipeline{nil, testPipelineSpecWithSlug("other")} {
@@ -595,7 +595,7 @@ func TestUpdateDraftSaveConflict1067(t *testing.T) {
 	require.Zero(t, q.publish)
 }
 
-func TestDraftRetainsOriginalAuthority1067(t *testing.T) {
+func TestDraftDisablesPublicationWhenOriginalAuthorityChanges(t *testing.T) {
 	t.Parallel()
 	original := testProposalAuthority()
 	store := &fakeServicePipelineStore{
@@ -616,7 +616,7 @@ func TestDraftRetainsOriginalAuthority1067(t *testing.T) {
 	require.Equal(t, original.PublicationMode, *draft.PublicationMode)
 }
 
-func TestValidationInputPermissions1067(t *testing.T) {
+func TestValidatePropagatesPipelineContractAndQueryPermissionErrors(t *testing.T) {
 	t.Parallel()
 	for _, target := range []string{"pipelines", "contracts", "queries"} {
 		t.Run(target, func(t *testing.T) {
@@ -644,7 +644,7 @@ func TestValidationInputPermissions1067(t *testing.T) {
 	}
 }
 
-func TestValidationAdmission1067(t *testing.T) {
+func TestValidateRejectsArtifactAndInvalidResolvedContractsBeforeBaseline(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name          string
@@ -678,7 +678,7 @@ func TestValidationAdmission1067(t *testing.T) {
 	}
 }
 
-func TestProposalLifecycleRejectsUnboundJob1067(t *testing.T) {
+func TestProposalLifecycleRejectsUnboundDelegatedPublicationAndRefresh(t *testing.T) {
 	t.Parallel()
 	store := &fakeServicePipelineStore{}
 	svc := newCRUDTestService(t, store).(*service)
@@ -693,7 +693,7 @@ func TestProposalLifecycleRejectsUnboundJob1067(t *testing.T) {
 	require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
 }
 
-func TestQueuedProposalBindingChanges1067(t *testing.T) {
+func TestAuthorizeProposalPublishChecksBindingAndPermissionBeforeDraftRead(t *testing.T) {
 	t.Parallel()
 	authority := testProposalAuthority()
 	authority.AuthoritySource = "github_app_installation"
@@ -723,7 +723,7 @@ func TestQueuedProposalBindingChanges1067(t *testing.T) {
 	require.Zero(t, reads)
 }
 
-func TestValidationHistoryRequiresAuthority1067(t *testing.T) {
+func TestRecordValidationResultRequiresCompletePrincipalAndPolicy(t *testing.T) {
 	t.Parallel()
 	svc := newCRUDTestService(t, &fakeServicePipelineStore{}).(*service)
 	h := &fakeValidationResultsRepository{}
