@@ -18,7 +18,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/worker"
 )
 
-func TestStartup1066QueueLimits(t *testing.T) {
+func TestBackendStartupMapsWorkerLimitsAndSortsQueues(t *testing.T) {
 	t.Parallel()
 	cfg := backendconfig.WorkerConfig{
 		PipelineGitMaxWorkers: 1, EmailMaxWorkers: 2, NotificationDeliveryMaxWorkers: 3,
@@ -33,28 +33,30 @@ func TestStartup1066QueueLimits(t *testing.T) {
 	require.Equal(t, []string{"email", "events", "pipeline"}, riverQueueNames(map[string]river.QueueConfig{"pipeline": {}, "events": {}, "email": {}}))
 }
 
-type observerTx1066 struct{ scheduleErr, recencyErr error }
+type failingScheduleObserverTx struct{ scheduleErr, recencyErr error }
 
-func (m observerTx1066) RunInTx(context.Context, func(context.Context, postgres.DBTX) error) error {
+func (m failingScheduleObserverTx) RunInTx(context.Context, func(context.Context, postgres.DBTX) error) error {
 	return m.scheduleErr
 }
 
-func (m observerTx1066) RunRead(context.Context, func(context.Context, postgres.DBTX) error) error {
+func (m failingScheduleObserverTx) RunRead(context.Context, func(context.Context, postgres.DBTX) error) error {
 	return m.recencyErr
 }
 
-type observerExecutor1066 struct {
+type scheduleObserverExecutor struct {
 	pipelineschedulesvc.PipelineExecutor
 }
 
-func (observerExecutor1066) ReconcileInterruptedRuns(context.Context, time.Time) error { return nil }
+func (scheduleObserverExecutor) ReconcileInterruptedRuns(context.Context, time.Time) error {
+	return nil
+}
 
-func TestStartup1066ObserverReportsIndependentFailures(t *testing.T) {
+func TestBackendStartupScheduleObserverSeparatesRecencyFailures(t *testing.T) {
 	t.Parallel()
-	tx := observerTx1066{xerror.Unexpected().Detail("schedule transaction failed"), context.DeadlineExceeded}
+	tx := failingScheduleObserverTx{xerror.Unexpected().Detail("schedule transaction failed"), context.DeadlineExceeded}
 	var logs bytes.Buffer
 	observer := recencyScheduleObserver{
-		Service: pipelineschedulesvc.New(tx, nil, observerExecutor1066{}, nil, nil),
+		Service: pipelineschedulesvc.New(tx, nil, scheduleObserverExecutor{}, nil, nil),
 		recency: runrecencysvc.New(tx, struct{ runrecencysvc.Repository }{}, struct{ runrecencysvc.Notifications }{}),
 		logger:  slog.New(slog.NewTextHandler(&logs, nil)),
 	}

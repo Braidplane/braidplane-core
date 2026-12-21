@@ -18,7 +18,7 @@ import (
 
 // Run opens its own pool. Answer only bootstrap reads on a single loopback
 // connection, rejecting transactions (including background maintenance).
-func stubPreflight1066(t *testing.T, cfg *backendconfig.Config, dirty bool) {
+func stubBackendStartupPostgres(t *testing.T, cfg *backendconfig.Config, dirty bool) {
 	t.Helper()
 	version, err := postgres.LatestEmbeddedMigrationVersion()
 	require.NoError(t, err)
@@ -43,7 +43,7 @@ func stubPreflight1066(t *testing.T, cfg *backendconfig.Config, dirty bool) {
 		if conn.SetDeadline(time.Now().Add(15*time.Second)) != nil {
 			return
 		}
-		servePreflight1066(conn, uint64(version), dirty)
+		serveBackendStartupQueries(conn, uint64(version), dirty)
 	}()
 	t.Cleanup(func() {
 		closeListener()
@@ -55,35 +55,35 @@ func stubPreflight1066(t *testing.T, cfg *backendconfig.Config, dirty bool) {
 	})
 }
 
-type bootstrapRows1066 struct {
+type backendBootstrapRows struct {
 	params  []uint32
 	columns []uint32
 	rows    [][][]byte
 }
 
-func bootstrapQuery1066(sql string, version uint64, dirty bool) bootstrapRows1066 {
+func backendBootstrapQuery(sql string, version uint64, dirty bool) backendBootstrapRows {
 	number := func(n uint64) []byte { return binary.BigEndian.AppendUint64(nil, n) }
 	switch {
 	case strings.Contains(sql, "pg_catalog.to_regclass"):
-		return bootstrapRows1066{params: []uint32{pgtype.TextOID}, columns: []uint32{pgtype.BoolOID}, rows: [][][]byte{{{1}}}}
+		return backendBootstrapRows{params: []uint32{pgtype.TextOID}, columns: []uint32{pgtype.BoolOID}, rows: [][][]byte{{{1}}}}
 	case strings.Contains(sql, "core_schema_migrations"):
 		flag := byte(0)
 		if dirty {
 			flag = 1
 		}
-		return bootstrapRows1066{columns: []uint32{pgtype.Int8OID, pgtype.BoolOID, pgtype.Int8OID}, rows: [][][]byte{{number(version), {flag}, number(1)}}}
+		return backendBootstrapRows{columns: []uint32{pgtype.Int8OID, pgtype.BoolOID, pgtype.Int8OID}, rows: [][][]byte{{number(version), {flag}, number(1)}}}
 	case strings.Contains(sql, "information_schema.tables"):
-		return bootstrapRows1066{columns: []uint32{pgtype.Int8OID}, rows: [][][]byte{{number(1)}}}
+		return backendBootstrapRows{columns: []uint32{pgtype.Int8OID}, rows: [][][]byte{{number(1)}}}
 	case strings.Contains(sql, "information_schema.columns"):
-		return bootstrapRows1066{columns: []uint32{pgtype.TextOID, pgtype.TextOID}, rows: [][][]byte{
+		return backendBootstrapRows{columns: []uint32{pgtype.TextOID, pgtype.TextOID}, rows: [][][]byte{
 			{[]byte("k"), []byte("character varying")}, {[]byte("v"), []byte("bytea")}, {[]byte("e"), []byte("bigint")},
 		}}
 	default:
-		return bootstrapRows1066{}
+		return backendBootstrapRows{}
 	}
 }
 
-func servePreflight1066(conn net.Conn, version uint64, dirty bool) {
+func serveBackendStartupQueries(conn net.Conn, version uint64, dirty bool) {
 	server := pgproto3.NewBackend(conn, conn)
 	if _, err := server.ReceiveStartupMessage(); err != nil {
 		return
@@ -92,7 +92,7 @@ func servePreflight1066(conn net.Conn, version uint64, dirty bool) {
 	rejected := &pgproto3.ErrorResponse{Severity: "ERROR", Code: "0A000", Message: "outside bootstrap fixture"}
 	server.Send(&pgproto3.AuthenticationOk{})
 	server.Send(ready)
-	var result bootstrapRows1066
+	var result backendBootstrapRows
 	for server.Flush() == nil {
 		msg, err := server.Receive()
 		if err != nil {
@@ -107,7 +107,7 @@ func servePreflight1066(conn net.Conn, version uint64, dirty bool) {
 			}
 			server.Send(ready)
 		case *pgproto3.Parse:
-			result = bootstrapQuery1066(m.Query, version, dirty)
+			result = backendBootstrapQuery(m.Query, version, dirty)
 			if result.columns == nil {
 				server.Send(rejected)
 				continue

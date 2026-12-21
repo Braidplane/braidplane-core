@@ -15,7 +15,7 @@ import (
 	corehttp "github.com/Braidplane/braidplane-core/transport/http"
 )
 
-func TestStartup1066OAuthRejectsIncompleteDependencies(t *testing.T) {
+func TestBackendStartupMCPOAuthRejectsIncompleteDependencies(t *testing.T) {
 	t.Parallel()
 	cfg := &backendconfig.Config{FrontendURL: "https://core.example.test"}
 	cfg.Session.CookieSecure = true

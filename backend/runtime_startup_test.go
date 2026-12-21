@@ -19,10 +19,10 @@ import (
 	backendconfig "github.com/Braidplane/braidplane-core/config/backend"
 )
 
-func startupConfig1066(t *testing.T) *backendconfig.Config {
+func isolatedBackendStartupConfig(t *testing.T) *backendconfig.Config {
 	t.Helper()
 	// Load real defaults without inheriting operator credentials or exporters.
-	clearConfigEnv1066(t, reflect.TypeFor[backendconfig.Config]())
+	clearBackendStartupEnv(t, reflect.TypeFor[backendconfig.Config]())
 	// pgx also reads libpq settings outside the backend config loader.
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
@@ -51,27 +51,27 @@ func startupConfig1066(t *testing.T) *backendconfig.Config {
 	return cfg
 }
 
-func clearConfigEnv1066(t *testing.T, typ reflect.Type) {
+func clearBackendStartupEnv(t *testing.T, typ reflect.Type) {
 	for field := range typ.Fields() {
 		if key := field.Tag.Get("env"); key != "" {
 			t.Setenv(key, "")
 		} else if field.Type.Kind() == reflect.Struct {
-			clearConfigEnv1066(t, field.Type)
+			clearBackendStartupEnv(t, field.Type)
 		}
 	}
 }
 
-type startupDistribution1066 struct {
+type runtimeContextRecorder struct {
 	Distribution
 	runtime context.Context
 }
 
-func (d *startupDistribution1066) NewExtension(ctx context.Context, services Services) (Extension, error) {
+func (d *runtimeContextRecorder) NewExtension(ctx context.Context, services Services) (Extension, error) {
 	d.runtime = ctx
 	return d.Distribution.NewExtension(ctx, services)
 }
 
-func TestStartup1066RoleFailures(t *testing.T) {
+func TestBackendStartupRoleFailuresCancelRuntime(t *testing.T) {
 	for _, tc := range []struct {
 		mode Mode
 		want string
@@ -82,10 +82,10 @@ func TestStartup1066RoleFailures(t *testing.T) {
 		{ModeExecutor, "preflight execution request poller"},
 	} {
 		t.Run(tc.mode.String(), func(t *testing.T) {
-			cfg := startupConfig1066(t)
+			cfg := isolatedBackendStartupConfig(t)
 			cfg.Execution.Backend = backendconfig.ExecutionBackendPoller
-			stubPreflight1066(t, cfg, false)
-			var dist startupDistribution1066
+			stubBackendStartupPostgres(t, cfg, false)
+			var dist runtimeContextRecorder
 			err := Run(cfg, tc.mode, func(r Resources) (Distribution, error) {
 				base, err := NewCommunityDistribution(r)
 				if err != nil {
@@ -109,16 +109,16 @@ func TestStartup1066RoleFailures(t *testing.T) {
 	}
 }
 
-func TestStartup1066DirtyLedger(t *testing.T) {
-	cfg := startupConfig1066(t)
-	stubPreflight1066(t, cfg, true)
+func TestBackendStartupRejectsDirtyLedgerBeforeKeySetup(t *testing.T) {
+	cfg := isolatedBackendStartupConfig(t)
+	stubBackendStartupPostgres(t, cfg, true)
 	cfg.Security.EncryptionKeyHex = "invalid"
 	err := Run(cfg, ModeAPI, NewCommunityDistribution)
 	require.ErrorContains(t, err, "migration preflight failed")
 	require.ErrorContains(t, err, "is dirty")
 }
 
-func TestStartup1066CLI(t *testing.T) {
+func TestBackendStartupCLISeparatesConfigFlagsFromRoles(t *testing.T) {
 	t.Setenv("CONFIG_PATH", filepath.Join(t.TempDir(), "absent.toml"))
 	for _, mode := range []Mode{ModeAPI, ModeWorker, ModeExecutor} {
 		args := []string{"--worker-job-timeout=5m", mode.String(), "--worker-email-max-workers=7"}
@@ -131,18 +131,18 @@ func TestStartup1066CLI(t *testing.T) {
 	}
 }
 
-func TestStartup1066RiverPreflight(t *testing.T) {
-	cfg := startupConfig1066(t)
+func TestBackendStartupRiverWorkerRequiresProcessorPreflight(t *testing.T) {
+	cfg := isolatedBackendStartupConfig(t)
 	cfg.Execution.Backend = backendconfig.ExecutionBackendRiver
-	stubPreflight1066(t, cfg, false)
+	stubBackendStartupPostgres(t, cfg, false)
 	err := Run(cfg, ModeWorker, NewCommunityDistribution)
 	require.ErrorContains(t, err, "preflight River execution processor")
 	require.ErrorContains(t, err, "outside bootstrap fixture")
 }
 
-func TestStartup1066ConfiguredAPI(t *testing.T) {
-	cfg := startupConfig1066(t)
-	stubPreflight1066(t, cfg, false)
+func TestBackendStartupConfiguredAPIReachesListen(t *testing.T) {
+	cfg := isolatedBackendStartupConfig(t)
+	stubBackendStartupPostgres(t, cfg, false)
 	cfg.Execution.Backend = backendconfig.ExecutionBackendRiver
 	cfg.FrontendURL = "https://core.example.test"
 	cfg.MCPOAuth.Enabled = true
@@ -161,7 +161,7 @@ func TestStartup1066ConfiguredAPI(t *testing.T) {
 	require.Equal(t, "listen", op.Op)
 }
 
-func TestStartup1066RejectsMisconfiguration(t *testing.T) {
+func TestBackendStartupRejectsInvalidRoleDependencies(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		mode      Mode
@@ -189,50 +189,50 @@ func TestStartup1066RejectsMisconfiguration(t *testing.T) {
 		{"insecure cookies", ModeAPI, func(c *backendconfig.Config) { c.MCPOAuth.Enabled = true; c.Session.CookieSecure = false }, "requires session.cookie_secure"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := startupConfig1066(t)
+			cfg := isolatedBackendStartupConfig(t)
 			cfg.Execution.Backend = backendconfig.ExecutionBackendPoller
-			stubPreflight1066(t, cfg, false)
+			stubBackendStartupPostgres(t, cfg, false)
 			tc.configure(cfg)
 			require.ErrorContains(t, Run(cfg, tc.mode, NewCommunityDistribution), tc.want)
 		})
 	}
 }
 
-func TestStartup1066CLIRejectsInvalidPoolBeforeConnecting(t *testing.T) {
-	cfg := startupConfig1066(t)
+func TestBackendStartupCLIRejectsInvalidDatabaseSettingsByRole(t *testing.T) {
+	cfg := isolatedBackendStartupConfig(t)
 	args := []string{"api", "--log-level=none", "--db-host=127.0.0.1", "--db-port=65536", "--encryption-key-hex=" + cfg.Security.EncryptionKeyHex, "--execution-request-key-hex=" + cfg.Security.ExecutionRequestKeyHex}
 	require.ErrorContains(t, RunCLI(args, io.Discard, io.Discard), "failed to initialize database pool")
 	args[0] = "executor"
 	require.ErrorContains(t, RunCLI(args, io.Discard, io.Discard), "database.host must not use a local")
 }
 
-type commandDistribution1066 struct {
+type serviceCommandDistribution struct {
 	communityDistribution
-	command *commandExtension1066
+	command *serviceCommandRecorder
 }
 
-func (d commandDistribution1066) NewExtension(_ context.Context, s Services) (Extension, error) {
+func (d serviceCommandDistribution) NewExtension(_ context.Context, s Services) (Extension, error) {
 	d.command.services = s
 	return d.command, nil
 }
 
-type commandExtension1066 struct {
+type serviceCommandRecorder struct {
 	communityExtension
 	services Services
 	runCtx   context.Context
 }
 
-func (c *commandExtension1066) RunCommand(ctx context.Context, _ func() error) error {
+func (c *serviceCommandRecorder) RunCommand(ctx context.Context, _ func() error) error {
 	c.runCtx = ctx
 	return ctx.Err()
 }
 
-func TestStartup1066CommandCompletesWithoutHTTP(t *testing.T) {
-	cfg := startupConfig1066(t)
-	stubPreflight1066(t, cfg, false)
-	command := &commandExtension1066{}
+func TestBackendStartupServiceCommandReleasesResourcesWithoutHTTP(t *testing.T) {
+	cfg := isolatedBackendStartupConfig(t)
+	stubBackendStartupPostgres(t, cfg, false)
+	command := &serviceCommandRecorder{}
 	err := Run(cfg, ModeServiceCommand, func(r Resources) (Distribution, error) {
-		return commandDistribution1066{communityDistribution{resources: r}, command}, nil
+		return serviceCommandDistribution{communityDistribution{resources: r}, command}, nil
 	})
 	require.NoError(t, err)
 	require.NotNil(t, command.runCtx)
