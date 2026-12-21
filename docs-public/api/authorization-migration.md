@@ -55,6 +55,34 @@ The response includes the grant's public slug. Revoke that assignment with `DELE
 
 Use subject kind `api_key` for a machine principal. Organization scope uses the active organization. Project and environment scopes require the target slug. For individual resource scope, supply the target kind and slug and any parent qualifiers needed to identify it uniquely inside the organization. Core resolves these names to persisted identities. A grant stays with that identity. [Slug reservations](resource-slugs.md) prevent a new resource from taking the old address.
 
+### Application grants
+
+Migration 83 adds an application target for an attached project environment.
+The permission catalog lists these grants before the reporting routes are
+available. Granting access does not enable Applications.
+
+Use `applications:create` on a project. On an application, `update` allows
+editing and `metadata` allows an editor to inspect bindings. Preview, Git
+proposal, publication and retirement each need a separate action (`preview`,
+`propose`, `publish` and `retire`). Opening a report requires `view`. Reading
+rows also requires `use`. CSV adds `export`. A live read still requires
+`datasources:read` and `queries:execute` on the bound resources. Those grants
+can also authorize their native operations. Application permissions alone
+grant no general SQL access. A machine cannot act as the viewer.
+
+Existing `*:*` grants include these actions at their current scope.
+`applications:*` covers the application actions at its scope. To remove
+CSV alone, replace matching wildcards and revoke every overlapping export
+grant.
+
+Starting with migration 84, an application target keeps its slug even after
+retirement. Use a fresh slug for a replacement in the same project and
+environment. Resource grants stay with the original target, including when
+targets shared a slug before the upgrade. Project and environment grants
+still apply within their scope.
+
+### Overlapping grants
+
 Grants add authority. To limit a member or key to the billing project, give its primary role only the permissions intended organization-wide, which may be empty. Review other grants that authorize the same action. Deleting a membership or key removes its explicit grants.
 
 A project grant covers project-owned targets. A project referring to a shared organization data source conveys no access to the source or its stored queries. A project and environment pair must resolve to a persisted association. Environment-scoped execution of a deployed pipeline resolves its actual deployment. A standalone logical pipeline belongs to its project. The browser deployment page also requires project-level environment read access to display the enabled targets and their protection settings.

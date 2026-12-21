@@ -2811,10 +2811,18 @@ const (
 	PermissionActionCreate   PermissionAction = "create"
 	PermissionActionDelete   PermissionAction = "delete"
 	PermissionActionExecute  PermissionAction = "execute"
+	PermissionActionExport   PermissionAction = "export"
+	PermissionActionMetadata PermissionAction = "metadata"
+	PermissionActionPreview  PermissionAction = "preview"
+	PermissionActionPropose  PermissionAction = "propose"
+	PermissionActionPublish  PermissionAction = "publish"
 	PermissionActionPurge    PermissionAction = "purge"
 	PermissionActionRead     PermissionAction = "read"
 	PermissionActionRestore  PermissionAction = "restore"
+	PermissionActionRetire   PermissionAction = "retire"
 	PermissionActionUpdate   PermissionAction = "update"
+	PermissionActionUse      PermissionAction = "use"
+	PermissionActionView     PermissionAction = "view"
 )
 
 // Valid indicates whether the value is a known member of the PermissionAction enum.
@@ -2828,13 +2836,29 @@ func (e PermissionAction) Valid() bool {
 		return true
 	case PermissionActionExecute:
 		return true
+	case PermissionActionExport:
+		return true
+	case PermissionActionMetadata:
+		return true
+	case PermissionActionPreview:
+		return true
+	case PermissionActionPropose:
+		return true
+	case PermissionActionPublish:
+		return true
 	case PermissionActionPurge:
 		return true
 	case PermissionActionRead:
 		return true
 	case PermissionActionRestore:
 		return true
+	case PermissionActionRetire:
+		return true
 	case PermissionActionUpdate:
+		return true
+	case PermissionActionUse:
+		return true
+	case PermissionActionView:
 		return true
 	default:
 		return false
@@ -5961,10 +5985,18 @@ const (
 	RolePermissionOptionActionCreate   RolePermissionOptionAction = "create"
 	RolePermissionOptionActionDelete   RolePermissionOptionAction = "delete"
 	RolePermissionOptionActionExecute  RolePermissionOptionAction = "execute"
+	RolePermissionOptionActionExport   RolePermissionOptionAction = "export"
+	RolePermissionOptionActionMetadata RolePermissionOptionAction = "metadata"
+	RolePermissionOptionActionPreview  RolePermissionOptionAction = "preview"
+	RolePermissionOptionActionPropose  RolePermissionOptionAction = "propose"
+	RolePermissionOptionActionPublish  RolePermissionOptionAction = "publish"
 	RolePermissionOptionActionPurge    RolePermissionOptionAction = "purge"
 	RolePermissionOptionActionRead     RolePermissionOptionAction = "read"
 	RolePermissionOptionActionRestore  RolePermissionOptionAction = "restore"
+	RolePermissionOptionActionRetire   RolePermissionOptionAction = "retire"
 	RolePermissionOptionActionUpdate   RolePermissionOptionAction = "update"
+	RolePermissionOptionActionUse      RolePermissionOptionAction = "use"
+	RolePermissionOptionActionView     RolePermissionOptionAction = "view"
 )
 
 // Valid indicates whether the value is a known member of the RolePermissionOptionAction enum.
@@ -5978,13 +6010,29 @@ func (e RolePermissionOptionAction) Valid() bool {
 		return true
 	case RolePermissionOptionActionExecute:
 		return true
+	case RolePermissionOptionActionExport:
+		return true
+	case RolePermissionOptionActionMetadata:
+		return true
+	case RolePermissionOptionActionPreview:
+		return true
+	case RolePermissionOptionActionPropose:
+		return true
+	case RolePermissionOptionActionPublish:
+		return true
 	case RolePermissionOptionActionPurge:
 		return true
 	case RolePermissionOptionActionRead:
 		return true
 	case RolePermissionOptionActionRestore:
 		return true
+	case RolePermissionOptionActionRetire:
+		return true
 	case RolePermissionOptionActionUpdate:
+		return true
+	case RolePermissionOptionActionUse:
+		return true
+	case RolePermissionOptionActionView:
 		return true
 	default:
 		return false

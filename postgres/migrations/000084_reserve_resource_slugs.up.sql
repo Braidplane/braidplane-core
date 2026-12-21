@@ -122,6 +122,7 @@ BEGIN
         ('project_repository_setups', 'organization_id', 'slug', 'authorization_id,project_id', 'project_repository_setups_pkey'),
         ('environments', 'organization_id', 'slug', 'id', 'uq_environments_org_slug'),
         ('project_environments', 'project_id', 'environment_id', 'id,organization_id', 'uq_project_environments_project_environment'),
+        ('application_targets', 'project_environment_id', 'slug', 'id,organization_id,project_id', 'application_targets_active_slug'),
         ('credentials', 'organization_id', 'slug', 'id', 'uq_credentials_org_slug'),
         ('credential_oauth_installs', 'organization_id', 'slug', 'id', 'uq_credential_oauth_installs_org_slug'),
         ('data_sources', 'organization_id', 'slug', 'id', 'data_sources_organization_id_slug_key'),
@@ -199,8 +200,8 @@ BEGIN
                  FOR EACH ROW EXECUTE FUNCTION braidplane_admin.reserve_resource_slug(%L, %L, %L)',
                 resource.relation_name, resource.scope_column, resource.slug_column, resource.conflict_name);
 
-            -- Earlier versions allowed several archived roles with one slug.
-            -- Keep every row intact and reserve that address once.
+            -- Archived roles and retired application targets may already
+            -- share a slug. Preserve every row and reserve the address once.
             EXECUTE format(
                 'INSERT INTO braidplane_admin.resource_slug_reservations (address)
                  SELECT braidplane_admin.slug_address(%L, %s, %I::text) FROM public.%I

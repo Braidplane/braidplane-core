@@ -8,9 +8,11 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/tenantfixture"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/authorization"
 	"github.com/Braidplane/braidplane-core/postgres/permissions"
 )
 
@@ -20,7 +22,7 @@ func TestResourceSlugUpgrade(t *testing.T) {
 	}
 	catalog, err := postgres.EmbeddedMigrationCatalog()
 	require.NoError(t, err)
-	db, migrations := tenantfixture.OpenAt(t, catalog, "core_schema_migrations", 82)
+	db, migrations := tenantfixture.OpenAt(t, catalog, "core_schema_migrations", 83)
 	ctx := t.Context()
 	exec := func(statement string) {
 		t.Helper()
@@ -38,8 +40,17 @@ SELECT r.id,p.id FROM roles r JOIN permissions p ON p.resource='projects'
     AND p.action=CASE WHEN r.deleted_at IS NULL THEN 'read' ELSE 'delete' END
 WHERE r.organization_id=10 AND r.slug='ops';
 INSERT INTO projects (id,organization_id,slug,name) VALUES (11,10,'billing','Billing'),(21,20,'billing','Billing');
-INSERT INTO environments (id,organization_id,slug,name) VALUES (12,10,'qa','QA');
-INSERT INTO project_environments (id,organization_id,project_id,environment_id) VALUES (13,10,11,12);
+INSERT INTO environments (id,organization_id,slug,name) VALUES (12,10,'qa','QA'),(22,10,'prod','Production');
+INSERT INTO project_environments (id,organization_id,project_id,environment_id) VALUES (13,10,11,12),(23,10,11,22);
+INSERT INTO application_targets (organization_id,project_id,project_environment_id,slug,retired_at)
+    VALUES (10,11,13,'report',NULL),(10,11,13,'retired',now());
+INSERT INTO users (id,slug,email,role,verified_at) VALUES (30,'viewer','viewer@example.test','user',now());
+INSERT INTO roles (id,organization_id,slug,name) VALUES (31,10,'empty','Empty'),(32,10,'viewer','Viewer');
+INSERT INTO organization_members (id,organization_id,user_id,role_id) VALUES (33,10,30,31);
+INSERT INTO permissions (resource,action) VALUES ('applications','view') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 32,id FROM permissions WHERE resource='applications' AND action='view';
+INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
+    SELECT 10,33,32,'resource','applications',id FROM application_targets WHERE slug='report';
 INSERT INTO credentials (id,organization_id,slug,kind,credential_type,status) VALUES
     (14,10,'key','static_secret','postgres','active'),(24,20,'key','static_secret','postgres','active');
 INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config) VALUES
@@ -68,7 +79,25 @@ INSERT INTO pipeline_run_terminal_obligations (organization_id,project_environme
     attempt_run_slug,attempt_status,source_type,outcome_uncertain,excluded)
     VALUES (10,13,'removed-root','removed-intermediate','canceled','schedule',false,true);
 `)
-	require.NoError(t, migrations.Migrate(83))
+	report := func() model.AuthorizationFacts {
+		t.Helper()
+		facts, err := authorization.Resolve(ctx, db, "first", "viewer", "", model.AuthorizationTarget{
+			Kind: "applications", ProjectSlug: "billing", EnvironmentSlug: "qa", Slug: "report",
+		})
+		require.NoError(t, err)
+		require.True(t, facts.Valid)
+		return facts
+	}
+	original := report()
+	require.Len(t, original.Bindings, 1)
+	// Version 83 allowed a second target at the same address.
+	exec(`UPDATE application_targets SET retired_at=now() WHERE slug='report';
+INSERT INTO application_targets (organization_id,project_id,project_environment_id,slug) VALUES (10,11,13,'report')`)
+	replacement := report()
+	require.NotEqual(t, original.TargetID, replacement.TargetID)
+	require.Empty(t, replacement.Bindings)
+	require.NoError(t, migrations.Migrate(84))
+	require.Equal(t, replacement, report(), "upgrading must not give the new target the retired target's grant")
 
 	var count int
 	require.NoError(t, db.QueryRow(ctx, "SELECT count(*) FROM roles WHERE slug='ops'").Scan(&count))
@@ -89,6 +118,12 @@ INSERT INTO pipeline_run_terminal_obligations (organization_id,project_environme
 		_, err := db.Exec(ctx, statement)
 		require.True(t, postgres.IsUniqueViolation(err, constraint), "%s: %v", statement, err)
 	}
+	require.NoError(t, db.QueryRow(ctx, "SELECT count(*) FROM application_targets WHERE slug='report'").Scan(&count))
+	require.Equal(t, 2, count, "upgrading must preserve legacy application targets")
+	conflict("INSERT INTO application_targets (organization_id,project_id,project_environment_id,slug) VALUES (10,11,13,'retired')", "application_targets_active_slug")
+	exec("INSERT INTO application_targets (organization_id,project_id,project_environment_id,slug) VALUES (10,11,23,'retired')")
+	exec("DELETE FROM application_targets WHERE slug='report'")
+	conflict("INSERT INTO application_targets (organization_id,project_id,project_environment_id,slug) VALUES (10,11,13,'report')", "application_targets_active_slug")
 	conflict("UPDATE roles SET deleted_at=NULL WHERE slug='ops' AND deleted_at IS NOT NULL", "uq_organization_role_slug")
 	exec("UPDATE roles SET deleted_at=now() WHERE organization_id=10 AND slug='ops' AND deleted_at IS NULL")
 	perms, err = permissions.NewRepository().ListForRole(ctx, db, "first", "ops")
@@ -115,6 +150,8 @@ INSERT INTO projects (organization_id,slug,name) VALUES (20,'pending-event','Oth
 		"UPDATE roles SET slug='other' WHERE slug='paused'",
 		"UPDATE projects SET slug='other' WHERE id=11",
 		"UPDATE environments SET slug='other' WHERE id=12",
+		"UPDATE application_targets SET slug='other' WHERE project_environment_id=23",
+		"UPDATE application_targets SET project_environment_id=13 WHERE project_environment_id=23",
 		"UPDATE data_sources SET slug='other' WHERE id=15",
 		"UPDATE queries SET slug='other' WHERE id=16",
 		"UPDATE queries SET data_source_id=25 WHERE id=16",

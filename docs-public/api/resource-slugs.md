@@ -37,6 +37,7 @@ query called `orders`.
 | Contract | ODCS revisions | Each revision has its own permanent slug. |
 | Pipeline | Logical data source references | Deleting a reference retires its slug. Change the binding to switch connections. |
 | Data source | Saved queries | Restore an archived query to use it again. Purging removes its history and retires its slug. |
+| Project and environment | Application targets | A retired target keeps its slug. A replacement needs a fresh slug and its own resource grants. |
 | Project and environment | Triggers, runs, schedule fires, retry attempts and validation results | Disabling an environment keeps the association. Removing a trigger or expiring a run leaves its slug reserved. |
 
 Core also generates installation-wide identifiers for account deletion
@@ -79,7 +80,7 @@ reference in Git and configure its bindings.
 
 ## Upgrading an existing installation
 
-Core migration 83 changes workflows that previously deleted and recreated a
+Core migration 84 changes workflows that previously deleted and recreated a
 resource under the same slug. Check provisioning scripts, Git imports and
 cleanup jobs before upgrading. Stop reusing purged query slugs and archived
 role slugs. If you supply a slug when creating an organization, role or query,
@@ -105,8 +106,9 @@ and preserve them when removing accounts and organizations.
 
 The migration cannot reconstruct every slug removed before the upgrade or
 separate histories that already shared a slug. Review old links and queued
-work before reusing an installation with that history. If earlier versions
-created several roles with the same slug, the migration preserves them.
+work before reusing an installation with that history. If several application
+targets already share a slug, the migration preserves each target and keeps
+its grants separate. It also preserves roles that already share a slug.
 The permissions list shows only the active role. If several archived roles
 share a slug and none is active, the list is empty and a restore fails.
 Use a fresh role slug for new permissions.

@@ -234,6 +234,15 @@ type ApiKey struct {
 	CanManageApiKeys  bool
 }
 
+type ApplicationTarget struct {
+	ID                   int
+	OrganizationID       int32
+	ProjectID            int64
+	ProjectEnvironmentID int64
+	Slug                 slug.Slug
+	RetiredAt            pgtype.Timestamptz
+}
+
 type AuthorizationRoleBinding struct {
 	OrganizationID int32
 	MemberID       int32

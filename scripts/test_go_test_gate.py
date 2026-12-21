@@ -15,8 +15,8 @@ class GoTestGate(unittest.TestCase):
             root = Path(directory)
             for name in ("scripts", "ci/toolchain", "bin"):
                 (root / name).mkdir(parents=True)
-            for name in ("Taskfile.yml", "scripts/go-toolchain.sh", "scripts/go-test-packages.sh",
-                         "scripts/cache-dir.sh", "scripts/require-go-tests.py", "ci/toolchain/versions.env"):
+            for name in ("Taskfile.yml", "scripts/go-test.sh", "scripts/go-toolchain.sh", "scripts/go-test-packages.sh",
+                         "scripts/cache-dir.sh", "scripts/go_coverage.py", "scripts/require-go-tests.py", "ci/toolchain/versions.env"):
                 shutil.copyfile(ROOT / name, root / name)
             (root / "scripts/node-toolchain.sh").write_text("#!/bin/bash\nexit 0\n")
             go = root / "bin/go"
@@ -27,9 +27,18 @@ case "$1 ${2:-}" in
   'env GOARCH') echo amd64 ;;
   tool*) exit 0 ;;
   list*)
+    if [[ "$TEST_MODE" = coverage && "$2" != -f ]]; then
+      printf '%s\n' example/one example/two example/fixture/e2e
+      exit 0
+    fi
     case "$TEST_MODE" in fail) exit 42 ;; empty) exit 0 ;; *) printf '%s\n' $TEST_PACKAGES ;; esac ;;
   test*)
     printf '%s\n' "$@" > "$TEST_MARKER"
+    for arg in "$@"; do
+      if [[ "$arg" = -coverprofile=* ]]; then
+        printf 'mode: set\ngithub.com/Braidplane/braidplane-core/main.go:2.1,2.2 1 1\n' > "${arg#*=}"
+      fi
+    done
     for package in $TEST_PACKAGES; do
       if [[ "$TEST_MODE" = skipped ]]; then
         printf '{"Action":"skip","Test":"TestFixture","Package":"%s"}\n' "$package"
@@ -44,9 +53,11 @@ case "$1 ${2:-}" in
 esac
 """)
             go.chmod(0o755)
+            (root / "main.go").write_text("package main\n")
             marker = root / "test-invoked"
             env = os.environ | {"PATH": f"{root / 'bin'}:{os.environ['PATH']}",
-                                "XDG_CACHE_HOME": str(root / "cache"), "TEST_MARKER": str(marker), "CI": "true"}
+                                "XDG_CACHE_HOME": str(root / "cache"), "TEST_MARKER": str(marker), "CI": "true",
+                                "CORE_GO_COVERAGE": "false"}
             for task in ("test-go", "test-go-e2e"):
                 packages = ["example/one", "example/two", "example/new-package"]
                 if task == "test-go-e2e":
@@ -70,6 +81,16 @@ esac
                         else:
                             self.assertNotEqual(result.returncode, 0, result.stderr)
                             self.assertEqual(marker.exists(), mode not in ("fail", "empty"))
+
+                with self.subTest(task=task, mode="coverage"):
+                    result = subprocess.run(["task", task], cwd=root, capture_output=True, text=True,
+                                            env=env | {"TEST_MODE": "coverage", "TEST_PACKAGES": " ".join(packages),
+                                                       "CORE_GO_COVERAGE": "true", "RUNNER_TEMP": str(root)})
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn("-coverpkg=example/one,example/two", marker.read_text().splitlines())
+                    report = root / "coverage.out"
+                    self.assertIn("main.go:2.1,2.2 1 1", report.read_text())
+                    report.unlink()
 
     def test_e2e_shards_are_deterministic_disjoint_and_exhaustive(self):
         with tempfile.TemporaryDirectory() as directory:

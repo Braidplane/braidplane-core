@@ -62,8 +62,16 @@ check fails and lets main's cache saves finish before downstream restores. CLI u
 tests run inside `verify (test)`. Docs and container jobs remain independent. The final
 required gate still rejects any failed, canceled or skipped required job.
 
-Validation builds images locally and uploads no artifacts. Release jobs must
-use fresh VMs and an immutable source revision explicitly approved for release.
+Validation builds images locally. Only Core main pushes retain Go coverage
+profiles as described in [CI and artifacts](../COMMUNITY_BUILD.md#ci-and-artifacts).
+The [coverage workflow](../.github/workflows/coverage.yml) accepts successful
+main pushes from this repository only. It checks out the tested revision,
+downloads profiles from that run, and uses GitHub OIDC for Codecov. It has
+read-only access to contents and Actions, uses no caches and cannot publish
+releases. Forks, pull requests and manual runs do not publish coverage.
+
+Release jobs must use fresh VMs and an immutable source revision explicitly
+approved for release.
 Give them separate identities with only the permissions each job needs. Never
 restore Community caches, runner homes, executables or candidate artifacts into
 a release job. Check setup actions for implicit caching, and check remote

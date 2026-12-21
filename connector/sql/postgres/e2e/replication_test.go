@@ -84,6 +84,9 @@ func TestPGOutputHandoff(t *testing.T) {
 		require.Error(t, pgoutput.LockReader(ctx, exporter, slot))
 	}()
 	setup := pgoutput.Setup{Slot: slot, Publication: "handoff_feed", Schema: "handoff", Table: "items"}
+	t.Run("interrupted enrollment and resume", func(t *testing.T) {
+		checkInterruptedCapture(t, writer, streamConfig, setup)
+	})
 	setupCtx := providercall.WithCheck(ctx, func(context.Context) error { return nil })
 	refused, err := setup.Create(setupCtx, connect(ctx, streamConfig), connect(ctx, streamConfig), func(context.Context, pgoutput.SourceIdentity) error { return context.Canceled })
 	require.ErrorIs(t, err, context.Canceled)

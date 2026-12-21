@@ -13,7 +13,7 @@ no tenant foreign key.
 
 ## Account and organization removal
 
-Core migration 83 reserves [resource slugs](../docs-public/api/resource-slugs.md)
+Core migration 84 reserves [resource slugs](../docs-public/api/resource-slugs.md)
 after permanent deletion. An account and an organization each have an
 installation-wide slug. Removing an organization leaves its members' accounts
 intact. An administrator cannot bootstrap a new account with a retired slug.

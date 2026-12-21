@@ -43,9 +43,9 @@ Docker, OpenSSL, Python 3 and matching PostgreSQL recovery clients
 must be available. Suites own their provider, SPIRE, SMTP and private-network
 fixtures. The native crash/rescue rehearsal uses production River timing, real worker
 crashes and a paused worker returning after replacement. It checks durable write
-claims, retained-input recovery and provider readback. Each package has a five-minute timeout. CI partitions
-the complete discovered suite across four required shards, each capped at fifteen
-minutes. Missing, skipped or failed packages fail the task.
+claims, retained-input recovery and provider readback. CI partitions the suite across four standard
+shards and one delegated authorization shard. See [quality gates](doc/QUALITY_GATES.md)
+for timeouts. Missing, skipped or failed packages fail the task.
 Run a partition locally with zero-based `GO_E2E_SHARD_INDEX` and
 `GO_E2E_SHARD_COUNT`; omitting both runs the complete suite sequentially.
 `test-cli` and `test-js` cover the public CLI and browser-side logic. Browser
@@ -418,7 +418,16 @@ workflows and checks with required review: a PR can change its own check code.
 Caches hold dependencies, compiled tools, browser binaries and fixture image
 layers. Runtime volumes, credentials, sessions, keys and Docker daemon state
 stay out of them. A cache miss must run the same required suites. Validation
-uploads no artifacts and does not publish images or deploy.
+does not publish images or deploy.
+
+On pushes to Core main, the unit job and five Go E2E shards
+measure statements across the same non-E2E Go packages, including the CLI.
+Each job retains a compact profile for one day. After CI succeeds, the
+[coverage workflow](.github/workflows/coverage.yml) combines all six profiles
+and publishes the result to [Codecov](https://app.codecov.io/gh/Braidplane/braidplane-core).
+A statement counts once even if multiple suites cover it. Go files with a
+standard generated-code header are excluded. Codecov reports line coverage,
+which can differ from Go statement coverage.
 
 For an authorized maintainer rehearsal without repository cache reuse:
 

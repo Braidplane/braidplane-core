@@ -67,3 +67,10 @@ func (verified verifiedChecks) run(ctx context.Context, db DBTX) error {
 func WithoutTransactionChecks(ctx context.Context) context.Context {
 	return context.WithValue(ctx, transactionChecksKey{}, (*transactionChecks)(nil))
 }
+
+// ForkTransactionChecks inherits existing issuer and authority checks without
+// sharing later decisions across independent candidates or provider calls.
+func ForkTransactionChecks(ctx context.Context) context.Context {
+	checks := checksFromContext(ctx).since(0)
+	return context.WithValue(WithConsistentSnapshot(ctx), transactionChecksKey{}, &transactionChecks{checks: checks})
+}
