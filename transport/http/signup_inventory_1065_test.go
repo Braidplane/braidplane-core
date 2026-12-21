@@ -130,14 +130,16 @@ func TestInventoryPages1065(t *testing.T) {
 			get := func(path string) *http.Response {
 				resp, err := app.Test(httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/admin/inventory/"+path, nil))
 				require.NoError(t, err)
-				t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
 				return resp
 			}
 			invalid := get(tc.invalid)
+			defer func() { require.NoError(t, invalid.Body.Close()) }()
 			require.Equal(t, http.StatusBadRequest, invalid.StatusCode)
 			assertErrorResponse(t, invalid, apierror.ValidationFailed(tc.field))
 			require.Zero(t, reads.calls)
-			sanitizedFailure1065(t, get(tc.path))
+			failed := get(tc.path)
+			defer func() { require.NoError(t, failed.Body.Close()) }()
+			sanitizedFailure1065(t, failed)
 			require.Equal(t, 1, reads.calls)
 		})
 	}

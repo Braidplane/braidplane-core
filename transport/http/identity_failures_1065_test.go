@@ -143,25 +143,31 @@ func TestIdentityServiceErrors1065(t *testing.T) {
 }
 
 func TestAPIKeyManagementBoundaries1065(t *testing.T) {
-	for _, tc := range []struct{ route, role string }{
-		{"GET /organizations/acme/api-keys/deploy", "admin"},
-		{"PUT /organizations/acme/api-keys/deploy", "admin"},
-		{"DELETE /organizations/acme/api-keys/deploy", "admin"},
-		{"POST /organizations/acme/api-keys/deploy/rotate", "admin"},
-		{"PUT /organizations/acme/api-keys/deploy", "viewer"},
+	for _, tc := range []struct {
+		route, role string
+		body        any
+	}{
+		{"GET /organizations/acme/api-keys/deploy", "admin", nil},
+		{"PUT /organizations/acme/api-keys/deploy", "admin", map[string]string{"name": "Renamed"}},
+		{"DELETE /organizations/acme/api-keys/deploy", "admin", nil},
+		{"POST /organizations/acme/api-keys/deploy/rotate", "admin", nil},
+		{"PUT /organizations/acme/api-keys/deploy", "viewer", map[string]bool{"can_manage_api_keys": true}},
 	} {
 		t.Run(tc.route+"/"+tc.role, func(t *testing.T) {
+			lookups := 0
 			cfg := testServerConfig{
 				middleware: []fiber.Handler{apiKeyPrincipalMiddleware(reqctx.APIKeyPrincipal{Slug: "automation", OrgSlug: "acme", Role: "viewer", CanManageAPIKeys: true})},
 				apiKeysService: &fakeAPIKeysService{GetAPIKeyFn: func(_ context.Context, org, key slug.Slug) (*model.APIKey, error) {
 					assert.Equal(t, slug.Slug("acme"), org)
+					lookups++
 					assert.Equal(t, slug.Slug("deploy"), key)
 					return &model.APIKey{Slug: key, Role: slug.Slug(tc.role), Name: privateDetail1065}, nil
 				}},
 			}
-			resp := identityResponse1065(t, cfg, tc.route, map[string]bool{"can_manage_api_keys": true})
+			resp := identityResponse1065(t, cfg, tc.route, tc.body)
 			defer func() { require.NoError(t, resp.Body.Close()) }()
 			require.Equal(t, http.StatusForbidden, resp.StatusCode)
+			require.Equal(t, 1, lookups)
 			result := parseResponse[apierror.ErrorResponse](t, resp)
 			require.NotNil(t, result.Error)
 			require.NotContains(t, result.Error.Message, privateDetail1065)
