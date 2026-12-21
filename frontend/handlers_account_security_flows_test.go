@@ -231,7 +231,7 @@ func TestAccountSecurityFlows_SignIn(t *testing.T) {
 		{"missing version", login, credentials, accountSecurityBackendReply{sessions, 200, `{"slug":"test-user"}`}, 500, "Sign in failed with status 500."},
 		{"invalid slug", login, credentials, accountSecurityBackendReply{sessions, 200, invalid}, 500, "Sign in failed with status 500."},
 		{"malformed login", login, credentials, accountSecurityBackendReply{sessions, 200, "{"}, 500, "Sign in failed with status 500."},
-		{"mfa missing version", "/auth/mfa", challenge, accountSecurityBackendReply{mfa, 200, "{}"}, 500, "Verification failed with status 500."},
+		{"mfa missing version", "/auth/mfa", challenge, accountSecurityBackendReply{mfa, 200, `{"slug":"test-user"}`}, 500, "Verification failed with status 500."},
 		{"mfa invalid slug", "/auth/mfa", challenge, accountSecurityBackendReply{mfa, 200, invalid}, 500, "Verification failed with status 500."},
 		{"malformed mfa", "/auth/mfa", challenge, accountSecurityBackendReply{mfa, 200, "{"}, 500, "Verification failed with status 500."},
 		{"unauthorized", login, credentials, accountSecurityBackendReply{sessions, 401, accountErrorWithSecrets}, 401, "Invalid email or password."},
