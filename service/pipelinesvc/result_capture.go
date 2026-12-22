@@ -133,6 +133,8 @@ func (s sinkEffectLedgerService) PrepareResult(ctx context.Context, i *pipeliner
 		}
 		w = write
 		if w != nil {
+			w.Project, w.Environment, w.Pipeline, w.Attempt = k.Project, k.Environment, k.Pipeline, k.Attempt
+			w.Step, w.Source = step, i.SinkDataSourceSlug.String()
 			w.Check = func(ctx context.Context) error { return s.checkResult(ctx, i, w, false) }
 		}
 		if prior, ok := entries[step]; ok {

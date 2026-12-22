@@ -22,19 +22,19 @@ func (c *Connector) captureWrite(ctx context.Context, w *resultcapture.Write, st
 	}
 	if c.authorize != nil {
 		if err := c.authorize(ctx); err != nil {
-			return err
+			return writegate.MarkUndispatched(err)
 		}
 	}
 	if err := providercall.Check(ctx); err != nil {
-		return err
+		return writegate.MarkUndispatched(err)
 	}
 	tx, err := c.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
-		return writegate.ErrOutcomeUnknown
+		return writegate.MarkUndispatched(writegate.ErrPreparationFailed)
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", w.Key); err != nil {
-		return writegate.ErrOutcomeUnknown
+		return writegate.MarkUndispatched(writegate.ErrPreparationFailed)
 	}
 	var digest string
 	err = tx.QueryRowContext(ctx, receiptLookup, w.Key).Scan(&digest)
@@ -44,30 +44,32 @@ func (c *Connector) captureWrite(ctx context.Context, w *resultcapture.Write, st
 			return resultcapture.ErrInvalid
 		}
 		w.Reused = true
-	case xerror.Is(err, sql.ErrNoRows) && !w.ReconcileOnly:
+	case w.ReconcileOnly:
+		return writegate.ErrOutcomeUnknown
+	case xerror.Is(err, sql.ErrNoRows):
 		if err = w.Check(ctx); err != nil {
-			return err
+			return writegate.MarkUndispatched(err)
 		}
 		if err = writegate.BeforeWrite(ctx); err != nil {
-			return err
+			return writegate.MarkUndispatched(err)
 		}
 		rows, queryErr := tx.QueryContext(ctx, stmt, args...)
 		if queryErr != nil {
-			return writegate.ErrOutcomeUnknown
+			return resultcapture.ErrInvalid
 		}
 		if !verifyProjection(rows, w) {
 			return resultcapture.ErrInvalid
 		}
 		res, insertErr := tx.ExecContext(ctx, "INSERT INTO public.braidplane_result_receipts(effect,digest) VALUES ($1,$2)", w.Key, w.Digest)
 		if insertErr != nil {
-			return writegate.ErrOutcomeUnknown
+			return resultcapture.ErrInvalid
 		}
 		n, countErr := res.RowsAffected()
 		if countErr != nil || n != 1 || tx.QueryRowContext(ctx, receiptLookup, w.Key).Scan(&digest) != nil || digest != w.Digest {
 			return resultcapture.ErrInvalid
 		}
 	default:
-		return writegate.ErrOutcomeUnknown
+		return writegate.MarkUndispatched(writegate.ErrPreparationFailed)
 	}
 	if err = providercall.Check(ctx); err != nil {
 		return err

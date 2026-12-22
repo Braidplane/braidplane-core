@@ -21,6 +21,7 @@ import (
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
+	"github.com/Braidplane/braidplane-core/pkg/connector/resultcapture"
 	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
@@ -335,6 +336,10 @@ func (b *Broker) ExecuteConnector(
 			return reconciled.Result, nil
 		}
 	}
+	capture := resultcapture.From(ctx)
+	if err := packResultWrite(&request, capture); err != nil {
+		return nil, err
+	}
 	response, err := b.submitAndWait(ctx, request.OrganizationSlug.String(), kind, request)
 	if err != nil {
 		return nil, err
@@ -342,10 +347,15 @@ func (b *Broker) ExecuteConnector(
 	if response.Result == nil {
 		return nil, xerror.Unexpected().Detail("execution worker returned no query result")
 	}
+	if err := confirmResultWrite(capture, response); err != nil {
+		return nil, err
+	}
 	return response.Result, nil
 }
 
 type encryptedResponse struct {
+	ResultReceipt             string                         `json:"result_receipt,omitempty"`
+	ResultReused              bool                           `json:"result_reused,omitempty"`
 	PostgresPreview           *pgsource.CaptureSource        `json:"postgres_preview,omitempty"`
 	FTPArtifact               *ftpArtifactResponse           `json:"ftp_artifact,omitempty"`
 	HubSpotUpsertProgress     *crm.UpsertBatchError          `json:"hubspot_upsert_progress,omitempty"`
@@ -2000,7 +2010,22 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 					return writegate.ErrSkipped
 				})
 			}
+			if payload.ResultWrite != nil {
+				execCtx, err = b.unpackResultWrite(execCtx, &payload)
+				if err != nil {
+					response.ErrorCode, succeeded = errorCodeInvalidRequest, false
+					break
+				}
+			}
 			response.Result, err = b.executeConnector(execCtx, id, claimToken, payload)
+			if w := payload.ResultWrite; w != nil && err == nil {
+				if !w.Confirmed {
+					err = writegate.ErrAcknowledgementUncertain
+				} else {
+					response.ResultReceipt = w.Digest
+					response.ResultReused = w.Reused
+				}
+			}
 			if preparation && prepared && !payload.ReconcileOnly {
 				err = providercall.Check(execCtx)
 				if err == nil {

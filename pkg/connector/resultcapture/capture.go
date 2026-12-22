@@ -154,14 +154,15 @@ func (o Output) Canonical(rows []map[string]any) ([]byte, error) {
 }
 
 type Write struct {
-	Output        Output
-	Key, Digest   string
-	Payload       []byte
-	Count         int
-	ReconcileOnly bool
-	Confirmed     bool
-	Reused        bool
-	Check         func(context.Context) error
+	Project, Environment, Pipeline, Attempt, Step, Source string
+	Output                                                Output
+	Key, Digest                                           string
+	Payload                                               []byte
+	Count                                                 int
+	ReconcileOnly                                         bool
+	Confirmed                                             bool                        `json:"-"`
+	Reused                                                bool                        `json:"-"`
+	Check                                                 func(context.Context) error `json:"-"`
 }
 type key struct{}
 
