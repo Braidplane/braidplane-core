@@ -151,7 +151,7 @@ func (r PublicationAuthority) candidate(ctx context.Context, tx postgres.DBTX, a
 			if err != nil {
 				return c, denied
 			}
-			if st.revision != "" {
+			if st.revision != "" && r.bindingsCurrent(ctx, tx, a, prior) {
 				c.Current = prior
 			}
 		}
@@ -171,7 +171,11 @@ func (r PublicationAuthority) candidate(ctx context.Context, tx postgres.DBTX, a
 			return c, denied
 		}
 		c.Selected = v
-		c.Changes = comparePublication(c.Current, v)
+		if st.revision != "" && c.Current == nil {
+			c.Changes = []PublicationChange{{Area: "Current revision", Before: "Unavailable"}}
+		} else {
+			c.Changes = comparePublication(c.Current, v)
+		}
 	default:
 		return c, denied
 	}
@@ -179,7 +183,7 @@ func (r PublicationAuthority) candidate(ctx context.Context, tx postgres.DBTX, a
 	if a.Operation == retire {
 		family = st.family
 	}
-	c.Confirmation = fingerprint([]any{a, req, st.revision, c.Selected, family})
+	c.Confirmation = fingerprint([]any{a, req, st.revision, c.Current != nil, c.Selected, family})
 	if c.Confirmation == "" {
 		return c, denied
 	}
@@ -218,6 +222,10 @@ func (r PublicationAuthority) confirm(ctx context.Context, tx postgres.DBTX, a A
 		if err != nil || browser == nil || session.Source != SourceSession || session.Organization != a.Organization || session.OrganizationID != a.OrganizationID || session.User != a.User || session.PrincipalID != a.PrincipalID || !time.Now().Before(expires) {
 			return false
 		}
+		if session.Operation != a.Operation || session.Application != a.Application || session.Project != a.Project ||
+			session.Environment != a.Environment || session.EnvironmentID != a.EnvironmentID || c.Selected != nil && session.Repository != a.Repository {
+			return false
+		}
 		direct := a
 		direct.Source = SourceSession
 		direct.CredentialRevision = ""
@@ -226,10 +234,15 @@ func (r PublicationAuthority) confirm(ctx context.Context, tx postgres.DBTX, a A
 				return ErrApplicationUnavailable
 			}
 			if c.Selected != nil {
-				copyRevision := *c.Selected
-				copyRevision.Bindings = nil
-				copyRevision.Policies = map[string]string{}
-				if !r.bind(child, db, direct, &copyRevision) || copyRevision.Identity() != c.Selected.Identity() {
+				var prior *PublishedRevision
+				if st.last != 0 {
+					stored, err := st.load(child, db, st.last)
+					if err != nil {
+						return ErrApplicationUnavailable
+					}
+					prior = stored
+				}
+				if r.Paths == nil || r.Paths(child, direct, prior, *c.Selected) != nil || !r.bindingsCurrent(child, db, direct, c.Selected) {
 					return ErrApplicationUnavailable
 				}
 			}
@@ -314,7 +327,13 @@ func (r PublicationAuthority) run(ctx context.Context, a ApplicationAccess, req 
 			e.Outcome = "conflict"
 		case err != nil || c.Confirmation != confirmation:
 			e.Outcome = "invalid"
-		case r.confirm(ctx, tx, a, c, st):
+		case !r.confirm(ctx, tx, a, c, st):
+			e.Outcome = "denied"
+		case !r.allowed(ctx, a) || a.Operation == retire && !r.canRetire(ctx, a, st):
+			e.Outcome = "denied"
+		case c.Selected != nil && !r.bindingsCurrent(ctx, tx, a, c.Selected):
+			e.Outcome = "invalid"
+		default:
 			e.Outcome = "applied"
 			e.Generation++
 			if a.Operation == retire {

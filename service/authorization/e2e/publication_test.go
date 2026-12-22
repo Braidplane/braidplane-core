@@ -299,13 +299,39 @@ INSERT INTO query_parameters (query_id,slug,name,data_type,is_required) VALUES (
 		_, err = capture.Compare(ctx, other, request)
 		require.Error(t, err)
 		b = before
-		require.NoError(t, r.Withdraw(ctx, other, output))
+		// Withdrawal commits after selection but before the protected action returns.
+		capture.Consume = func(context.Context, postgres.DBTX, auth.ApplicationAccess, string) error {
+			return r.Withdraw(ctx, other, output)
+		}
 		e, err := capture.Apply(ctx, other, request, c.Confirmation)
 		require.NoError(t, err)
 		require.Equal(t, "invalid", e.Outcome)
 	})
 	exec("UPDATE queries SET deleted_at=now() WHERE id=17")
 	require.Error(t, svc.Current(ctx, a, 3, restored.Revision))
+	t.Run("replacement hides removed binding", func(t *testing.T) {
+		exec(`INSERT INTO queries(id,data_source_id,slug,name,data) SELECT 19,16,'replacement','Replacement',data FROM queries WHERE id=17;
+ INSERT INTO query_parameters(query_id,slug,name,data_type,is_required) VALUES (19,'station','station','text',true);`)
+		original := b
+		defer func() { b = original }()
+		b = []byte(strings.Replace(string(b), "daily-sales", "replacement", 1))
+		replacement := approval
+		replacement.Binding.Query = target("queries", "19", "replacement")
+		query := *approval.Shape.Query
+		query.OperationRef = "replacement"
+		replacement.Shape.Query = &query
+		change := svc
+		change.Resolve = replacement.Resolve
+		access := a
+		access.Operation = "publishApplication"
+		request := auth.PublicationRequest{Key: "replace", Expected: 3, Git: q.Git}
+		request.Git.Commit = strings.Repeat("8", 40)
+		candidate, err := change.Compare(ctx, access, request)
+		require.NoError(t, err)
+		require.Nil(t, candidate.Current)
+		require.Equal(t, []auth.PublicationChange{{Area: "Current revision", Before: "Unavailable"}}, candidate.Changes)
+		require.Equal(t, "replacement", candidate.Selected.Definition.Datasets[0].Query.OperationRef)
+	})
 	a.Operation = "unpublishApplication"
 	apply(a, auth.PublicationRequest{Key: "remove", Expected: 3})
 	a.Operation = "retireApplication"

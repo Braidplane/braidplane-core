@@ -55,6 +55,17 @@ func TestPublicationReviewedFiles(t *testing.T) {
 	require.Equal(t, "Layout", changes[0].Area)
 	require.Equal(t, "detail.revenue", changes[1].After)
 	require.Equal(t, "Compatible", changes[2].After)
+	next.Definition.Pages[0].Interactions = nil
+	next.Bindings[0].Live.Query.ID = "queries:7"
+	next.Definition.Datasets[0].Inputs[0].Choices = []string{"east"}
+	changes = comparePublication(original, next)
+	areas := map[string]string{}
+	for _, change := range changes {
+		areas[change.Area] = change.After
+	}
+	require.Contains(t, areas, "Interactions")
+	require.Equal(t, "Binding replaced", areas["sales query"])
+	require.Contains(t, areas["Business meaning"], "east")
 	tree.ApprovedCommit = strings.Repeat("b", 40)
 	_, err = compile()
 	require.Error(t, err)
@@ -91,6 +102,18 @@ func TestPublicationIndependentConfirmation(t *testing.T) {
 	browser.PrincipalID = "member:2"
 	require.False(t, confirm())
 	browser.PrincipalID = a.PrincipalID
+	browser.EnvironmentID = "other"
+	require.False(t, confirm())
+	browser.EnvironmentID = a.EnvironmentID
+	a.Operation = publish
+	browser.Operation = publish
+	checked := false
+	r.Paths = func(_ context.Context, direct ApplicationAccess, _ *PublishedRevision, _ PublishedRevision) error {
+		checked = direct.Source == SourceSession
+		return ErrApplicationUnavailable
+	}
+	require.False(t, r.confirm(t.Context(), nil, a, PublicationCandidate{Confirmation: "digest", Selected: &PublishedRevision{}}, publicationState{}))
+	require.True(t, checked)
 	expires = time.Now().Add(-time.Minute)
 	require.False(t, confirm())
 	require.Equal(t, 1, consumed)

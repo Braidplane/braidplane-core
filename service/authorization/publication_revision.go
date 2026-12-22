@@ -236,6 +236,13 @@ func (r PublicationAuthority) resolveBindings(ctx context.Context, tx postgres.D
 	}) == nil
 }
 
+func (r PublicationAuthority) bindingsCurrent(ctx context.Context, tx postgres.DBTX, a ApplicationAccess, stored *PublishedRevision) bool {
+	check := *stored
+	check.Bindings = nil
+	check.Policies = map[string]string{}
+	return r.bind(ctx, tx, a, &check) && check.Identity() == stored.Identity()
+}
+
 type PublicationChange struct{ Area, Before, After string }
 
 func comparePublication(old, next *PublishedRevision) []PublicationChange {
@@ -260,26 +267,60 @@ func comparePublication(old, next *PublishedRevision) []PublicationChange {
 		}
 		return strings.Join(rows, ", ")
 	})
+	add("Interactions", func(v *PublishedRevision) string {
+		var rows []string
+		for _, link := range v.Definition.Pages[0].Interactions {
+			rows = append(rows, fmt.Sprintf("%s selects %s by %v", link.Source, link.Target, link.Keys))
+		}
+		return strings.Join(rows, ", ")
+	})
 	add("Sources and access", func(v *PublishedRevision) string {
 		var rows []string
 		for i, d := range v.Definition.Datasets {
 			b := v.Bindings[i]
+			rows = append(rows, d.Slug)
 			if q := d.Query; q != nil {
 				rows = append(rows, q.DataSourceRef+"/"+q.OperationRef+" "+q.Revision+" "+b.QueryDigest+" "+b.ConfigDigest+" projection "+b.SelectionDigest)
 			} else {
 				c := d.Capture
-				rows = append(rows, c.PipelineRef+"/"+c.SetRef+"/"+c.OutputRef+" "+c.Revision+" policy "+c.PolicyRef+" "+b.Content)
+				rows = append(rows, c.PipelineRef+"/"+c.SetRef+"/"+c.OutputRef+" "+c.Revision+" from "+c.From+" to "+c.To+" policy "+c.PolicyRef+" "+b.Content)
 			}
 		}
 		return strings.Join(rows, ", ")
 	})
+	if old != nil && next != nil {
+		// Describe replacement without exposing persistent database identifiers.
+		previous := map[string]ResolvedDataset{}
+		for i, d := range old.Definition.Datasets {
+			previous[d.Slug] = old.Bindings[i]
+		}
+		for i, d := range next.Definition.Datasets {
+			if a, ok := previous[d.Slug]; ok {
+				b := next.Bindings[i]
+				for _, ref := range []struct{ name, from, to string }{
+					{"source", a.Live.Source.ID, b.Live.Source.ID},
+					{"query", a.Live.Query.ID, b.Live.Query.ID},
+					{"producer", a.Producer.ID, b.Producer.ID},
+					{"policy", a.Output.ID, b.Output.ID},
+				} {
+					if ref.from != ref.to {
+						changes = append(changes, PublicationChange{d.Slug + " " + ref.name, "Previous binding", "Binding replaced"})
+					}
+				}
+			}
+		}
+	}
 	add("Business meaning", func(v *PublishedRevision) string {
 		var rows []string
 		for _, m := range v.Definition.Metrics {
 			rows = append(rows, fmt.Sprintf("%s = %s(%s.%s) %s scale %d grouped by %v missing %s condition %v", m.Slug, m.Kind, m.DatasetRef, m.Field, m.Unit, m.Scale, m.GroupBy, m.Missing, m.Condition))
+			rows = append(rows, fmt.Sprintf("Contributions by %v", m.ContributionKeys))
 		}
 		for _, d := range v.Definition.Datasets {
 			rows = append(rows, d.Slug+" per "+d.Grain+" keys "+strings.Join(d.Keys, ", "))
+			for _, in := range d.Inputs {
+				rows = append(rows, fmt.Sprintf("%s.%s %s timezone %s choices %v", d.Slug, in.Slug, in.Type, in.Timezone, in.Choices))
+			}
 			for _, field := range d.Fields {
 				rows = append(rows, fmt.Sprintf("%s.%s %s %s scale %d nullable %t", d.Slug, field.Slug, field.Type, field.Unit, field.Scale, *field.Nullable))
 			}
@@ -292,6 +333,9 @@ func comparePublication(old, next *PublishedRevision) []PublicationChange {
 			rows = append(rows, c.Slug+" "+c.Label)
 			if c.Metric != nil {
 				rows = append(rows, c.Metric.MetricRef+" "+c.Metric.Format)
+				if h := c.Metric.Highlight; h != nil {
+					rows = append(rows, "Highlight "+h.Field+" "+h.Operator+" "+h.Value)
+				}
 			}
 			if c.Chart != nil {
 				rows = append(rows, c.Chart.MetricRef+" by "+c.Chart.Category)
