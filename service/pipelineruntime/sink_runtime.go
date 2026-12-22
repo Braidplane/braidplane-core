@@ -124,7 +124,13 @@ func (s *sinkRuntime) Execute(ctx context.Context, input *SinkRuntimeInput) erro
 		return xerror.InvalidInput(xerror.PipelineRun).Detail("sink dispatch requires an owning run")
 	}
 	ctx = sinkbinding.WithSinkExecution(ctx)
+	ledger, tracked := s.effectLedger.(resultLedger)
 	if input.ArtifactDelivery {
+		if tracked && input.ExclusiveEffectClaim {
+			if _, err := ledger.PrepareResult(ctx, input, false); err != nil {
+				return err
+			}
+		}
 		return s.executeArtifactSink(ctx, input)
 	}
 
@@ -185,9 +191,8 @@ func (s *sinkRuntime) Execute(ctx context.Context, input *SinkRuntimeInput) erro
 		return errSinkNotConfigured.Detail("empty_input_policy must be skip or reject")
 	}
 	var capture *resultcapture.Write
-	ledger, tracked := s.effectLedger.(resultLedger)
 	empty := emptySinkBatch(input.SourceResult)
-	if tracked && input.ExclusiveEffectClaim && backend == model.SinkBackendDB && (!empty || input.EmptyInputPolicy != "reject") {
+	if tracked && input.ExclusiveEffectClaim && (!empty || input.EmptyInputPolicy != "reject") {
 		capture, err = ledger.PrepareResult(ctx, input, empty)
 		if err != nil {
 			return err

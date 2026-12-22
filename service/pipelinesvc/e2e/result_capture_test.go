@@ -28,6 +28,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
+	"github.com/Braidplane/braidplane-core/service/queriessvc"
 	"github.com/stretchr/testify/require"
 )
 
@@ -42,7 +43,11 @@ func (w *resultWriter) ExecuteSnapshot(ctx context.Context, _, _ slug.Slug, op c
 	for name, v := range params {
 		typed[name] = types.TypedParam{Value: v, DataType: "text"}
 	}
-	r, err := w.db.Execute(ctx, op.Data, typed)
+	statement, err := queriessvc.ExtractQueryStatement(op.Data)
+	if err != nil {
+		return nil, nil, err
+	}
+	r, err := w.db.Execute(ctx, statement, typed)
 	if err == nil && w.crash && resultcapture.From(ctx).Confirmed {
 		return nil, nil, xerror.Unexpected().Detail("worker lost after commit")
 	}
@@ -101,11 +106,13 @@ func TestCapturedResult(t *testing.T) {
 	version := start("first")
 	raw, err := json.Marshal(map[string]string{"type": "postgres", "sql": out.Statement()})
 	require.NoError(t, err)
+	wrapped, err := json.Marshal(map[string]string{"statement": string(raw)})
+	require.NoError(t, err)
 	write := func(attempt, effect string, cents int, crash bool) error {
 		runtime := pipelineruntime.NewSinkRuntime(&resultWriter{db: db, crash: crash}, testSinkEffectLedger(t, txm))
 		input := &pipelineruntime.SinkRuntimeInput{
 			OrgSlug: org, ProjectSlug: project, EnvironmentSlug: "prod", PipelineSlug: "report", RunSlug: attempt, ReplayIdentity: effect, ExclusiveEffectClaim: true,
-			SinkStepSlug: "total", SinkBackend: model.SinkBackendDB, SinkDataSourceSlug: "reports", SinkOperationRef: "write", OperationSnapshot: &contractplan.OperationContent{Data: raw}, BindingRevision: "r1",
+			SinkStepSlug: "total", SinkBackend: model.SinkBackendDB, SinkDataSourceSlug: "reports", SinkOperationRef: "write", OperationSnapshot: &contractplan.OperationContent{Data: wrapped}, BindingRevision: "r1",
 			ResultPostgres: true, ResultVersion: version, ResultPlan: "compiled", ResultOperations: map[slug.Slug]contractplan.Operation{"total": {Step: "total", Role: "sink", DataSource: "reports", Slug: "write", Content: raw, Digest: "digest", Revision: "v1"}}, ResultTargets: []deploymentplan.Target{{Step: "total", Role: "sink", DataSource: "reports", BindingRevision: "r1"}},
 			IdempotencyClass: spec.SinkIdempotencyClassNaturallyIdempotent, IdempotencyKey: "key-" + effect,
 			SourceResult: run.NewStepResult(result.NewSQLResult("postgres", &result.SQLResult{Rows: []map[string]any{{"batch": "jan", "cents": cents}}, ColumnNames: []string{"batch", "cents"}, RowCount: 1}, 0, nil)),
@@ -184,6 +191,12 @@ func TestCapturedResult(t *testing.T) {
 	status, err = management.Status(ctx, manager, "second")
 	require.NoError(t, err)
 	require.Equal(t, "expired", status.State)
+	for _, origin := range []string{"first", "second"} {
+		attempt := "retry-" + origin
+		start(attempt)
+		require.Error(t, write(attempt, origin, 10650, false))
+		finish(attempt, "failed")
+	}
 	require.NoError(t, dbgen.New(pool).PurgePipelineResults(ctx, org))
 	start("empty")
 	require.NoError(t, write("empty", "empty", 0, false))
@@ -201,6 +214,17 @@ func TestCapturedResult(t *testing.T) {
 	require.NoError(t, pool.QueryRow(ctx, "SELECT manifest->'total'->>'Effect',manifest->'total'->>'Attempt' FROM pipeline_results WHERE project_environment_id=$1 AND run_slug='recover' AND state='available'", env).Scan(&origin, &owner))
 	require.Equal(t, "lost", origin)
 	require.Equal(t, "recover", owner)
+	// Even a successful SQL statement is insufficient if RETURNING differs.
+	exec("CREATE FUNCTION public." + table + "_rewrite() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.cents := NEW.cents + 1; RETURN NEW; END $$")
+	defer exec("DROP FUNCTION public." + table + "_rewrite()")
+	exec("CREATE TRIGGER rewrite BEFORE INSERT OR UPDATE ON public." + table + " FOR EACH ROW EXECUTE FUNCTION public." + table + "_rewrite()")
+	start("changed")
+	require.Error(t, write("changed", "changed", 21, false))
+	finish("changed", "failed")
+	exec("DROP TRIGGER rewrite ON public." + table)
+	unchanged, err := db.ExecuteStatement(ctx, "SELECT cents FROM public."+table, nil)
+	require.NoError(t, err)
+	require.EqualValues(t, 42, unchanged.Rows[0]["cents"])
 	policy.Outputs["lines"] = out
 	require.NoError(t, management.Configure(ctx, manager, &policy))
 	start("partial")

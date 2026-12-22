@@ -6,6 +6,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/resultcapture"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -13,6 +14,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
+	"github.com/Braidplane/braidplane-core/service/queriessvc"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -40,7 +42,16 @@ func prepareProjection(i *pipelineruntime.SinkRuntimeInput, p resultcapture.Poli
 	if !required {
 		return e, nil, nil
 	}
-	if p.Validate() != nil || !i.ResultPostgres || i.ResultVersion <= 0 || i.ResultPlan == "" || i.ReplayIdentity == "" || i.OperationSnapshot == nil || i.BindingRevision == "" || !i.IdempotencyClass.IsReplaySafe() {
+	if p.Validate() != nil || i.ArtifactDelivery || i.SinkBackend != model.SinkBackendDB || !i.ResultPostgres || i.ResultVersion <= 0 || i.ResultPlan == "" || i.ReplayIdentity == "" || i.OperationSnapshot == nil || i.BindingRevision == "" || !i.IdempotencyClass.IsReplaySafe() {
+		return e, nil, resultcapture.ErrInvalid
+	}
+	// Reject an unsupported mapping before claiming an effect, even on empty input.
+	raw, err := queriessvc.ExtractQueryStatement(i.OperationSnapshot.Data)
+	var statement struct {
+		SQL  string `json:"sql"`
+		Type string `json:"type"`
+	}
+	if err != nil || json.Unmarshal(raw, &statement) != nil || statement.Type != "postgres" || statement.SQL != o.Statement() {
 		return e, nil, resultcapture.ErrInvalid
 	}
 	e = resultEvidence{State: "staged", Version: i.ResultVersion, Plan: i.ResultPlan, Effect: i.ReplayIdentity, Attempt: i.RunSlug, Schema: resultcapture.Digest(p.Outputs), Bindings: i.ResultTargets, Operations: map[slug.Slug]resultOperation{}}
@@ -117,6 +128,9 @@ func (s sinkEffectLedgerService) PrepareResult(ctx context.Context, i *pipeliner
 		if err != nil {
 			return err
 		}
+		if !validOrigin(ctx, q, k, step, e) {
+			return resultcapture.ErrInvalid
+		}
 		w = write
 		if w != nil {
 			w.Check = func(ctx context.Context) error { return s.checkResult(ctx, i, w, false) }
@@ -159,7 +173,7 @@ func (s sinkEffectLedgerService) checkResult(ctx context.Context, i *pipelinerun
 		}
 		step := i.SinkStepSlug.String()
 		e := entries[step]
-		if e.Receipt == "" || e.Receipt != w.Digest {
+		if e.Receipt == "" || e.Receipt != w.Digest || !validOrigin(ctx, q, k, step, e) {
 			return resultcapture.ErrInvalid
 		}
 		if !confirm || e.State == "confirmed" {
@@ -172,4 +186,20 @@ func (s sinkEffectLedgerService) checkResult(ctx context.Context, i *pipelinerun
 		e.Reused = w.Reused
 		return recordResult(ctx, q, k, step, e, nil)
 	})
+}
+
+// A recovery may reach a required step for the first time. For a step already
+// staged, the destination receipt must also match the original Core evidence.
+func validOrigin(ctx context.Context, q *dbgen.Queries, k dbgen.LockPipelineResultParams, step string, e resultEvidence) bool {
+	if e.Effect == k.Attempt {
+		return true
+	}
+	k.Attempt = e.Effect
+	raw, err := q.LockPipelineResultOrigin(ctx, dbgen.LockPipelineResultOriginParams(k))
+	var entries map[string]resultEvidence
+	if err != nil || json.Unmarshal(raw, &entries) != nil {
+		return false
+	}
+	prior, ok := entries[step]
+	return !ok || prior.Effect == e.Effect && prior.Receipt == e.Receipt
 }

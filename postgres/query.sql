@@ -17458,3 +17458,13 @@ SELECT r.payloads FROM pipeline_results r JOIN pipeline_result_targets t ON t.pr
 WHERE t.org=sqlc.arg('org') AND t.project=sqlc.arg('project')
  AND t.environment=sqlc.arg('environment') AND t.pipeline=sqlc.arg('pipeline') AND r.run_slug=sqlc.arg('attempt')
  AND r.result_id=sqlc.arg('result_id') AND r.state='available' AND r.expires_at>clock_timestamp();
+
+-- name: LockPipelineResultOrigin :one
+-- Recovery may use a failed attempt's row-free receipt, never a revoked result.
+SELECT r.manifest FROM pipeline_results r
+JOIN pipeline_result_targets t ON t.project_environment_id=r.project_environment_id AND t.pipeline=r.pipeline_slug
+WHERE t.org=sqlc.arg('org') AND t.project=sqlc.arg('project')
+ AND t.environment=sqlc.arg('environment') AND t.pipeline=sqlc.arg('pipeline')
+ AND r.run_slug=sqlc.arg('attempt') AND r.state IN ('available','staging','failed','unavailable','no_op')
+ AND (r.expires_at IS NULL OR r.expires_at>clock_timestamp())
+FOR SHARE OF r;

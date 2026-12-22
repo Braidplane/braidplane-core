@@ -32296,6 +32296,38 @@ func (q *Queries) LockPipelineResult(ctx context.Context, arg LockPipelineResult
 	return i, err
 }
 
+const lockPipelineResultOrigin = `-- name: LockPipelineResultOrigin :one
+SELECT r.manifest FROM pipeline_results r
+JOIN pipeline_result_targets t ON t.project_environment_id=r.project_environment_id AND t.pipeline=r.pipeline_slug
+WHERE t.org=$1 AND t.project=$2
+ AND t.environment=$3 AND t.pipeline=$4
+ AND r.run_slug=$5 AND r.state IN ('available','staging','failed','unavailable','no_op')
+ AND (r.expires_at IS NULL OR r.expires_at>clock_timestamp())
+FOR SHARE OF r
+`
+
+type LockPipelineResultOriginParams struct {
+	Org         string
+	Project     string
+	Environment string
+	Pipeline    string
+	Attempt     string
+}
+
+// Recovery may use a failed attempt's row-free receipt, never a revoked result.
+func (q *Queries) LockPipelineResultOrigin(ctx context.Context, arg LockPipelineResultOriginParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, lockPipelineResultOrigin,
+		arg.Org,
+		arg.Project,
+		arg.Environment,
+		arg.Pipeline,
+		arg.Attempt,
+	)
+	var manifest []byte
+	err := row.Scan(&manifest)
+	return manifest, err
+}
+
 const lockPipelineRunRecoveryFence = `-- name: LockPipelineRunRecoveryFence :one
 SELECT pr.id
 FROM pipeline_runs pr
