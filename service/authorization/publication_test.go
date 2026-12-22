@@ -2,6 +2,7 @@ package authorization
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -93,4 +94,17 @@ func TestPublicationIndependentConfirmation(t *testing.T) {
 	expires = time.Now().Add(-time.Minute)
 	require.False(t, confirm())
 	require.Equal(t, 1, consumed)
+}
+
+func TestPublicationNoInputsRoundTrip(t *testing.T) {
+	approved := application.Dataset{Slug: "sales", Kind: "query", Inputs: []application.Input{}, Query: &application.Query{Revision: "r1"}}
+	raw, err := json.Marshal(PublishedRevision{Definition: application.Definition{Datasets: []application.Dataset{approved}}})
+	require.NoError(t, err)
+	var stored PublishedRevision
+	require.NoError(t, json.Unmarshal(raw, &stored))
+	dataset := stored.Definition.Datasets[0]
+	require.Nil(t, dataset.Inputs)
+	require.True(t, dataset.SameShape(approved))
+	dataset.Query.Revision = "r2"
+	require.False(t, dataset.SameShape(approved))
 }

@@ -110,6 +110,10 @@ INSERT INTO query_parameters (query_id,slug,name,data_type,is_required) VALUES (
 		},
 		Resolve: approval.Resolve,
 		Consume: func(ctx context.Context, tx postgres.DBTX, a auth.ApplicationAccess, digest string) error {
+			var isolation string
+			if err := tx.QueryRow(ctx, "SHOW transaction_isolation").Scan(&isolation); err != nil || isolation != "read committed" {
+				return auth.ErrApplicationUnavailable
+			}
 			tag, err := tx.Exec(ctx, "DELETE FROM fixture_confirmations WHERE actor=$1 AND digest=$2", a.PrincipalID, digest)
 			if err != nil || tag.RowsAffected() != 1 {
 				return auth.ErrApplicationUnavailable
@@ -163,9 +167,10 @@ INSERT INTO query_parameters (query_id,slug,name,data_type,is_required) VALUES (
 	}
 	results := make(chan result, 2)
 	submit := func(req auth.PublicationRequest, confirmation string) {
-		e, err := svc.Apply(ctx, a, req, confirmation)
+		e, err := svc.Apply(postgres.WithConsistentSnapshot(ctx), a, req, confirmation)
 		results <- result{e, err, req, confirmation}
 	}
+	exec("UPDATE project_environments SET deleted_at=now() WHERE id=23")
 	go submit(q, c.Confirmation)
 	go submit(rival, rc.Confirmation)
 	winner, loser := <-results, <-results
@@ -179,6 +184,7 @@ INSERT INTO query_parameters (query_id,slug,name,data_type,is_required) VALUES (
 	var consumed bool
 	require.NoError(t, db.QueryRow(ctx, "SELECT NOT EXISTS (SELECT FROM fixture_confirmations WHERE digest=$1)", winner.confirmation).Scan(&consumed))
 	require.True(t, consumed)
+	exec("UPDATE project_environments SET deleted_at=NULL WHERE id=23")
 	db.Reset()
 	svc.Transactions = postgres.NewTransactionManager(db)
 	recovered, err := svc.Apply(ctx, a, winner.q, winner.confirmation)
@@ -319,6 +325,18 @@ INSERT INTO query_parameters (query_id,slug,name,data_type,is_required) VALUES (
 	require.NoError(t, err)
 	require.Equal(t, "denied", history[0].Outcome)
 	require.EqualValues(t, 4, history[0].Generation)
+	// Exercise the repository count guard after both rows have been updated.
+	scope := repository.PublicationScope{ReportingScope: repository.ReportingScope{Organization: 10, Project: 11, Attachment: 13}, Target: 14, Name: "vending"}
+	err = txm.RunInTx(ctx, func(child context.Context, tx postgres.DBTX) error {
+		if err := scope.Lock(child, tx); err != nil {
+			return err
+		}
+		return scope.Retire(child, tx, 1)
+	})
+	require.Error(t, err)
+	var remaining int
+	require.NoError(t, db.QueryRow(ctx, "SELECT count(*) FROM application_targets WHERE project_id=11 AND retired_at IS NULL").Scan(&remaining))
+	require.Equal(t, 2, remaining)
 	final := compare(a, end)
 	e, err := svc.Apply(ctx, a, end, final.Confirmation)
 	require.NoError(t, err)

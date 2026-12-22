@@ -3,7 +3,6 @@ package queriessvc
 import (
 	"context"
 	"encoding/json"
-	"reflect"
 	"slices"
 
 	pg "github.com/Braidplane/braidplane-core/connector/sql/postgres"
@@ -33,7 +32,7 @@ func (p ApplicationQueryApproval) Resolve(ctx context.Context, tx postgres.DBTX,
 	denied := authorization.ErrApplicationUnavailable
 	var empty authorization.ResolvedDataset
 	source, query := p.Binding.Source, p.Binding.Query
-	if tx == nil || p.OrganizationID == "" || p.OrganizationID != a.OrganizationID || p.ProjectID == "" || p.ProjectID != a.Project.ID || p.AttachmentID == "" || p.AttachmentID != a.Environment.ID || d.Query == nil || !reflect.DeepEqual(d, p.Shape) || source.Target.Kind != "datasources" || query.Target.Kind != "queries" ||
+	if tx == nil || p.OrganizationID == "" || p.OrganizationID != a.OrganizationID || p.ProjectID == "" || p.ProjectID != a.Project.ID || p.AttachmentID == "" || p.AttachmentID != a.Environment.ID || d.Query == nil || !d.SameShape(p.Shape) || source.Target.Kind != "datasources" || query.Target.Kind != "queries" ||
 		source.Target.Slug.String() != d.Query.DataSourceRef || query.Target.Slug.String() != d.Query.OperationRef || query.Target.DataSourceSlug != source.Target.Slug {
 		return empty, denied
 	}

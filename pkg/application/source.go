@@ -273,3 +273,14 @@ func plain(n *yaml.Node, depth int) bool {
 	}
 	return false
 }
+
+// SameShape compares the complete dataset as stored in a canonical definition.
+// Optional empty lists and omitted lists round-trip to the same representation.
+func (d Dataset) SameShape(other Dataset) bool {
+	left, err := json.Marshal(d)
+	if err != nil {
+		return false
+	}
+	right, err := json.Marshal(other)
+	return err == nil && bytes.Equal(left, right)
+}

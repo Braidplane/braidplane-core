@@ -209,7 +209,7 @@ func (r PublicationAuthority) resolveBindings(ctx context.Context, tx postgres.D
 		}
 		if q := d.Query; q != nil {
 			l := b.Live
-			if !reflect.DeepEqual(d, b.Shape) || q.Revision != b.Revision || !hexID(b.SelectionDigest, 64) || !hexID(b.QueryDigest, 64) || !hexID(b.ConfigDigest, 64) || l.Source.Target.Slug.String() != q.DataSourceRef || l.Query.Target.Slug.String() != q.OperationRef || targetNumber(l.Source, "datasources") == 0 || targetNumber(l.Query, "queries") == 0 {
+			if !d.SameShape(b.Shape) || q.Revision != b.Revision || !hexID(b.SelectionDigest, 64) || !hexID(b.QueryDigest, 64) || !hexID(b.ConfigDigest, 64) || l.Source.Target.Slug.String() != q.DataSourceRef || l.Query.Target.Slug.String() != q.OperationRef || targetNumber(l.Source, "datasources") == 0 || targetNumber(l.Query, "queries") == 0 {
 				return false
 			}
 			active, err := s.BindingActive(ctx, tx, targetNumber(l.Source, "datasources"), targetNumber(l.Query, "queries"))

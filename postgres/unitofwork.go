@@ -37,6 +37,16 @@ func WithConsistentSnapshot(ctx context.Context) context.Context {
 	return context.WithValue(ctx, snapshotContextKey{}, true)
 }
 
+// RunReadCommitted starts a new unit of work for operations that acquire a
+// lock and must observe the winner in a subsequent statement. An existing
+// transaction cannot change isolation after its first query.
+func RunReadCommitted(ctx context.Context, txm TransactionManager, fn func(context.Context, DBTX) error) error {
+	if HasTransaction(ctx) {
+		return xerror.Unexpected().Detail("read committed requires a new transaction")
+	}
+	return txm.RunInTx(context.WithValue(ctx, snapshotContextKey{}, false), fn)
+}
+
 type transactionlessContext struct {
 	context.Context
 }
@@ -81,8 +91,10 @@ func (p *poolTransactionManager) RunInTx(
 	}
 
 	options := pgx.TxOptions{}
-	if snapshot, _ := ctx.Value(snapshotContextKey{}).(bool); snapshot {
+	if snapshot, explicit := ctx.Value(snapshotContextKey{}).(bool); snapshot {
 		options.IsoLevel = pgx.RepeatableRead
+	} else if explicit {
+		options.IsoLevel = pgx.ReadCommitted
 	}
 	begin := p.pool.BeginTx
 	if connection, ok := ctx.Value(sessionLockConnection{pool: p.pool}).(*pgxpool.Conn); ok {

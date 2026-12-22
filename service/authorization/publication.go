@@ -253,7 +253,8 @@ func (r PublicationAuthority) run(ctx context.Context, a ApplicationAccess, req 
 	a.Attempts = nil
 	key := fingerprint(req.Key)
 	digest := fingerprint([]any{a, req, confirmation})
-	err := r.Transactions.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+	// Read the journal and all siblings after the previous publisher commits.
+	err := postgres.RunReadCommitted(ctx, r.Transactions, func(ctx context.Context, tx postgres.DBTX) error {
 		if err := s.Lock(ctx, tx); err != nil {
 			return err
 		}
