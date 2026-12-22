@@ -27,6 +27,7 @@ type ReviewedTree struct {
 	GitSelection
 	ApprovedCommit, Head, ReviewID string
 	Protected                      bool
+	ancestorVerified               bool                // Provider comparison verified the merge base.
 	Parents                        map[string][]string // Provider commit graph, keyed by child SHA.
 	Root                           string
 	Excluded                       []string
@@ -34,6 +35,9 @@ type ReviewedTree struct {
 }
 
 func (tree ReviewedTree) containsCommit() bool {
+	if tree.ancestorVerified {
+		return hexID(tree.Head, len(tree.Commit))
+	}
 	seen := map[string]bool{}
 	pending := []string{tree.Head}
 	for len(pending) > 0 {
@@ -59,6 +63,7 @@ type ResolvedDataset struct {
 	Live                                                 ApplicationBinding
 	Shape                                                application.Dataset
 	Revision, QueryDigest, ConfigDigest, SelectionDigest string
+	Meaning                                              string
 	Producer, Output                                     ApplicationTarget
 	Content                                              string
 	Contract                                             application.ResultSet
@@ -139,12 +144,11 @@ func (r PublicationAuthority) compile(ctx context.Context, a ApplicationAccess, 
 // metric semantics and export allowlist. A replacement policy can have a new
 // name without changing the meaning it approves.
 func ReportingDefinition(d application.Dataset, def application.Definition, content string) string {
-	if d.Capture == nil {
-		return ""
+	if d.Capture != nil {
+		c := *d.Capture
+		c.PolicyRef = ""
+		d.Capture = &c
 	}
-	c := *d.Capture
-	c.PolicyRef = ""
-	d.Capture = &c
 	var metrics []application.Metric
 	for _, m := range def.Metrics {
 		if m.DatasetRef == d.Slug {
@@ -210,6 +214,9 @@ func (r PublicationAuthority) resolveBindings(ctx context.Context, tx postgres.D
 		}
 		if q := d.Query; q != nil {
 			l := b.Live
+			if b.Meaning != ReportingDefinition(d, rev.Definition, b.QueryDigest) {
+				return false
+			}
 			if !d.SameShape(b.Shape) || q.Revision != b.Revision || !hexID(b.SelectionDigest, 64) || !hexID(b.QueryDigest, 64) || !hexID(b.ConfigDigest, 64) || l.Source.Target.Slug.String() != q.DataSourceRef || l.Query.Target.Slug.String() != q.OperationRef || targetNumber(l.Source, "datasources") == 0 || targetNumber(l.Query, "queries") == 0 {
 				return false
 			}
@@ -218,7 +225,7 @@ func (r PublicationAuthority) resolveBindings(ctx context.Context, tx postgres.D
 				return false
 			}
 			a.Live = append(a.Live, l)
-			b = ResolvedDataset{SelectionDigest: b.SelectionDigest, Live: l, Revision: b.Revision, QueryDigest: b.QueryDigest, ConfigDigest: b.ConfigDigest}
+			b = ResolvedDataset{Meaning: b.Meaning, SelectionDigest: b.SelectionDigest, Live: l, Revision: b.Revision, QueryDigest: b.QueryDigest, ConfigDigest: b.ConfigDigest}
 		} else {
 			if !rev.capture(ctx, tx, a, s, d, b) {
 				return false

@@ -3,10 +3,14 @@ package e2e
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/Braidplane/braidplane-core/pkg/connector/resultcapture"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	pg "github.com/Braidplane/braidplane-core/connector/sql/postgres"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
@@ -28,33 +32,10 @@ func TestApplicationPublication(t *testing.T) {
 	db := e2edb.OpenIsolatedPostgresPool(t, "application publication")
 	ctx := t.Context()
 	exec := func(sql string) { t.Helper(); _, err := db.Exec(ctx, sql); require.NoError(t, err) }
-	exec(`
-CREATE TABLE fixture_confirmations (actor text, digest text PRIMARY KEY);
-INSERT INTO organizations (id,slug,name) VALUES (10,'first','First');
-INSERT INTO projects (id,organization_id,slug,name) VALUES (11,10,'billing','Billing'),(21,10,'other','Other');
-INSERT INTO environments (id,organization_id,slug,name) VALUES (12,10,'qa','QA'),(22,10,'dev','Dev');
-INSERT INTO project_environments (id,organization_id,project_id,environment_id) VALUES (13,10,11,12),(23,10,11,22),(24,10,21,12);
-INSERT INTO application_targets (id,organization_id,project_id,project_environment_id,slug) OVERRIDING SYSTEM VALUE VALUES (14,10,11,13,'vending'),(25,10,11,23,'vending'),(26,10,21,24,'vending');
-INSERT INTO users (id,slug,email,role,verified_at) VALUES (40,'owner','owner@example.test','user',now());
-INSERT INTO roles (id,organization_id,slug,name) VALUES (41,10,'publisher','Publisher');
-INSERT INTO organization_members (id,organization_id,user_id,role_id) VALUES (43,10,40,41);
-INSERT INTO permissions (resource,action) VALUES ('applications','view'),('reporting_outputs','approve'),('reporting_outputs','withdraw'),('pipelines','read'),('queries','execute'),('applications','metadata'),('applications','publish'),('applications','retire'),('projects','read'),('environments','read'),('datasources','read'),('queries','read') ON CONFLICT DO NOTHING;
-INSERT INTO role_permissions (role_id,permission_id) SELECT 41,id FROM permissions;
-INSERT INTO credentials (id,organization_id,slug,kind,credential_type,status) VALUES (15,10,'key','static_secret','postgres','active');
-INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config,is_active) VALUES (16,10,15,'north','DB','postgres','{}',true),(18,10,15,'git','Git','git','{}',true);
-UPDATE data_sources SET read_only=true WHERE id=16;
-INSERT INTO queries (id,data_source_id,slug,name,data) VALUES (17,16,'daily-sales','Orders',
- jsonb_build_object('statement',jsonb_build_object('type','postgres','sql','SELECT "line", "product", "revenue", "station" FROM ONLY "reports"."sales" WHERE "station" = {{station}} ORDER BY "line"')::text));
-INSERT INTO query_parameters (query_id,slug,name,data_type,is_required) VALUES (17,'station','station','text',true);
-`)
-	txm := postgres.NewTransactionManager(db)
-	policy, err := auth.New(nil, func(ctx context.Context, org, user, key slug.Slug, target model.AuthorizationTarget) (model.AuthorizationFacts, error) {
-		return postgres.InRead(ctx, txm, func(ctx context.Context, tx postgres.DBTX) (model.AuthorizationFacts, error) {
-			return repository.Resolve(ctx, tx, org, user, key, target)
-		})
-	})
-	require.NoError(t, err)
-	r := auth.ReportingAuthority{Transactions: txm, Permissions: policy}
+	seedPublication(exec)
+	exec(`INSERT INTO application_targets (id,organization_id,project_id,project_environment_id,slug) OVERRIDING SYSTEM VALUE VALUES (14,10,11,13,'vending'),(25,10,11,23,'vending'),(26,10,21,24,'vending');`)
+	r, a := publicationActor(t, db)
+	txm := r.Transactions
 	target := func(kind, id string, name slug.Slug) auth.ApplicationTarget {
 		v := model.AuthorizationTarget{Kind: kind, Slug: name}
 		switch kind {
@@ -68,12 +49,7 @@ INSERT INTO query_parameters (query_id,slug,name,data_type,is_required) VALUES (
 		}
 		return auth.ApplicationTarget{ID: kind + ":" + id, Target: v}
 	}
-	a := auth.ApplicationAccess{
-		Organization: "first", OrganizationID: "10", PrincipalID: "member:43", User: "owner", Source: auth.SourceSession,
-		Project: target("projects", "11", "billing"), Environment: target("project_environments", "13", ""), EnvironmentID: "12", Application: target("applications", "14", "vending"),
-	}
-	a.Operation = "publishApplication"
-	a.Repository = target("datasources", "18", "git")
+	a.Application = target("applications", "14", "vending")
 	b, err := os.ReadFile("../../../pkg/application/testdata/vending.yaml")
 	require.NoError(t, err)
 	q := auth.PublicationRequest{Key: "first", Git: auth.GitSelection{Repository: a.Repository.ID, Branch: "main", Commit: strings.Repeat("a", 40), Manifest: "applications/vending/application.yaml"}}
@@ -92,6 +68,7 @@ INSERT INTO query_parameters (query_id,slug,name,data_type,is_required) VALUES (
 		QueryDigest:  queriessvc.ApplicationQueryDigest(saved, []*queriessvc.QueryParameter{{Slug: "station", Name: "station", DataType: queriessvc.ParameterDataTypeText, IsRequired: true}}),
 		ConfigDigest: fmt.Sprintf("%x", sha256.Sum256([]byte("{}"))),
 	}
+	require.NoError(t, approval.Approve(ctx, r, a, approved.Definition))
 	svc := auth.PublicationAuthority{
 		ReportingAuthority: r,
 		Review: func(_ context.Context, _ auth.ApplicationAccess, g auth.GitSelection) (auth.ReviewedTree, error) {
@@ -108,7 +85,7 @@ INSERT INTO query_parameters (query_id,slug,name,data_type,is_required) VALUES (
 			}
 			return nil
 		},
-		Resolve: approval.Resolve,
+		Resolve: queriessvc.ResolveApplicationDataset,
 		Consume: func(ctx context.Context, tx postgres.DBTX, a auth.ApplicationAccess, digest string) error {
 			var isolation string
 			if err := tx.QueryRow(ctx, "SHOW transaction_isolation").Scan(&isolation); err != nil || isolation != "read committed" {
@@ -137,6 +114,14 @@ INSERT INTO query_parameters (query_id,slug,name,data_type,is_required) VALUES (
 		require.Equal(t, "applied", e.Outcome)
 		return e
 	}
+	originalDefinition := b
+	b = []byte(strings.Replace(string(b), "table: {dataset_ref: sales, columns: [{field: revenue,", "table: {dataset_ref: sales, export: true, columns: [{field: revenue, export: true,", 1))
+	wider, err := application.Open(application.Snapshot{q.Git.Manifest: {Data: b}}, q.Git.Manifest)
+	require.NoError(t, err)
+	require.Empty(t, wider.Diagnostics())
+	_, err = svc.Compare(ctx, a, q)
+	require.Error(t, err)
+	b = originalDefinition
 	unconfirmed := q
 	unconfirmed.Key = "no-protection"
 	pending, err := svc.Compare(ctx, a, unconfirmed)
@@ -223,9 +208,8 @@ INSERT INTO query_parameters (query_id,slug,name,data_type,is_required) VALUES (
 	require.Error(t, err)
 	devApproval := approval
 	devApproval.AttachmentID = dev.Environment.ID
-	svc.Resolve = devApproval.Resolve
+	require.NoError(t, devApproval.Approve(ctx, r, dev, approved.Definition))
 	apply(dev, q)
-	svc.Resolve = approval.Resolve
 	q.Key = "move"
 	q.Expected = 1
 	q.Git.Manifest = "applications/finance/vending/application.yaml"
@@ -254,16 +238,20 @@ INSERT INTO query_parameters (query_id,slug,name,data_type,is_required) VALUES (
 	require.NoError(t, svc.Current(ctx, a, 2, second.Revision))
 	changedRole := approval
 	changedRole.Select.Role = "another"
-	svc.Resolve = changedRole.Resolve
+	svc.Resolve = func(ctx context.Context, tx postgres.DBTX, a auth.ApplicationAccess, d application.Dataset) (auth.ResolvedDataset, error) {
+		binding, err := changedRole.Resolve(ctx, tx, a, d)
+		binding.Meaning = auth.ReportingDefinition(d, approved.Definition, binding.QueryDigest)
+		return binding, err
+	}
 	require.Error(t, svc.Current(ctx, a, 2, second.Revision))
-	svc.Resolve = approval.Resolve
+	svc.Resolve = queriessvc.ResolveApplicationDataset
 	back.Key = "retry"
 	restored := apply(a, back)
 	require.Equal(t, winner.e.Revision, restored.Revision)
 	require.EqualValues(t, 3, restored.Generation)
 	t.Run("reporting approval", func(t *testing.T) {
-		exec(`INSERT INTO pipeline_specs (id,project_id,slug,spec_jsonb,source_path,source_ref,last_applied_commit)
- VALUES (28,21,'settlement','{}','daily.json','main','commit');`)
+		exec(`INSERT INTO pipeline_specs (id,project_id,slug,spec_jsonb,source_path,source_ref,last_applied_commit,spec_hash)
+ VALUES (28,21,'settlement','{}','daily.json','main','commit','spec-v1');`)
 		data, err := os.ReadFile("../../../pkg/application/testdata/settlement.yaml")
 		require.NoError(t, err)
 		original := b
@@ -273,7 +261,12 @@ INSERT INTO query_parameters (query_id,slug,name,data_type,is_required) VALUES (
 		require.NoError(t, err)
 		require.Empty(t, doc.Diagnostics())
 		d := doc.Definition.Datasets[0]
-		content := strings.Repeat("9", 64)
+		configured := resultcapture.Policy{Set: "review", Days: 3, MaxRows: 20, MaxBytes: 2048, Outputs: map[string]resultcapture.Output{"lines": {Table: "lines", Key: "line", Grain: "event", Columns: []resultcapture.Column{{Name: "line", Type: "text", Unit: "id"}, {Name: "difference", Type: "bigint", Unit: "EUR cents", Nullable: true}}}}}
+		raw, err := json.Marshal(configured)
+		require.NoError(t, err)
+		_, err = db.Exec(ctx, "INSERT INTO pipeline_result_policies(organization_id,project_id,project_environment_id,pipeline_slug,policy) VALUES(10,21,24,'settlement',$1)", raw)
+		require.NoError(t, err)
+		content := auth.CaptureContent("spec-v1", configured)
 		producer := target("pipelines", "28", "settlement")
 		producer.Target.ProjectSlug = "other"
 		p := auth.ReportingPolicy{
@@ -285,10 +278,31 @@ INSERT INTO query_parameters (query_id,slug,name,data_type,is_required) VALUES (
 		output, err := r.Approve(ctx, other, p)
 		require.NoError(t, err)
 		capture := svc
-		capture.Resolve = func(context.Context, postgres.DBTX, auth.ApplicationAccess, application.Dataset) (auth.ResolvedDataset, error) {
-			return auth.ResolvedDataset{Producer: producer, Output: output, Contract: p.Set, Content: content}, nil
-		}
+		capture.Resolve = queriessvc.ResolveApplicationDataset
 		request := auth.PublicationRequest{Key: "policy", Git: q.Git}
+		run := func(access auth.ApplicationAccess, req auth.PublicationRequest) auth.PublicationReceipt {
+			t.Helper()
+			plan, err := capture.Compare(ctx, access, req)
+			require.NoError(t, err)
+			_, err = db.Exec(ctx, "INSERT INTO fixture_confirmations VALUES ($1,$2)", access.PrincipalID, plan.Confirmation)
+			require.NoError(t, err)
+			receipt, err := capture.Apply(ctx, access, req, plan.Confirmation)
+			require.NoError(t, err)
+			require.Equal(t, "applied", receipt.Outcome)
+			return receipt
+		}
+		first := run(other, request)
+		request.Key = "layout"
+		request.Expected = 1
+		request.Git.Commit = strings.Repeat("3", 40)
+		run(other, request)
+		rollbackAccess := other
+		rollbackAccess.Operation = "rollbackApplication"
+		restored := run(rollbackAccess, auth.PublicationRequest{Key: "restore", Expected: 2, Rollback: 1})
+		require.Equal(t, first.Revision, restored.Revision)
+		require.NoError(t, capture.Current(ctx, other, 3, restored.Revision))
+		request.Key = "withdraw"
+		request.Expected = 3
 		c, err := capture.Compare(ctx, other, request)
 		require.NoError(t, err)
 		before := b
@@ -306,6 +320,9 @@ INSERT INTO query_parameters (query_id,slug,name,data_type,is_required) VALUES (
 		e, err := capture.Apply(ctx, other, request, c.Confirmation)
 		require.NoError(t, err)
 		require.Equal(t, "invalid", e.Outcome)
+		require.Error(t, capture.Current(ctx, other, 3, restored.Revision))
+		_, err = capture.Compare(ctx, rollbackAccess, auth.PublicationRequest{Key: "after-withdrawal", Expected: 3, Rollback: 1})
+		require.Error(t, err)
 	})
 	exec("UPDATE queries SET deleted_at=now() WHERE id=17")
 	require.Error(t, svc.Current(ctx, a, 3, restored.Revision))
@@ -321,7 +338,11 @@ INSERT INTO query_parameters (query_id,slug,name,data_type,is_required) VALUES (
 		query.OperationRef = "replacement"
 		replacement.Shape.Query = &query
 		change := svc
-		change.Resolve = replacement.Resolve
+		change.Resolve = func(ctx context.Context, tx postgres.DBTX, a auth.ApplicationAccess, d application.Dataset) (auth.ResolvedDataset, error) {
+			binding, err := replacement.Resolve(ctx, tx, a, d)
+			binding.Meaning = auth.ReportingDefinition(d, approved.Definition, binding.QueryDigest)
+			return binding, err
+		}
 		access := a
 		access.Operation = "publishApplication"
 		request := auth.PublicationRequest{Key: "replace", Expected: 3, Git: q.Git}
@@ -372,8 +393,61 @@ INSERT INTO query_parameters (query_id,slug,name,data_type,is_required) VALUES (
 	require.Equal(t, e, again)
 	h, err := svc.History(ctx, other)
 	require.NoError(t, err)
-	require.Len(t, h, 1)
+	require.Len(t, h, 4)
 	require.Equal(t, "invalid", h[0].Outcome)
 	_, err = db.Exec(ctx, "UPDATE application_publications SET outcome='changed'")
 	require.Error(t, err)
+}
+
+func seedPublication(exec func(string)) {
+	exec(`
+CREATE TABLE fixture_confirmations (actor text, digest text PRIMARY KEY);
+INSERT INTO organizations (id,slug,name) VALUES (10,'first','First');
+INSERT INTO projects (id,organization_id,slug,name) VALUES (11,10,'billing','Billing'),(21,10,'other','Other');
+INSERT INTO environments (id,organization_id,slug,name) VALUES (12,10,'qa','QA'),(22,10,'dev','Dev');
+INSERT INTO project_environments (id,organization_id,project_id,environment_id) VALUES (13,10,11,12),(23,10,11,22),(24,10,21,12);
+
+INSERT INTO users (id,slug,email,role,verified_at) VALUES (40,'owner','owner@example.test','user',now());
+INSERT INTO roles (id,organization_id,slug,name) VALUES (41,10,'publisher','Publisher');
+INSERT INTO organization_members (id,organization_id,user_id,role_id) VALUES (43,10,40,41);
+INSERT INTO permissions (resource,action) VALUES ('applications','create'),('applications','view'),('reporting_outputs','approve'),('reporting_outputs','withdraw'),('pipelines','read'),('queries','execute'),('applications','metadata'),('applications','publish'),('applications','retire'),('projects','read'),('environments','read'),('datasources','read'),('queries','read') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 41,id FROM permissions;
+INSERT INTO credentials (id,organization_id,slug,kind,credential_type,status) VALUES (15,10,'key','static_secret','postgres','active');
+INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config,is_active) VALUES (16,10,15,'north','DB','postgres','{}',true),(18,10,15,'git','Git','git','{}',true);
+UPDATE data_sources SET read_only=true WHERE id=16;
+INSERT INTO queries (id,data_source_id,slug,name,data) VALUES (17,16,'daily-sales','Orders',
+ jsonb_build_object('statement',jsonb_build_object('type','postgres','sql','SELECT "line", "product", "revenue", "station" FROM ONLY "reports"."sales" WHERE "station" = {{station}} ORDER BY "line"')::text));
+INSERT INTO query_parameters (query_id,slug,name,data_type,is_required) VALUES (17,'station','station','text',true);
+`)
+}
+
+func publicationActor(t *testing.T, db *pgxpool.Pool) (auth.ReportingAuthority, auth.ApplicationAccess) {
+	txm := postgres.NewTransactionManager(db)
+	policy, err := auth.New(nil, func(ctx context.Context, org, user, key slug.Slug, target model.AuthorizationTarget) (model.AuthorizationFacts, error) {
+		return postgres.InRead(ctx, txm, func(ctx context.Context, tx postgres.DBTX) (model.AuthorizationFacts, error) {
+			return repository.Resolve(ctx, tx, org, user, key, target)
+		})
+	})
+	require.NoError(t, err)
+	r := auth.ReportingAuthority{Transactions: txm, Permissions: policy}
+	target := func(kind, id string, name slug.Slug) auth.ApplicationTarget {
+		v := model.AuthorizationTarget{Kind: kind, Slug: name}
+		switch kind {
+		case "project_environments", "applications", "runs":
+			v.EnvironmentSlug = "qa"
+			v.ProjectSlug = "billing"
+		case "pipelines":
+			v.ProjectSlug = "billing"
+		case "queries":
+			v.DataSourceSlug = "north"
+		}
+		return auth.ApplicationTarget{ID: kind + ":" + id, Target: v}
+	}
+	a := auth.ApplicationAccess{
+		Organization: "first", OrganizationID: "10", PrincipalID: "member:43", User: "owner", Source: auth.SourceSession,
+		Project: target("projects", "11", "billing"), Environment: target("project_environments", "13", ""), EnvironmentID: "12",
+	}
+	a.Operation = "publishApplication"
+	a.Repository = target("datasources", "18", "git")
+	return r, a
 }

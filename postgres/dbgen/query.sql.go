@@ -798,6 +798,53 @@ func (q *Queries) AppendRetainedFileChunk(ctx context.Context, arg AppendRetaine
 	return column_1, err
 }
 
+const applicationCaptureBinding = `-- name: ApplicationCaptureBinding :one
+SELECT p.id AS producer_id,p.spec_hash,c.policy AS capture_policy,
+ coalesce(o.id,0)::bigint AS output_id,coalesce(o.policy,''::bytea)::bytea AS output_policy
+FROM pipeline_result_policies c JOIN pipeline_specs p ON p.project_id=c.project_id AND p.slug=c.pipeline_slug
+LEFT JOIN reporting_outputs o ON o.organization_id=c.organization_id AND o.project_environment_id=c.project_environment_id
+ AND o.pipeline_spec_id=p.id AND o.slug=$1::varchar
+WHERE c.organization_id=$2 AND c.project_id=$3
+ AND c.project_environment_id=$4 AND c.pipeline_slug=$5
+ AND p.deleted_at IS NULL AND p.sync_status='synced' AND p.spec_hash<>''
+ AND NOT EXISTS (SELECT FROM reporting_output_withdrawals w WHERE w.output_id=o.id)
+`
+
+type ApplicationCaptureBindingParams struct {
+	PolicyName     string
+	OrganizationID int32
+	ProjectID      int64
+	Attachment     int64
+	Producer       string
+}
+
+type ApplicationCaptureBindingRow struct {
+	ProducerID    int
+	SpecHash      string
+	CapturePolicy []byte
+	OutputID      int64
+	OutputPolicy  []byte
+}
+
+func (q *Queries) ApplicationCaptureBinding(ctx context.Context, arg ApplicationCaptureBindingParams) (ApplicationCaptureBindingRow, error) {
+	row := q.db.QueryRow(ctx, applicationCaptureBinding,
+		arg.PolicyName,
+		arg.OrganizationID,
+		arg.ProjectID,
+		arg.Attachment,
+		arg.Producer,
+	)
+	var i ApplicationCaptureBindingRow
+	err := row.Scan(
+		&i.ProducerID,
+		&i.SpecHash,
+		&i.CapturePolicy,
+		&i.OutputID,
+		&i.OutputPolicy,
+	)
+	return i, err
+}
+
 const applicationFamily = `-- name: ApplicationFamily :many
 SELECT a.id, a.project_environment_id, e.slug AS environment, e.id AS environment_id,
        coalesce(p.generation,0)::bigint AS generation, coalesce(p.revision_digest,'')::text AS revision
@@ -915,6 +962,43 @@ func (q *Queries) ApplicationJournal(ctx context.Context, arg ApplicationJournal
 		return nil, err
 	}
 	return items, nil
+}
+
+const applicationRepository = `-- name: ApplicationRepository :one
+SELECT d.id AS source_id, d.config #>> '{repository,id}' AS provider_id,
+ coalesce(p.pipeline_backend_repo,'')::text AS remote_name,
+ coalesce(p.pipeline_backend_tracked_branch,'')::text AS branch,
+ coalesce(p.pipeline_backend_pipeline_dir,'')::text AS pipeline_dir
+FROM projects p JOIN data_sources d ON d.id=p.pipeline_backend_data_source_id AND d.organization_id=p.organization_id
+WHERE p.organization_id=$1 AND p.id=$2
+ AND d.slug=$3 AND d.type='github' AND d.is_active AND d.deleted_at IS NULL
+`
+
+type ApplicationRepositoryParams struct {
+	OrganizationID int32
+	ProjectID      int
+	Source         slug.Slug
+}
+
+type ApplicationRepositoryRow struct {
+	SourceID    int
+	ProviderID  pgtype.Text
+	RemoteName  string
+	Branch      string
+	PipelineDir string
+}
+
+func (q *Queries) ApplicationRepository(ctx context.Context, arg ApplicationRepositoryParams) (ApplicationRepositoryRow, error) {
+	row := q.db.QueryRow(ctx, applicationRepository, arg.OrganizationID, arg.ProjectID, arg.Source)
+	var i ApplicationRepositoryRow
+	err := row.Scan(
+		&i.SourceID,
+		&i.ProviderID,
+		&i.RemoteName,
+		&i.Branch,
+		&i.PipelineDir,
+	)
+	return i, err
 }
 
 const applicationSnapshot = `-- name: ApplicationSnapshot :one
@@ -10991,6 +11075,36 @@ func (q *Queries) CreateUserMFAChallenge(ctx context.Context, arg CreateUserMFAC
 		&i.AuthenticationVersion,
 	)
 	return i, err
+}
+
+const currentApplicationQueryApproval = `-- name: CurrentApplicationQueryApproval :one
+SELECT approval FROM application_query_approvals
+WHERE organization_id=$1 AND project_id=$2
+ AND project_environment_id=$3 AND target_id=$4
+ AND dataset=$5 AND revision=$6 AND withdrawn_at IS NULL
+`
+
+type CurrentApplicationQueryApprovalParams struct {
+	OrganizationID int32
+	ProjectID      int64
+	Attachment     int64
+	TargetID       int64
+	Dataset        string
+	Revision       string
+}
+
+func (q *Queries) CurrentApplicationQueryApproval(ctx context.Context, arg CurrentApplicationQueryApprovalParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, currentApplicationQueryApproval,
+		arg.OrganizationID,
+		arg.ProjectID,
+		arg.Attachment,
+		arg.TargetID,
+		arg.Dataset,
+		arg.Revision,
+	)
+	var approval []byte
+	err := row.Scan(&approval)
+	return approval, err
 }
 
 const currentPipelineResult = `-- name: CurrentPipelineResult :one
@@ -36797,6 +36911,39 @@ func (q *Queries) RefusePipelineCompletionSnapshot(ctx context.Context, arg Refu
 	return result.RowsAffected(), nil
 }
 
+const registerApplicationTarget = `-- name: RegisterApplicationTarget :one
+INSERT INTO application_targets(organization_id,project_id,project_environment_id,slug)
+SELECT pe.organization_id,pe.project_id,pe.id,$1::varchar
+FROM project_environments pe JOIN environments e ON e.id=pe.environment_id
+WHERE pe.organization_id=$2 AND pe.project_id=$3
+ AND pe.id=$4 AND pe.environment_id=$5
+ AND e.slug=$6 AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+RETURNING id
+`
+
+type RegisterApplicationTargetParams struct {
+	App            string
+	OrganizationID int32
+	ProjectID      int64
+	Attachment     int
+	EnvironmentID  int64
+	Environment    slug.Slug
+}
+
+func (q *Queries) RegisterApplicationTarget(ctx context.Context, arg RegisterApplicationTargetParams) (int, error) {
+	row := q.db.QueryRow(ctx, registerApplicationTarget,
+		arg.App,
+		arg.OrganizationID,
+		arg.ProjectID,
+		arg.Attachment,
+		arg.EnvironmentID,
+		arg.Environment,
+	)
+	var id int
+	err := row.Scan(&id)
+	return id, err
+}
+
 const registerMCPOAuthMachineClient = `-- name: RegisterMCPOAuthMachineClient :one
 INSERT INTO mcp_oauth_machine_clients (issuer, audience, client_id, client_secret_hash, api_key_id, api_key_token_hash, expires_at, operation_scope_keys)
 SELECT $1, $2, $3, $4,
@@ -39222,6 +39369,37 @@ func (q *Queries) RotatePersonalAccessToken(ctx context.Context, arg RotatePerso
 		&i.UserSlug,
 	)
 	return i, err
+}
+
+const saveApplicationQueryApproval = `-- name: SaveApplicationQueryApproval :exec
+INSERT INTO application_query_approvals (organization_id,project_id,project_environment_id,target_id,dataset,revision,approval,approved_by)
+VALUES($1,$2,$3,$4,
+ $5,$6,$7,$8)
+`
+
+type SaveApplicationQueryApprovalParams struct {
+	OrganizationID int32
+	ProjectID      int64
+	Attachment     int64
+	TargetID       int64
+	Dataset        string
+	Revision       string
+	Approval       []byte
+	Actor          string
+}
+
+func (q *Queries) SaveApplicationQueryApproval(ctx context.Context, arg SaveApplicationQueryApprovalParams) error {
+	_, err := q.db.Exec(ctx, saveApplicationQueryApproval,
+		arg.OrganizationID,
+		arg.ProjectID,
+		arg.Attachment,
+		arg.TargetID,
+		arg.Dataset,
+		arg.Revision,
+		arg.Approval,
+		arg.Actor,
+	)
+	return err
 }
 
 const saveCheckpoint = `-- name: SaveCheckpoint :one
@@ -43507,6 +43685,39 @@ func (q *Queries) VerifyPostgresCaptureScope(ctx context.Context, arg VerifyPost
 	var matches bool
 	err := row.Scan(&matches)
 	return matches, err
+}
+
+const withdrawApplicationQueryApproval = `-- name: WithdrawApplicationQueryApproval :execrows
+UPDATE application_query_approvals SET withdrawn_by=$1::text,withdrawn_at=clock_timestamp()
+WHERE organization_id=$2 AND project_id=$3
+ AND project_environment_id=$4 AND target_id=$5
+ AND dataset=$6 AND revision=$7 AND withdrawn_at IS NULL
+`
+
+type WithdrawApplicationQueryApprovalParams struct {
+	Actor          string
+	OrganizationID int32
+	ProjectID      int64
+	Attachment     int64
+	TargetID       int64
+	Dataset        string
+	Revision       string
+}
+
+func (q *Queries) WithdrawApplicationQueryApproval(ctx context.Context, arg WithdrawApplicationQueryApprovalParams) (int64, error) {
+	result, err := q.db.Exec(ctx, withdrawApplicationQueryApproval,
+		arg.Actor,
+		arg.OrganizationID,
+		arg.ProjectID,
+		arg.Attachment,
+		arg.TargetID,
+		arg.Dataset,
+		arg.Revision,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const withdrawReportingOutput = `-- name: WithdrawReportingOutput :one

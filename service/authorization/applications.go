@@ -47,7 +47,7 @@ func (r applicationRule) project() bool {
 }
 
 func (r applicationRule) repository() bool {
-	return r.needs(model.Update) || r.needs(model.ActionPublish) && r.needs(model.ActionMetadata)
+	return r.needs(model.Create) || r.needs(model.Update) || r.needs(model.ActionPublish) && r.needs(model.ActionMetadata)
 }
 func (r applicationRule) data() bool { return r.needs(model.ActionUse) || r.needs(model.ActionPreview) }
 

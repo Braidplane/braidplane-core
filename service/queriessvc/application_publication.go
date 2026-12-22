@@ -85,3 +85,66 @@ func (p ApplicationQueryApproval) matchesShape(params []*QueryParameter) bool {
 	}
 	return true
 }
+
+type reviewedQuery struct {
+	Approval ApplicationQueryApproval
+	Meaning  string
+}
+
+// Approve persists a data-owner decision on a specific application target.
+// The publication path cannot manufacture an approval from the Git definition.
+func (p ApplicationQueryApproval) Approve(ctx context.Context, r authorization.ReportingAuthority, a authorization.ApplicationAccess, def application.Definition) error {
+	denied := authorization.ErrApplicationUnavailable
+	if r.Transactions == nil || p.Shape.Query == nil || def.Metadata.Slug != a.Application.Target.Slug.String() || !slices.ContainsFunc(def.Datasets, p.Shape.SameShape) {
+		return denied
+	}
+	if _, issues := application.Validate(def); len(issues) != 0 {
+		return denied
+	}
+	return r.Transactions.RunInTx(ctx, func(child context.Context, tx postgres.DBTX) error {
+		scope, err := r.QueryApprovalScope(child, tx, a, p.Binding, model.ActionApprove)
+		if err != nil {
+			return denied
+		}
+		if _, err := p.Resolve(child, tx, a, p.Shape); err != nil {
+			return denied
+		}
+		raw, err := json.Marshal(reviewedQuery{Approval: p, Meaning: authorization.ReportingDefinition(p.Shape, def, p.QueryDigest)})
+		if err != nil || scope.ApproveQuery(child, tx, p.Shape.Slug, p.Shape.Query.Revision, a.PrincipalID, raw) != nil {
+			return denied
+		}
+		return nil
+	})
+}
+
+func WithdrawApplicationQuery(ctx context.Context, r authorization.ReportingAuthority, a authorization.ApplicationAccess, dataset, revision string) error {
+	if r.Transactions == nil {
+		return authorization.ErrApplicationUnavailable
+	}
+	return r.Transactions.RunInTx(ctx, func(child context.Context, tx postgres.DBTX) error {
+		scope, err := r.QueryApprovalScope(child, tx, a, authorization.ApplicationBinding{}, model.ActionWithdraw)
+		if err != nil || scope.WithdrawQuery(child, tx, dataset, revision, a.PrincipalID) != nil {
+			return authorization.ErrApplicationUnavailable
+		}
+		return nil
+	})
+}
+
+// ResolveApplicationDataset reads the current approval on every publication,
+// rollback and viewer revalidation. It never falls back to another policy.
+func ResolveApplicationDataset(ctx context.Context, tx postgres.DBTX, a authorization.ApplicationAccess, d application.Dataset) (authorization.ResolvedDataset, error) {
+	if d.Capture != nil {
+		return authorization.ResolveCapture(ctx, tx, a, d)
+	}
+	raw, err := authorization.StoredQueryApproval(ctx, tx, a, d)
+	var reviewed reviewedQuery
+	if err != nil || json.Unmarshal(raw, &reviewed) != nil || reviewed.Meaning == "" {
+		return authorization.ResolvedDataset{}, authorization.ErrApplicationUnavailable
+	}
+	binding, err := reviewed.Approval.Resolve(ctx, tx, a, d)
+	if err != nil {
+		return authorization.ResolvedDataset{}, authorization.ErrApplicationUnavailable
+	}
+	binding.Meaning = reviewed.Meaning
+	return binding, nil
+}

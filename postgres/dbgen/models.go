@@ -252,6 +252,20 @@ type ApplicationPublication struct {
 	RecordedAt           pgtype.Timestamptz
 }
 
+type ApplicationQueryApproval struct {
+	OrganizationID       int32
+	ProjectID            int64
+	ProjectEnvironmentID int64
+	TargetID             int64
+	Dataset              string
+	Revision             string
+	Approval             []byte
+	ApprovedBy           string
+	ApprovedAt           pgtype.Timestamptz
+	WithdrawnBy          pgtype.Text
+	WithdrawnAt          pgtype.Timestamptz
+}
+
 type ApplicationTarget struct {
 	ID                   int
 	OrganizationID       int32

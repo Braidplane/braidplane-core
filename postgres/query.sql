@@ -17552,3 +17552,49 @@ WHERE p.organization_id=sqlc.arg('organization_id') AND p.target_id=sqlc.arg('ta
  AND p.project_id=sqlc.arg('project_id') AND p.project_environment_id=sqlc.arg('attachment')
  AND p.outcome='applied' AND a.slug=sqlc.arg('slug')
 ORDER BY p.generation DESC LIMIT 1;
+
+-- name: ApplicationRepository :one
+SELECT d.id AS source_id, d.config #>> '{repository,id}' AS provider_id,
+ coalesce(p.pipeline_backend_repo,'')::text AS remote_name,
+ coalesce(p.pipeline_backend_tracked_branch,'')::text AS branch,
+ coalesce(p.pipeline_backend_pipeline_dir,'')::text AS pipeline_dir
+FROM projects p JOIN data_sources d ON d.id=p.pipeline_backend_data_source_id AND d.organization_id=p.organization_id
+WHERE p.organization_id=sqlc.arg('organization_id') AND p.id=sqlc.arg('project_id')
+ AND d.slug=sqlc.arg('source') AND d.type='github' AND d.is_active AND d.deleted_at IS NULL;
+
+-- name: RegisterApplicationTarget :one
+INSERT INTO application_targets(organization_id,project_id,project_environment_id,slug)
+SELECT pe.organization_id,pe.project_id,pe.id,sqlc.arg('app')::varchar
+FROM project_environments pe JOIN environments e ON e.id=pe.environment_id
+WHERE pe.organization_id=sqlc.arg('organization_id') AND pe.project_id=sqlc.arg('project_id')
+ AND pe.id=sqlc.arg('attachment') AND pe.environment_id=sqlc.arg('environment_id')
+ AND e.slug=sqlc.arg('environment') AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+RETURNING id;
+
+-- name: SaveApplicationQueryApproval :exec
+INSERT INTO application_query_approvals (organization_id,project_id,project_environment_id,target_id,dataset,revision,approval,approved_by)
+VALUES(sqlc.arg('organization_id'),sqlc.arg('project_id'),sqlc.arg('attachment'),sqlc.arg('target_id'),
+ sqlc.arg('dataset'),sqlc.arg('revision'),sqlc.arg('approval'),sqlc.arg('actor'));
+
+-- name: CurrentApplicationQueryApproval :one
+SELECT approval FROM application_query_approvals
+WHERE organization_id=sqlc.arg('organization_id') AND project_id=sqlc.arg('project_id')
+ AND project_environment_id=sqlc.arg('attachment') AND target_id=sqlc.arg('target_id')
+ AND dataset=sqlc.arg('dataset') AND revision=sqlc.arg('revision') AND withdrawn_at IS NULL;
+
+-- name: WithdrawApplicationQueryApproval :execrows
+UPDATE application_query_approvals SET withdrawn_by=sqlc.arg('actor')::text,withdrawn_at=clock_timestamp()
+WHERE organization_id=sqlc.arg('organization_id') AND project_id=sqlc.arg('project_id')
+ AND project_environment_id=sqlc.arg('attachment') AND target_id=sqlc.arg('target_id')
+ AND dataset=sqlc.arg('dataset') AND revision=sqlc.arg('revision') AND withdrawn_at IS NULL;
+
+-- name: ApplicationCaptureBinding :one
+SELECT p.id AS producer_id,p.spec_hash,c.policy AS capture_policy,
+ coalesce(o.id,0)::bigint AS output_id,coalesce(o.policy,''::bytea)::bytea AS output_policy
+FROM pipeline_result_policies c JOIN pipeline_specs p ON p.project_id=c.project_id AND p.slug=c.pipeline_slug
+LEFT JOIN reporting_outputs o ON o.organization_id=c.organization_id AND o.project_environment_id=c.project_environment_id
+ AND o.pipeline_spec_id=p.id AND o.slug=sqlc.arg('policy_name')::varchar
+WHERE c.organization_id=sqlc.arg('organization_id') AND c.project_id=sqlc.arg('project_id')
+ AND c.project_environment_id=sqlc.arg('attachment') AND c.pipeline_slug=sqlc.arg('producer')
+ AND p.deleted_at IS NULL AND p.sync_status='synced' AND p.spec_hash<>''
+ AND NOT EXISTS (SELECT FROM reporting_output_withdrawals w WHERE w.output_id=o.id);
