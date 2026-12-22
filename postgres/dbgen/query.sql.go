@@ -578,6 +578,44 @@ func (q *Queries) ActivateGitLabProofWebhook(ctx context.Context, arg ActivateGi
 	return i, err
 }
 
+const activeApplicationRevision = `-- name: ActiveApplicationRevision :one
+SELECT p.generation,p.revision_digest,p.snapshot FROM application_publications p
+JOIN application_targets a ON a.id=p.target_id AND a.retired_at IS NULL
+JOIN project_environments pe ON pe.id=a.project_environment_id AND pe.deleted_at IS NULL
+JOIN environments e ON e.id=pe.environment_id AND e.deleted_at IS NULL
+WHERE p.organization_id=$1 AND p.target_id=$2
+ AND p.project_id=$3 AND p.project_environment_id=$4
+ AND p.outcome='applied' AND a.slug=$5
+ORDER BY p.generation DESC LIMIT 1
+`
+
+type ActiveApplicationRevisionParams struct {
+	OrganizationID int32
+	TargetID       int64
+	ProjectID      int64
+	Attachment     int64
+	Slug           slug.Slug
+}
+
+type ActiveApplicationRevisionRow struct {
+	Generation     int64
+	RevisionDigest string
+	Snapshot       []byte
+}
+
+func (q *Queries) ActiveApplicationRevision(ctx context.Context, arg ActiveApplicationRevisionParams) (ActiveApplicationRevisionRow, error) {
+	row := q.db.QueryRow(ctx, activeApplicationRevision,
+		arg.OrganizationID,
+		arg.TargetID,
+		arg.ProjectID,
+		arg.Attachment,
+		arg.Slug,
+	)
+	var i ActiveApplicationRevisionRow
+	err := row.Scan(&i.Generation, &i.RevisionDigest, &i.Snapshot)
+	return i, err
+}
+
 const activeReportingPolicy = `-- name: ActiveReportingPolicy :one
 SELECT o.policy FROM reporting_outputs o
 WHERE o.organization_id = $1 AND o.id = $2
@@ -758,6 +796,153 @@ func (q *Queries) AppendRetainedFileChunk(ctx context.Context, arg AppendRetaine
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const applicationFamily = `-- name: ApplicationFamily :many
+SELECT a.id, a.project_environment_id, e.slug AS environment, e.id AS environment_id,
+       coalesce(p.generation,0)::bigint AS generation, coalesce(p.revision_digest,'')::text AS revision
+FROM application_targets a
+JOIN project_environments pe ON pe.id=a.project_environment_id
+JOIN environments e ON e.id=pe.environment_id
+LEFT JOIN LATERAL (
+    SELECT generation, revision_digest FROM application_publications
+    WHERE organization_id=a.organization_id AND target_id=a.id AND outcome='applied'
+    ORDER BY generation DESC LIMIT 1
+) p ON true
+WHERE a.organization_id=$1 AND a.project_id=$2
+  AND a.slug=$3 AND a.retired_at IS NULL
+ORDER BY a.id FOR UPDATE OF a
+`
+
+type ApplicationFamilyParams struct {
+	OrganizationID int32
+	ProjectID      int64
+	Slug           slug.Slug
+}
+
+type ApplicationFamilyRow struct {
+	ID                   int
+	ProjectEnvironmentID int64
+	Environment          slug.Slug
+	EnvironmentID        int
+	Generation           int64
+	Revision             string
+}
+
+func (q *Queries) ApplicationFamily(ctx context.Context, arg ApplicationFamilyParams) ([]ApplicationFamilyRow, error) {
+	rows, err := q.db.Query(ctx, applicationFamily, arg.OrganizationID, arg.ProjectID, arg.Slug)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ApplicationFamilyRow
+	for rows.Next() {
+		var i ApplicationFamilyRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectEnvironmentID,
+			&i.Environment,
+			&i.EnvironmentID,
+			&i.Generation,
+			&i.Revision,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const applicationJournal = `-- name: ApplicationJournal :many
+SELECT request_key,request_digest,actor,operation,generation,previous_digest,revision_digest,outcome,recorded_at FROM application_publications
+WHERE organization_id=$1 AND target_id=$2
+ AND project_id=$3 AND project_environment_id=$4
+ORDER BY sequence_no DESC
+`
+
+type ApplicationJournalParams struct {
+	OrganizationID int32
+	TargetID       int64
+	ProjectID      int64
+	Attachment     int64
+}
+
+type ApplicationJournalRow struct {
+	RequestKey     string
+	RequestDigest  string
+	Actor          string
+	Operation      string
+	Generation     int64
+	PreviousDigest string
+	RevisionDigest string
+	Outcome        string
+	RecordedAt     pgtype.Timestamptz
+}
+
+func (q *Queries) ApplicationJournal(ctx context.Context, arg ApplicationJournalParams) ([]ApplicationJournalRow, error) {
+	rows, err := q.db.Query(ctx, applicationJournal,
+		arg.OrganizationID,
+		arg.TargetID,
+		arg.ProjectID,
+		arg.Attachment,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ApplicationJournalRow
+	for rows.Next() {
+		var i ApplicationJournalRow
+		if err := rows.Scan(
+			&i.RequestKey,
+			&i.RequestDigest,
+			&i.Actor,
+			&i.Operation,
+			&i.Generation,
+			&i.PreviousDigest,
+			&i.RevisionDigest,
+			&i.Outcome,
+			&i.RecordedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const applicationSnapshot = `-- name: ApplicationSnapshot :one
+SELECT snapshot FROM application_publications
+WHERE organization_id=$1 AND target_id=$2
+ AND project_id=$3 AND project_environment_id=$4
+ AND generation=$5 AND outcome='applied' AND revision_digest<>''
+`
+
+type ApplicationSnapshotParams struct {
+	OrganizationID int32
+	TargetID       int64
+	ProjectID      int64
+	Attachment     int64
+	Generation     int64
+}
+
+func (q *Queries) ApplicationSnapshot(ctx context.Context, arg ApplicationSnapshotParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, applicationSnapshot,
+		arg.OrganizationID,
+		arg.TargetID,
+		arg.ProjectID,
+		arg.Attachment,
+		arg.Generation,
+	)
+	var snapshot []byte
+	err := row.Scan(&snapshot)
+	return snapshot, err
 }
 
 const approveReportingOutput = `-- name: ApproveReportingOutput :one
@@ -31519,6 +31704,22 @@ func (q *Queries) LockAccountJobs(ctx context.Context, userSlug string) ([]int, 
 	return items, nil
 }
 
+const lockApplicationProject = `-- name: LockApplicationProject :one
+SELECT id FROM projects WHERE organization_id=$1 AND id=$2 FOR UPDATE
+`
+
+type LockApplicationProjectParams struct {
+	OrganizationID int32
+	ProjectID      int
+}
+
+func (q *Queries) LockApplicationProject(ctx context.Context, arg LockApplicationProjectParams) (int, error) {
+	row := q.db.QueryRow(ctx, lockApplicationProject, arg.OrganizationID, arg.ProjectID)
+	var id int
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lockBindingEnvironmentProtection = `-- name: LockBindingEnvironmentProtection :one
 SELECT e.slug AS environment_slug, e.protected
 FROM project_environments pe
@@ -35813,6 +36014,52 @@ func (q *Queries) ReconcileRefusedValidationEmail(ctx context.Context, arg Recon
 	return active_lease_until, err
 }
 
+const recordApplicationPublication = `-- name: RecordApplicationPublication :one
+INSERT INTO application_publications (organization_id, project_id, project_environment_id, target_id,
+request_key, request_digest, actor, operation, generation, previous_digest, revision_digest, snapshot, outcome)
+VALUES ($1,$2,$3,$4,
+$5,$6,$7,$8,$9,
+$10,$11,$12,$13)
+RETURNING recorded_at
+`
+
+type RecordApplicationPublicationParams struct {
+	OrganizationID int32
+	ProjectID      int64
+	Attachment     int64
+	TargetID       int64
+	RequestKey     string
+	RequestDigest  string
+	Actor          string
+	Operation      string
+	Generation     int64
+	PreviousDigest string
+	RevisionDigest string
+	Snapshot       []byte
+	Outcome        string
+}
+
+func (q *Queries) RecordApplicationPublication(ctx context.Context, arg RecordApplicationPublicationParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, recordApplicationPublication,
+		arg.OrganizationID,
+		arg.ProjectID,
+		arg.Attachment,
+		arg.TargetID,
+		arg.RequestKey,
+		arg.RequestDigest,
+		arg.Actor,
+		arg.Operation,
+		arg.Generation,
+		arg.PreviousDigest,
+		arg.RevisionDigest,
+		arg.Snapshot,
+		arg.Outcome,
+	)
+	var recorded_at pgtype.Timestamptz
+	err := row.Scan(&recorded_at)
+	return recorded_at, err
+}
+
 const recordPipelineResult = `-- name: RecordPipelineResult :execrows
 UPDATE pipeline_results r SET manifest=jsonb_set(manifest,ARRAY[$1::text],$2::jsonb),
  payloads=CASE WHEN $3::boolean THEN jsonb_set(payloads,ARRAY[$1::text],$4::jsonb) ELSE payloads END
@@ -38392,6 +38639,26 @@ func (q *Queries) RetainedFileCapabilitiesReady(ctx context.Context) (bool, erro
 	var ready bool
 	err := row.Scan(&ready)
 	return ready, err
+}
+
+const retireApplicationTargets = `-- name: RetireApplicationTargets :execrows
+UPDATE application_targets SET retired_at=clock_timestamp()
+WHERE organization_id=$1 AND project_id=$2
+ AND slug=$3 AND retired_at IS NULL
+`
+
+type RetireApplicationTargetsParams struct {
+	OrganizationID int32
+	ProjectID      int64
+	Slug           slug.Slug
+}
+
+func (q *Queries) RetireApplicationTargets(ctx context.Context, arg RetireApplicationTargetsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, retireApplicationTargets, arg.OrganizationID, arg.ProjectID, arg.Slug)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const retireDataSourceProofTargets = `-- name: RetireDataSourceProofTargets :exec

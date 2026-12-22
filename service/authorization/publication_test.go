@@ -1,0 +1,96 @@
+package authorization
+
+import (
+	"context"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/Braidplane/braidplane-core/pkg/application"
+	"github.com/Braidplane/braidplane-core/pkg/testutil"
+	"github.com/Braidplane/braidplane-core/postgres"
+)
+
+func TestPublicationReviewedFiles(t *testing.T) {
+	raw, err := os.ReadFile("../../pkg/application/testdata/vending.yaml")
+	require.NoError(t, err)
+	prefix, rest, ok := strings.Cut(string(raw), "datasets:")
+	require.True(t, ok)
+	root := "applications/sales/"
+	g := GitSelection{Repository: "datasources:4", Branch: "main", Commit: strings.Repeat("a", 40), Manifest: root + "application.yaml"}
+	datasets, suffix, ok := strings.Cut(rest, "metrics:")
+	require.True(t, ok)
+	tree := ReviewedTree{
+		GitSelection: g, ApprovedCommit: g.Commit, ReviewID: "review", Protected: true, Head: g.Commit,
+		Files: application.Snapshot{g.Manifest: {Data: []byte(prefix + "datasets: [{file: sources.yaml}]\nmetrics:" + suffix)}, root + "sources.yaml": {Data: []byte("datasets:" + datasets)}},
+	}
+	a := appPlan()
+	a.Repository.ID = g.Repository
+	a.Application.Target.Slug = "vending"
+	r := PublicationAuthority{
+		Review: func(context.Context, ApplicationAccess, GitSelection) (ReviewedTree, error) { return tree, nil },
+		Paths:  func(context.Context, ApplicationAccess, *PublishedRevision, PublishedRevision) error { return nil },
+	}
+	compile := func() (*PublishedRevision, error) { return r.compile(t.Context(), a, g, nil) }
+	original, err := compile()
+	require.NoError(t, err)
+	require.Len(t, original.Files, 2)
+	tree.Files[root+"sources.yaml"] = application.File{Data: []byte("datasets:" + datasets + "\n")}
+	next, err := compile()
+	require.NoError(t, err)
+	require.Equal(t, original.Digest, next.Digest)
+	require.NotEqual(t, original.Identity(), next.Identity())
+	original.Bindings = []ResolvedDataset{{}}
+	next.Bindings = []ResolvedDataset{{}}
+	next.Definition.Pages[0].Layout[0].Width--
+	table := next.Definition.Pages[0].Components[4].Table
+	table.Export = true
+	table.Columns[0].Export = true
+	changes := comparePublication(original, next)
+	require.Len(t, changes, 3)
+	require.Equal(t, "Layout", changes[0].Area)
+	require.Equal(t, "detail.revenue", changes[1].After)
+	require.Equal(t, "Compatible", changes[2].After)
+	tree.ApprovedCommit = strings.Repeat("b", 40)
+	_, err = compile()
+	require.Error(t, err)
+	tree.ApprovedCommit = g.Commit
+	tree.Files["applications/other/application.yaml"] = application.File{Data: raw}
+	_, err = compile()
+	require.Error(t, err)
+	delete(tree.Files, "applications/other/application.yaml")
+	delete(tree.Files, root+"sources.yaml")
+	_, err = compile()
+	require.Error(t, err)
+}
+
+func TestPublicationIndependentConfirmation(t *testing.T) {
+	a := appPlan()
+	a.Operation = unpublish
+	a.Source = SourceDelegatedUser
+	browser := a
+	browser.Source = SourceSession
+	expires := time.Now().Add(time.Minute)
+	consumed := 0
+	r := PublicationAuthority{
+		ReportingAuthority: ReportingAuthority{Transactions: testutil.FakeTransactionManager{}, Permissions: appPolicy(t, map[string][]string{"primary": {"*:*"}})},
+		Consume:            func(context.Context, postgres.DBTX, ApplicationAccess, string) error { consumed++; return nil },
+	}
+	confirm := func() bool {
+		return r.confirm(t.Context(), nil, a, PublicationCandidate{Confirmation: "digest"}, publicationState{})
+	}
+	require.False(t, confirm())
+	r.Browser = func(context.Context, postgres.DBTX, string) (context.Context, ApplicationAccess, time.Time, error) {
+		return t.Context(), browser, expires, nil
+	}
+	require.True(t, confirm())
+	browser.PrincipalID = "member:2"
+	require.False(t, confirm())
+	browser.PrincipalID = a.PrincipalID
+	expires = time.Now().Add(-time.Minute)
+	require.False(t, confirm())
+	require.Equal(t, 1, consumed)
+}

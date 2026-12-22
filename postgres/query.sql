@@ -17499,3 +17499,56 @@ WHERE t.org=sqlc.arg('org') AND t.project=sqlc.arg('project')
  AND r.run_slug=sqlc.arg('attempt') AND r.state IN ('available','staging','failed','unavailable','no_op')
  AND (r.expires_at IS NULL OR r.expires_at>clock_timestamp())
 FOR SHARE OF r;
+
+-- name: LockApplicationProject :one
+SELECT id FROM projects WHERE organization_id=sqlc.arg('organization_id') AND id=sqlc.arg('project_id') FOR UPDATE;
+
+-- name: ApplicationFamily :many
+SELECT a.id, a.project_environment_id, e.slug AS environment, e.id AS environment_id,
+       coalesce(p.generation,0)::bigint AS generation, coalesce(p.revision_digest,'')::text AS revision
+FROM application_targets a
+JOIN project_environments pe ON pe.id=a.project_environment_id
+JOIN environments e ON e.id=pe.environment_id
+LEFT JOIN LATERAL (
+    SELECT generation, revision_digest FROM application_publications
+    WHERE organization_id=a.organization_id AND target_id=a.id AND outcome='applied'
+    ORDER BY generation DESC LIMIT 1
+) p ON true
+WHERE a.organization_id=sqlc.arg('organization_id') AND a.project_id=sqlc.arg('project_id')
+  AND a.slug=sqlc.arg('slug') AND a.retired_at IS NULL
+ORDER BY a.id FOR UPDATE OF a;
+
+-- name: ApplicationJournal :many
+SELECT request_key,request_digest,actor,operation,generation,previous_digest,revision_digest,outcome,recorded_at FROM application_publications
+WHERE organization_id=sqlc.arg('organization_id') AND target_id=sqlc.arg('target_id')
+ AND project_id=sqlc.arg('project_id') AND project_environment_id=sqlc.arg('attachment')
+ORDER BY sequence_no DESC;
+
+-- name: RecordApplicationPublication :one
+INSERT INTO application_publications (organization_id, project_id, project_environment_id, target_id,
+request_key, request_digest, actor, operation, generation, previous_digest, revision_digest, snapshot, outcome)
+VALUES (sqlc.arg('organization_id'),sqlc.arg('project_id'),sqlc.arg('attachment'),sqlc.arg('target_id'),
+sqlc.arg('request_key'),sqlc.arg('request_digest'),sqlc.arg('actor'),sqlc.arg('operation'),sqlc.arg('generation'),
+sqlc.arg('previous_digest'),sqlc.arg('revision_digest'),sqlc.arg('snapshot'),sqlc.arg('outcome'))
+RETURNING recorded_at;
+
+-- name: RetireApplicationTargets :execrows
+UPDATE application_targets SET retired_at=clock_timestamp()
+WHERE organization_id=sqlc.arg('organization_id') AND project_id=sqlc.arg('project_id')
+ AND slug=sqlc.arg('slug') AND retired_at IS NULL;
+
+-- name: ApplicationSnapshot :one
+SELECT snapshot FROM application_publications
+WHERE organization_id=sqlc.arg('organization_id') AND target_id=sqlc.arg('target_id')
+ AND project_id=sqlc.arg('project_id') AND project_environment_id=sqlc.arg('attachment')
+ AND generation=sqlc.arg('generation') AND outcome='applied' AND revision_digest<>'';
+
+-- name: ActiveApplicationRevision :one
+SELECT p.generation,p.revision_digest,p.snapshot FROM application_publications p
+JOIN application_targets a ON a.id=p.target_id AND a.retired_at IS NULL
+JOIN project_environments pe ON pe.id=a.project_environment_id AND pe.deleted_at IS NULL
+JOIN environments e ON e.id=pe.environment_id AND e.deleted_at IS NULL
+WHERE p.organization_id=sqlc.arg('organization_id') AND p.target_id=sqlc.arg('target_id')
+ AND p.project_id=sqlc.arg('project_id') AND p.project_environment_id=sqlc.arg('attachment')
+ AND p.outcome='applied' AND a.slug=sqlc.arg('slug')
+ORDER BY p.generation DESC LIMIT 1;

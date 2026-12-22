@@ -166,6 +166,10 @@ func (a ApplicationAccess) walk(visit func(Input) bool) error {
 type applicationCheck func(ApplicationTarget, string, model.Resource, model.Action) bool
 
 func (a ApplicationAccess) walkSelection(visit func(Input) bool, approved func(int, applicationCheck) bool) error {
+	return a.walkResources(visit, approved, false)
+}
+
+func (a ApplicationAccess) walkResources(visit func(Input) bool, approved func(int, applicationCheck) bool, targetOnly bool) error {
 	rule, ok := applicationRules[a.Operation]
 	if !ok || a.Organization == "" || a.User == "" || a.OrganizationID == "" || !strings.HasPrefix(a.PrincipalID, "member:") ||
 		!strings.HasPrefix(a.Project.ID, "projects:") || (!rule.needs(model.Create) && a.EnvironmentID == "") {
@@ -236,7 +240,7 @@ func (a ApplicationAccess) walkSelection(visit func(Input) bool, approved func(i
 	}
 	metadata := rule.needs(model.ActionMetadata)
 	data := rule.data()
-	if !metadata && !data {
+	if targetOnly || !metadata && !data {
 		return nil
 	}
 	if len(a.Live)+len(a.Attempts) == 0 {

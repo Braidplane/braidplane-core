@@ -1,0 +1,261 @@
+package e2e
+
+import (
+	"context"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/Braidplane/braidplane-core/pkg/application"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
+	"github.com/Braidplane/braidplane-core/postgres"
+	repository "github.com/Braidplane/braidplane-core/postgres/authorization"
+	auth "github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/stretchr/testify/require"
+)
+
+func TestApplicationPublication(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires disposable PostgreSQL")
+	}
+	db := e2edb.OpenIsolatedPostgresPool(t, "application publication")
+	ctx := t.Context()
+	exec := func(sql string) { t.Helper(); _, err := db.Exec(ctx, sql); require.NoError(t, err) }
+	exec(`
+INSERT INTO organizations (id,slug,name) VALUES (10,'first','First');
+INSERT INTO projects (id,organization_id,slug,name) VALUES (11,10,'billing','Billing'),(21,10,'other','Other');
+INSERT INTO environments (id,organization_id,slug,name) VALUES (12,10,'qa','QA'),(22,10,'dev','Dev');
+INSERT INTO project_environments (id,organization_id,project_id,environment_id) VALUES (13,10,11,12),(23,10,11,22),(24,10,21,12);
+INSERT INTO application_targets (id,organization_id,project_id,project_environment_id,slug) OVERRIDING SYSTEM VALUE VALUES (14,10,11,13,'vending'),(25,10,11,23,'vending'),(26,10,21,24,'vending');
+INSERT INTO users (id,slug,email,role,verified_at) VALUES (40,'owner','owner@example.test','user',now());
+INSERT INTO roles (id,organization_id,slug,name) VALUES (41,10,'publisher','Publisher');
+INSERT INTO organization_members (id,organization_id,user_id,role_id) VALUES (43,10,40,41);
+INSERT INTO permissions (resource,action) VALUES ('applications','view'),('reporting_outputs','approve'),('reporting_outputs','withdraw'),('pipelines','read'),('queries','execute'),('applications','metadata'),('applications','publish'),('applications','retire'),('projects','read'),('environments','read'),('datasources','read'),('queries','read') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 41,id FROM permissions;
+INSERT INTO credentials (id,organization_id,slug,kind,credential_type,status) VALUES (15,10,'key','static_secret','postgres','active');
+INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config,is_active) VALUES (16,10,15,'north','DB','postgres','{}',true),(18,10,15,'git','Git','git','{}',true);
+INSERT INTO queries (id,data_source_id,slug,name,data) VALUES (17,16,'daily-sales','Orders','{}');
+`)
+	txm := postgres.NewTransactionManager(db)
+	policy, err := auth.New(nil, func(ctx context.Context, org, user, key slug.Slug, target model.AuthorizationTarget) (model.AuthorizationFacts, error) {
+		return postgres.InRead(ctx, txm, func(ctx context.Context, tx postgres.DBTX) (model.AuthorizationFacts, error) {
+			return repository.Resolve(ctx, tx, org, user, key, target)
+		})
+	})
+	require.NoError(t, err)
+	r := auth.ReportingAuthority{Transactions: txm, Permissions: policy}
+	target := func(kind, id string, name slug.Slug) auth.ApplicationTarget {
+		v := model.AuthorizationTarget{Kind: kind, Slug: name}
+		switch kind {
+		case "project_environments", "applications", "runs":
+			v.EnvironmentSlug = "qa"
+			v.ProjectSlug = "billing"
+		case "pipelines":
+			v.ProjectSlug = "billing"
+		case "queries":
+			v.DataSourceSlug = "north"
+		}
+		return auth.ApplicationTarget{ID: kind + ":" + id, Target: v}
+	}
+	a := auth.ApplicationAccess{
+		Organization: "first", OrganizationID: "10", PrincipalID: "member:43", User: "owner", Source: auth.SourceSession,
+		Project: target("projects", "11", "billing"), Environment: target("project_environments", "13", ""), EnvironmentID: "12", Application: target("applications", "14", "vending"),
+	}
+	a.Operation = "publishApplication"
+	a.Repository = target("datasources", "18", "git")
+	b, err := os.ReadFile("../../../pkg/application/testdata/vending.yaml")
+	require.NoError(t, err)
+	q := auth.PublicationRequest{Key: "first", Git: auth.GitSelection{Repository: a.Repository.ID, Branch: "main", Commit: strings.Repeat("a", 40), Manifest: "applications/vending/application.yaml"}}
+	reviewed, move := true, false
+	queryDigest := strings.Repeat("c", 64)
+	svc := auth.PublicationAuthority{
+		ReportingAuthority: r,
+		Review: func(_ context.Context, _ auth.ApplicationAccess, g auth.GitSelection) (auth.ReviewedTree, error) {
+			head := strings.Repeat("f", 40)
+			parents := map[string][]string{}
+			if reviewed {
+				parents[head] = []string{g.Commit}
+			}
+			return auth.ReviewedTree{GitSelection: g, ApprovedCommit: g.Commit, Head: head, ReviewID: "review", Protected: true, Parents: parents, Files: application.Snapshot{g.Manifest: {Data: b}}}, nil
+		},
+		Paths: func(_ context.Context, _ auth.ApplicationAccess, prior *auth.PublishedRevision, next auth.PublishedRevision) error {
+			if prior != nil && prior.Manifest != next.Manifest && !move {
+				return auth.ErrApplicationUnavailable
+			}
+			return nil
+		},
+		Resolve: func(_ context.Context, _ postgres.DBTX, _ auth.ApplicationAccess, d application.Dataset) (auth.ResolvedDataset, error) {
+			return auth.ResolvedDataset{Live: auth.ApplicationBinding{Source: target("datasources", "16", "north"), Query: target("queries", "17", "daily-sales")}, Shape: d, Revision: "r1", QueryDigest: queryDigest, ConfigDigest: strings.Repeat("d", 64)}, nil
+		},
+		Consume: func(context.Context, postgres.DBTX, auth.ApplicationAccess, string) error { return nil },
+	}
+	compare := func(a auth.ApplicationAccess, q auth.PublicationRequest) auth.PublicationCandidate {
+		t.Helper()
+		c, err := svc.Compare(ctx, a, q)
+		require.NoError(t, err)
+		return c
+	}
+	apply := func(a auth.ApplicationAccess, q auth.PublicationRequest) auth.PublicationReceipt {
+		t.Helper()
+		c := compare(a, q)
+		e, err := svc.Apply(ctx, a, q, c.Confirmation)
+		require.NoError(t, err)
+		require.Equal(t, "applied", e.Outcome)
+		return e
+	}
+	c := compare(a, q)
+	reviewed = false
+	_, err = svc.Compare(ctx, a, q)
+	require.Error(t, err)
+	reviewed = true
+	rival := q
+	rival.Key = "rival"
+	rc := compare(a, rival)
+	type result struct {
+		e            auth.PublicationReceipt
+		err          error
+		q            auth.PublicationRequest
+		confirmation string
+	}
+	results := make(chan result, 2)
+	submit := func(req auth.PublicationRequest, confirmation string) {
+		e, err := svc.Apply(ctx, a, req, confirmation)
+		results <- result{e, err, req, confirmation}
+	}
+	go submit(q, c.Confirmation)
+	go submit(rival, rc.Confirmation)
+	winner, loser := <-results, <-results
+	require.NoError(t, winner.err)
+	require.NoError(t, loser.err)
+	if winner.e.Outcome != "applied" {
+		winner, loser = loser, winner
+	}
+	require.Equal(t, "applied", winner.e.Outcome)
+	require.Equal(t, "conflict", loser.e.Outcome)
+	db.Reset()
+	svc.Transactions = postgres.NewTransactionManager(db)
+	recovered, err := svc.Apply(ctx, a, winner.q, winner.confirmation)
+	require.NoError(t, err)
+	require.Equal(t, winner.e, recovered)
+	changed := winner.q
+	changed.Expected++
+	_, err = svc.Apply(ctx, a, changed, winner.confirmation)
+	require.Error(t, err)
+	require.NoError(t, svc.Current(ctx, a, 1, winner.e.Revision))
+	viewer := a
+	viewer.Operation = "openApplication"
+	generation, active, err := svc.Active(ctx, viewer)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, generation)
+	require.Equal(t, winner.e.Revision, active.Identity())
+	dev := a
+	dev.Application = target("applications", "25", "vending")
+	dev.Application.Target.EnvironmentSlug = "dev"
+	dev.Environment = target("project_environments", "23", "")
+	dev.Environment.Target.EnvironmentSlug = "dev"
+	dev.EnvironmentID = "22"
+	other := a
+	other.Project = target("projects", "21", "other")
+	other.Application = target("applications", "26", "vending")
+	other.Application.Target.ProjectSlug = "other"
+	other.Environment = target("project_environments", "24", "")
+	other.Environment.Target.ProjectSlug = "other"
+	for _, isolated := range []auth.ApplicationAccess{dev, other} {
+		h, err := svc.History(ctx, isolated)
+		require.NoError(t, err)
+		require.Empty(t, h)
+		require.Error(t, svc.Current(ctx, isolated, 1, winner.e.Revision))
+	}
+	apply(dev, q)
+	q.Key = "move"
+	q.Expected = 1
+	q.Git.Manifest = "applications/finance/vending/application.yaml"
+	q.Git.Commit = strings.Repeat("b", 40)
+	_, err = svc.Compare(ctx, a, q)
+	require.Error(t, err)
+	move = true
+	second := apply(a, q)
+	require.NotEqual(t, winner.e.Revision, second.Revision)
+	a.Operation = "rollbackApplication"
+	back := auth.PublicationRequest{Key: "rollback", Expected: 2, Rollback: 1}
+	prior := compare(a, back)
+	queryDigest = strings.Repeat("e", 64)
+	failed, err := svc.Apply(ctx, a, back, prior.Confirmation)
+	require.NoError(t, err)
+	require.Equal(t, "invalid", failed.Outcome)
+	require.Error(t, svc.Current(ctx, a, 2, second.Revision))
+	queryDigest = strings.Repeat("c", 64)
+	require.NoError(t, svc.Current(ctx, a, 2, second.Revision))
+	back.Key = "retry"
+	restored := apply(a, back)
+	require.Equal(t, winner.e.Revision, restored.Revision)
+	require.EqualValues(t, 3, restored.Generation)
+	t.Run("reporting approval", func(t *testing.T) {
+		exec(`INSERT INTO pipeline_specs (id,project_id,slug,spec_jsonb,source_path,source_ref,last_applied_commit)
+ VALUES (28,21,'settlement','{}','daily.json','main','commit');`)
+		data, err := os.ReadFile("../../../pkg/application/testdata/settlement.yaml")
+		require.NoError(t, err)
+		original := b
+		defer func() { b = original }()
+		b = []byte(strings.Replace(strings.Replace(string(data), "slug: settlement", "slug: vending", 1), "revision: r1", "revision: r1, policy_ref: daily-v1", 1))
+		doc, err := application.Open(application.Snapshot{q.Git.Manifest: {Data: b}}, q.Git.Manifest)
+		require.NoError(t, err)
+		require.Empty(t, doc.Diagnostics())
+		d := doc.Definition.Datasets[0]
+		content := strings.Repeat("9", 64)
+		producer := target("pipelines", "28", "settlement")
+		producer.Target.ProjectSlug = "other"
+		p := auth.ReportingPolicy{
+			Name: "daily-v1", Producer: producer, Definition: auth.ReportingDefinition(d, doc.Definition, content),
+			Sources:    []auth.ApplicationTarget{target("datasources", "16", "north")},
+			Set:        application.ResultSet{Slug: "review", Revision: "r1", MaxRows: 20, MaxBytes: 2048, Outputs: []application.Output{{Slug: "lines", Grain: d.Grain, Fields: d.Fields, Keys: d.Keys}}},
+			Projection: auth.ReportingProjection{RowField: "line", Allowed: []string{"example"}, Detail: []string{"difference"}},
+		}
+		output, err := r.Approve(ctx, other, p)
+		require.NoError(t, err)
+		capture := svc
+		capture.Resolve = func(context.Context, postgres.DBTX, auth.ApplicationAccess, application.Dataset) (auth.ResolvedDataset, error) {
+			return auth.ResolvedDataset{Producer: producer, Output: output, Contract: p.Set, Content: content}, nil
+		}
+		request := auth.PublicationRequest{Key: "policy", Git: q.Git}
+		c, err := capture.Compare(ctx, other, request)
+		require.NoError(t, err)
+		before := b
+		b = []byte(strings.ReplaceAll(string(b), "matched", "revised"))
+		changedDoc, err := application.Open(application.Snapshot{q.Git.Manifest: {Data: b}}, q.Git.Manifest)
+		require.NoError(t, err)
+		require.Empty(t, changedDoc.Diagnostics())
+		_, err = capture.Compare(ctx, other, request)
+		require.Error(t, err)
+		b = before
+		require.NoError(t, r.Withdraw(ctx, other, output))
+		e, err := capture.Apply(ctx, other, request, c.Confirmation)
+		require.NoError(t, err)
+		require.Equal(t, "invalid", e.Outcome)
+	})
+	exec("UPDATE queries SET deleted_at=now() WHERE id=17")
+	require.Error(t, svc.Current(ctx, a, 3, restored.Revision))
+	a.Operation = "unpublishApplication"
+	apply(a, auth.PublicationRequest{Key: "remove", Expected: 3})
+	a.Operation = "retireApplication"
+	end := auth.PublicationRequest{Key: "retire", Expected: 4}
+	_, err = svc.Compare(ctx, a, end)
+	require.Error(t, err)
+	dev.Operation = "unpublishApplication"
+	apply(dev, auth.PublicationRequest{Key: "remove", Expected: 1})
+	final := compare(a, end)
+	e, err := svc.Apply(ctx, a, end, final.Confirmation)
+	require.NoError(t, err)
+	require.Equal(t, "applied", e.Outcome)
+	again, err := svc.Apply(ctx, a, end, final.Confirmation)
+	require.NoError(t, err)
+	require.Equal(t, e, again)
+	h, err := svc.History(ctx, other)
+	require.NoError(t, err)
+	require.Len(t, h, 1)
+	require.Equal(t, "invalid", h[0].Outcome)
+	_, err = db.Exec(ctx, "UPDATE application_publications SET outcome='changed'")
+	require.Error(t, err)
+}
