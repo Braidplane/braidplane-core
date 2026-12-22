@@ -143,7 +143,10 @@ func TestRefSyncWriteFailuresDoNotPublishEvents(t *testing.T) {
 	ctx := t.Context()
 	actor := model.UserEventActor("alice")
 	const pipeline = defaultTestPipelineSlug
-	for _, plan := range []*pipelinespec.Pipeline{newPipelineWithLogicalRef("new-ref"), spec, {Metadata: spec.Metadata}} {
+	created, createErr := svc.SyncPipelineDataSourceRefs(ctx, "acme", "ops", newPipelineWithLogicalRef("new-ref"), actor)
+	require.Nil(t, created)
+	require.ErrorIs(t, createErr, failure)
+	for _, plan := range []*pipelinespec.Pipeline{spec, {Metadata: spec.Metadata}} {
 		result, err := svc.ReconcilePipelineDataSourceRefs(ctx, "acme", "ops", plan, actor)
 		require.Nil(t, result)
 		require.ErrorIs(t, err, failure)
@@ -169,7 +172,11 @@ func TestRefSyncRequiresAuditForEachChange(t *testing.T) {
 	t.Parallel()
 	failure := xerror.Unexpected().Detail("audit unavailable")
 	_, spec := expansionFixture()
-	for _, plan := range []*pipelinespec.Pipeline{newPipelineWithLogicalRef("new-ref"), spec, {Metadata: spec.Metadata}} {
+	createSvc := New(testutil.FakeTransactionManager{}, newFakeDataSourceRefsRepository(testServiceConfig{}), &fakeDataSourcesService{}, eventtest.NewProducer(failingEventRecorder{err: failure}))
+	created, err := createSvc.SyncPipelineDataSourceRefs(t.Context(), "acme", "ops", newPipelineWithLogicalRef("new-ref"), model.UserEventActor("alice"))
+	require.Nil(t, created)
+	require.ErrorIs(t, err, failure)
+	for _, plan := range []*pipelinespec.Pipeline{spec, {Metadata: spec.Metadata}} {
 		repo, _ := expansionFixture()
 		svc := New(testutil.FakeTransactionManager{}, repo, &fakeDataSourcesService{}, eventtest.NewProducer(failingEventRecorder{err: failure}))
 		result, err := svc.ReconcilePipelineDataSourceRefs(t.Context(), "acme", "ops", plan, model.UserEventActor("alice"))
