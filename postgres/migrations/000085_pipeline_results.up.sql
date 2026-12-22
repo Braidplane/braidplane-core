@@ -79,3 +79,19 @@ CREATE VIEW pipeline_result_targets AS
  JOIN projects p ON p.id=pe.project_id JOIN environments e ON e.id=pe.environment_id
  JOIN pipeline_specs s ON s.project_id=p.id
  WHERE s.deleted_at IS NULL AND pe.deleted_at IS NULL AND e.deleted_at IS NULL;
+
+-- Policies and results refer to existing pipelines and runs. Those owners
+-- reserve the slugs. A reference cannot move to another scope or identity.
+CREATE TRIGGER immutable_resource_slug
+AFTER UPDATE OF organization_id, project_id, project_environment_id, pipeline_slug
+ON pipeline_result_policies FOR EACH ROW
+WHEN ((OLD.organization_id, OLD.project_id, OLD.project_environment_id, OLD.pipeline_slug)
+    IS DISTINCT FROM (NEW.organization_id, NEW.project_id, NEW.project_environment_id, NEW.pipeline_slug))
+EXECUTE FUNCTION braidplane_admin.reject_resource_rename();
+
+CREATE TRIGGER immutable_resource_slug
+AFTER UPDATE OF organization_id, project_id, project_environment_id, pipeline_slug, run_slug
+ON pipeline_results FOR EACH ROW
+WHEN ((OLD.organization_id, OLD.project_id, OLD.project_environment_id, OLD.pipeline_slug, OLD.run_slug)
+    IS DISTINCT FROM (NEW.organization_id, NEW.project_id, NEW.project_environment_id, NEW.pipeline_slug, NEW.run_slug))
+EXECUTE FUNCTION braidplane_admin.reject_resource_rename();

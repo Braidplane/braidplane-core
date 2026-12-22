@@ -17,12 +17,12 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
-	"github.com/Braidplane/braidplane-core/pkg/depsports"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/must"
 	run "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	"github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/testutil/tenantfixture"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 	"github.com/Braidplane/braidplane-core/service/authorization"
@@ -76,7 +76,14 @@ func TestCapturedResult(t *testing.T) {
 	project := defaultProjectSlug
 	env := seedCompletionSource(t, pool, org, project, "prod", "report")
 	txm := postgres.NewTransactionManager(pool)
-	db, err := pg.New(transportsecurity.WithPlaintext(ctx), pg.Config{Host: "localhost", Port: depsports.PostgresConnectorPort(), Database: "braidplane", SSLMode: "disable", User: "postgres", Password: "postgres", AllowPrivateHosts: true, ConnectTimeout: 5})
+	// The pipeline shard provides PostgreSQL but no dedicated connector server.
+	// Keep the receipt and reporting tables outside the Core database.
+	destination := tenantfixture.OpenDatabase(t).Config().ConnConfig
+	db, err := pg.New(transportsecurity.WithPlaintext(ctx), pg.Config{
+		Host: destination.Host, Port: int(destination.Port), Database: destination.Database,
+		User: destination.User, Password: destination.Password, SSLMode: "disable",
+		AllowPrivateHosts: true, ConnectTimeout: 5,
+	})
 	require.NoError(t, err)
 	defer func() { require.NoError(t, db.Close()) }()
 	table := fmt.Sprintf("report_%d", time.Now().UnixNano())
