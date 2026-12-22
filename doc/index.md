@@ -52,6 +52,7 @@ Public user guides live under `docs-public/` with separate MkDocs navigation.
 - [Delegated provider calls](DELEGATED_PROVIDER_CALLS.md)
 - [Pipeline proposal authority](PROPOSAL_AUTHORITY.md)
 - [Pipeline run progress](PIPELINE_RUN_PROGRESS.md)
+- [PostgreSQL pipeline result capture](PIPELINE_RESULT_CAPTURE.md)
 - [Pipeline sink recovery](PIPELINE_SINK_RECOVERY.md)
 - [Public entrypoint preparation review](PUBLIC_ENTRYPOINT_REVIEW.md)
 - [Community core validation](QUALITY_GATES.md)

@@ -241,3 +241,16 @@ func TestApplicationScopesStayOutOfConsent(t *testing.T) {
 		require.NotEqual(t, key, delegationScopeKey(SourceDelegatedUser, id, op))
 	}
 }
+
+func TestResultManagementRequiresEveryUpdate(t *testing.T) {
+	m := ResultManager{Access: appPlan(), Pipeline: appTarget("pipelines", "load")}
+	grants := []string{"projects:update", "environments:update", "pipelines:update"}
+	policy := func(v []string) Service { return appPolicy(t, map[string][]string{"primary": v}) }
+	require.NoError(t, m.Check(t.Context(), policy(grants)))
+	for i := range grants {
+		partial := append([]string{}, grants[:i]...)
+		require.Error(t, m.Check(t.Context(), policy(append(partial, grants[i+1:]...))))
+	}
+	m.Access.Environment.Target.ProjectSlug = "other"
+	require.Error(t, m.Check(t.Context(), policy(grants)))
+}

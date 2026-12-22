@@ -165,6 +165,11 @@ type SinkRuntime interface {
 
 // SinkRuntimeInput contains the resolved output passed to sink runtime.
 type SinkRuntimeInput struct {
+	ResultVersion          int64
+	ResultPlan             string
+	ResultOperations       map[slug.Slug]contractplan.Operation
+	ResultTargets          []deploymentplan.Target
+	ResultPostgres         bool
 	ArtifactDelivery       bool
 	RunSource              pipelinerun.RunSourceSummary
 	OperationRevision      string
@@ -2210,7 +2215,7 @@ func (r *Runner) Run(
 			sinkDSSlug := sinkDataSourceSlugForStep(step)
 			var operationSnapshot *contractplan.OperationContent
 			var operationRevision, bindingRevision string
-			if step.Sink.ArtifactDelivery && deployment != nil {
+			if deployment != nil {
 				for _, target := range deployment.Targets {
 					if target.Step == step.Slug && target.Role == "sink" && target.DataSource == sinkDSSlug {
 						bindingRevision = target.BindingRevision
@@ -2310,6 +2315,7 @@ func (r *Runner) Run(
 					}
 					if execErr == nil {
 						sinkRuntimeInput = &SinkRuntimeInput{
+							ResultVersion: req.PipelineVersionID, ResultPlan: req.CompiledPlanDigest, ResultOperations: operations, ResultPostgres: sinkDataSourceType == model.DataSourceTypePostgres,
 							ArtifactDelivery:       step.Sink.ArtifactDelivery,
 							RunSource:              req.Source,
 							OperationRevision:      operationRevision,
@@ -2336,6 +2342,9 @@ func (r *Runner) Run(
 							IdempotencyClass:       idempotencyClass,
 							IdempotencyKey:         idempotencyKey,
 							EmptyInputPolicy:       step.Sink.EmptyInputPolicy,
+						}
+						if deployment != nil {
+							sinkRuntimeInput.ResultTargets = deployment.Targets
 						}
 						if req.capture != nil {
 							execErr = checkCaptureDispatch(ctx)
