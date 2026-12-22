@@ -7,11 +7,11 @@ import (
 	"strings"
 )
 
-const _ActionName = "unknowncreatedeleterestorepurgereadupdateexecutemetadatapreviewproposepublishviewuseexportretire"
+const _ActionName = "unknowncreatedeleterestorepurgereadupdateexecutemetadatapreviewproposepublishviewuseexportretireapprovewithdrawsummarydetailstatus"
 
-var _ActionIndex = [...]uint8{0, 7, 13, 19, 26, 31, 35, 41, 48, 56, 63, 70, 77, 81, 84, 90, 96}
+var _ActionIndex = [...]uint8{0, 7, 13, 19, 26, 31, 35, 41, 48, 56, 63, 70, 77, 81, 84, 90, 96, 103, 111, 118, 124, 130}
 
-const _ActionLowerName = "unknowncreatedeleterestorepurgereadupdateexecutemetadatapreviewproposepublishviewuseexportretire"
+const _ActionLowerName = "unknowncreatedeleterestorepurgereadupdateexecutemetadatapreviewproposepublishviewuseexportretireapprovewithdrawsummarydetailstatus"
 
 func (i Action) String() string {
 	if i < 0 || i >= Action(len(_ActionIndex)-1) {
@@ -40,43 +40,58 @@ func _ActionNoOp() {
 	_ = x[ActionUse-(13)]
 	_ = x[ActionExport-(14)]
 	_ = x[ActionRetire-(15)]
+	_ = x[ActionApprove-(16)]
+	_ = x[ActionWithdraw-(17)]
+	_ = x[ActionSummary-(18)]
+	_ = x[ActionDetail-(19)]
+	_ = x[ActionStatus-(20)]
 }
 
-var _ActionValues = []Action{ActionUnknown, ActionCreate, ActionDelete, ActionRestore, ActionPurge, ActionRead, ActionUpdate, ActionExecute, ActionMetadata, ActionPreview, ActionPropose, ActionPublish, ActionView, ActionUse, ActionExport, ActionRetire}
+var _ActionValues = []Action{ActionUnknown, ActionCreate, ActionDelete, ActionRestore, ActionPurge, ActionRead, ActionUpdate, ActionExecute, ActionMetadata, ActionPreview, ActionPropose, ActionPublish, ActionView, ActionUse, ActionExport, ActionRetire, ActionApprove, ActionWithdraw, ActionSummary, ActionDetail, ActionStatus}
 
 var _ActionNameToValueMap = map[string]Action{
-	_ActionName[0:7]:        ActionUnknown,
-	_ActionLowerName[0:7]:   ActionUnknown,
-	_ActionName[7:13]:       ActionCreate,
-	_ActionLowerName[7:13]:  ActionCreate,
-	_ActionName[13:19]:      ActionDelete,
-	_ActionLowerName[13:19]: ActionDelete,
-	_ActionName[19:26]:      ActionRestore,
-	_ActionLowerName[19:26]: ActionRestore,
-	_ActionName[26:31]:      ActionPurge,
-	_ActionLowerName[26:31]: ActionPurge,
-	_ActionName[31:35]:      ActionRead,
-	_ActionLowerName[31:35]: ActionRead,
-	_ActionName[35:41]:      ActionUpdate,
-	_ActionLowerName[35:41]: ActionUpdate,
-	_ActionName[41:48]:      ActionExecute,
-	_ActionLowerName[41:48]: ActionExecute,
-	_ActionName[48:56]:      ActionMetadata,
-	_ActionLowerName[48:56]: ActionMetadata,
-	_ActionName[56:63]:      ActionPreview,
-	_ActionLowerName[56:63]: ActionPreview,
-	_ActionName[63:70]:      ActionPropose,
-	_ActionLowerName[63:70]: ActionPropose,
-	_ActionName[70:77]:      ActionPublish,
-	_ActionLowerName[70:77]: ActionPublish,
-	_ActionName[77:81]:      ActionView,
-	_ActionLowerName[77:81]: ActionView,
-	_ActionName[81:84]:      ActionUse,
-	_ActionLowerName[81:84]: ActionUse,
-	_ActionName[84:90]:      ActionExport,
-	_ActionLowerName[84:90]: ActionExport,
-	_ActionName[90:96]:      ActionRetire,
-	_ActionLowerName[90:96]: ActionRetire,
+	_ActionName[0:7]:          ActionUnknown,
+	_ActionLowerName[0:7]:     ActionUnknown,
+	_ActionName[7:13]:         ActionCreate,
+	_ActionLowerName[7:13]:    ActionCreate,
+	_ActionName[13:19]:        ActionDelete,
+	_ActionLowerName[13:19]:   ActionDelete,
+	_ActionName[19:26]:        ActionRestore,
+	_ActionLowerName[19:26]:   ActionRestore,
+	_ActionName[26:31]:        ActionPurge,
+	_ActionLowerName[26:31]:   ActionPurge,
+	_ActionName[31:35]:        ActionRead,
+	_ActionLowerName[31:35]:   ActionRead,
+	_ActionName[35:41]:        ActionUpdate,
+	_ActionLowerName[35:41]:   ActionUpdate,
+	_ActionName[41:48]:        ActionExecute,
+	_ActionLowerName[41:48]:   ActionExecute,
+	_ActionName[48:56]:        ActionMetadata,
+	_ActionLowerName[48:56]:   ActionMetadata,
+	_ActionName[56:63]:        ActionPreview,
+	_ActionLowerName[56:63]:   ActionPreview,
+	_ActionName[63:70]:        ActionPropose,
+	_ActionLowerName[63:70]:   ActionPropose,
+	_ActionName[70:77]:        ActionPublish,
+	_ActionLowerName[70:77]:   ActionPublish,
+	_ActionName[77:81]:        ActionView,
+	_ActionLowerName[77:81]:   ActionView,
+	_ActionName[81:84]:        ActionUse,
+	_ActionLowerName[81:84]:   ActionUse,
+	_ActionName[84:90]:        ActionExport,
+	_ActionLowerName[84:90]:   ActionExport,
+	_ActionName[90:96]:        ActionRetire,
+	_ActionLowerName[90:96]:   ActionRetire,
+	_ActionName[96:103]:       ActionApprove,
+	_ActionLowerName[96:103]:  ActionApprove,
+	_ActionName[103:111]:      ActionWithdraw,
+	_ActionLowerName[103:111]: ActionWithdraw,
+	_ActionName[111:118]:      ActionSummary,
+	_ActionLowerName[111:118]: ActionSummary,
+	_ActionName[118:124]:      ActionDetail,
+	_ActionLowerName[118:124]: ActionDetail,
+	_ActionName[124:130]:      ActionStatus,
+	_ActionLowerName[124:130]: ActionStatus,
 }
 
 var _ActionNames = []string{
@@ -96,6 +111,11 @@ var _ActionNames = []string{
 	_ActionName[81:84],
 	_ActionName[84:90],
 	_ActionName[90:96],
+	_ActionName[96:103],
+	_ActionName[103:111],
+	_ActionName[111:118],
+	_ActionName[118:124],
+	_ActionName[124:130],
 }
 
 // ActionString retrieves an enum value from the enum constants string name.

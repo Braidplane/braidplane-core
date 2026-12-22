@@ -2807,9 +2807,11 @@ func (e OrganizationRetentionScheduleTimezone) Valid() bool {
 
 // Defines values for PermissionAction.
 const (
+	PermissionActionApprove  PermissionAction = "approve"
 	PermissionActionAsterisk PermissionAction = "*"
 	PermissionActionCreate   PermissionAction = "create"
 	PermissionActionDelete   PermissionAction = "delete"
+	PermissionActionDetail   PermissionAction = "detail"
 	PermissionActionExecute  PermissionAction = "execute"
 	PermissionActionExport   PermissionAction = "export"
 	PermissionActionMetadata PermissionAction = "metadata"
@@ -2820,19 +2822,26 @@ const (
 	PermissionActionRead     PermissionAction = "read"
 	PermissionActionRestore  PermissionAction = "restore"
 	PermissionActionRetire   PermissionAction = "retire"
+	PermissionActionStatus   PermissionAction = "status"
+	PermissionActionSummary  PermissionAction = "summary"
 	PermissionActionUpdate   PermissionAction = "update"
 	PermissionActionUse      PermissionAction = "use"
 	PermissionActionView     PermissionAction = "view"
+	PermissionActionWithdraw PermissionAction = "withdraw"
 )
 
 // Valid indicates whether the value is a known member of the PermissionAction enum.
 func (e PermissionAction) Valid() bool {
 	switch e {
+	case PermissionActionApprove:
+		return true
 	case PermissionActionAsterisk:
 		return true
 	case PermissionActionCreate:
 		return true
 	case PermissionActionDelete:
+		return true
+	case PermissionActionDetail:
 		return true
 	case PermissionActionExecute:
 		return true
@@ -2854,11 +2863,17 @@ func (e PermissionAction) Valid() bool {
 		return true
 	case PermissionActionRetire:
 		return true
+	case PermissionActionStatus:
+		return true
+	case PermissionActionSummary:
+		return true
 	case PermissionActionUpdate:
 		return true
 	case PermissionActionUse:
 		return true
 	case PermissionActionView:
+		return true
+	case PermissionActionWithdraw:
 		return true
 	default:
 		return false
@@ -5981,9 +5996,11 @@ func (e RoleGrantSubjectKind) Valid() bool {
 
 // Defines values for RolePermissionOptionAction.
 const (
+	RolePermissionOptionActionApprove  RolePermissionOptionAction = "approve"
 	RolePermissionOptionActionAsterisk RolePermissionOptionAction = "*"
 	RolePermissionOptionActionCreate   RolePermissionOptionAction = "create"
 	RolePermissionOptionActionDelete   RolePermissionOptionAction = "delete"
+	RolePermissionOptionActionDetail   RolePermissionOptionAction = "detail"
 	RolePermissionOptionActionExecute  RolePermissionOptionAction = "execute"
 	RolePermissionOptionActionExport   RolePermissionOptionAction = "export"
 	RolePermissionOptionActionMetadata RolePermissionOptionAction = "metadata"
@@ -5994,19 +6011,26 @@ const (
 	RolePermissionOptionActionRead     RolePermissionOptionAction = "read"
 	RolePermissionOptionActionRestore  RolePermissionOptionAction = "restore"
 	RolePermissionOptionActionRetire   RolePermissionOptionAction = "retire"
+	RolePermissionOptionActionStatus   RolePermissionOptionAction = "status"
+	RolePermissionOptionActionSummary  RolePermissionOptionAction = "summary"
 	RolePermissionOptionActionUpdate   RolePermissionOptionAction = "update"
 	RolePermissionOptionActionUse      RolePermissionOptionAction = "use"
 	RolePermissionOptionActionView     RolePermissionOptionAction = "view"
+	RolePermissionOptionActionWithdraw RolePermissionOptionAction = "withdraw"
 )
 
 // Valid indicates whether the value is a known member of the RolePermissionOptionAction enum.
 func (e RolePermissionOptionAction) Valid() bool {
 	switch e {
+	case RolePermissionOptionActionApprove:
+		return true
 	case RolePermissionOptionActionAsterisk:
 		return true
 	case RolePermissionOptionActionCreate:
 		return true
 	case RolePermissionOptionActionDelete:
+		return true
+	case RolePermissionOptionActionDetail:
 		return true
 	case RolePermissionOptionActionExecute:
 		return true
@@ -6028,11 +6052,17 @@ func (e RolePermissionOptionAction) Valid() bool {
 		return true
 	case RolePermissionOptionActionRetire:
 		return true
+	case RolePermissionOptionActionStatus:
+		return true
+	case RolePermissionOptionActionSummary:
+		return true
 	case RolePermissionOptionActionUpdate:
 		return true
 	case RolePermissionOptionActionUse:
 		return true
 	case RolePermissionOptionActionView:
+		return true
+	case RolePermissionOptionActionWithdraw:
 		return true
 	default:
 		return false

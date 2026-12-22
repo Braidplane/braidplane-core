@@ -58,6 +58,12 @@ func (a ApplicationAccess) AllowsLiveRead() bool {
 }
 
 func registerApplications(rules map[string]operation) {
+	for id, selectors := range map[string]string{
+		"approveReportingOutput":  "reporting_outputs:approve=project_environments pipelines:read=pipelines datasources:read=datasources queries:execute=queries",
+		"withdrawReportingOutput": "reporting_outputs:withdraw=project_environments",
+	} {
+		rules[id] = operation{class: "tenant", sources: []string{string(SourceSession), string(SourcePAT)}, selectors: parseSelectors(selectors)}
+	}
 	for id, r := range applicationRules {
 		if _, ok := rules[id]; ok {
 			panic("duplicate application operation " + id)
@@ -69,6 +75,9 @@ func registerApplications(rules map[string]operation) {
 				kind = "projects"
 			}
 			selectors["applications:"+action.String()] = []string{kind}
+		}
+		for _, action := range outputActions[id] {
+			selectors["reporting_outputs:"+action.String()] = []string{"reporting_outputs"}
 		}
 		if r.project() {
 			selectors["projects:read"] = []string{"projects"}
@@ -151,6 +160,12 @@ func (a ApplicationAccess) Check(ctx context.Context, policy Service) error {
 }
 
 func (a ApplicationAccess) walk(visit func(Input) bool) error {
+	return a.walkSelection(visit, nil)
+}
+
+type applicationCheck func(ApplicationTarget, string, model.Resource, model.Action) bool
+
+func (a ApplicationAccess) walkSelection(visit func(Input) bool, approved func(int, applicationCheck) bool) error {
 	rule, ok := applicationRules[a.Operation]
 	if !ok || a.Organization == "" || a.User == "" || a.OrganizationID == "" || !strings.HasPrefix(a.PrincipalID, "member:") ||
 		!strings.HasPrefix(a.Project.ID, "projects:") || (!rule.needs(model.Create) && a.EnvironmentID == "") {
@@ -167,7 +182,7 @@ func (a ApplicationAccess) walk(visit func(Input) bool) error {
 			return false
 		}
 		switch kind {
-		case "applications", "runs", "pipeline_triggers", "project_environments":
+		case "reporting_outputs", "applications", "runs", "pipeline_triggers", "project_environments":
 			if env == "" || t.ProjectSlug != project || t.EnvironmentSlug != env {
 				return false
 			}
@@ -182,7 +197,7 @@ func (a ApplicationAccess) walk(visit func(Input) bool) error {
 			ExpectedOrganizationID: a.OrganizationID, ExpectedPrincipalID: a.PrincipalID,
 		}
 		switch kind {
-		case "applications", "runs", "pipeline_triggers", "project_environments":
+		case "reporting_outputs", "applications", "runs", "pipeline_triggers", "project_environments":
 			input.ExpectedEnvironmentID = a.EnvironmentID
 			fallthrough
 		case "projects", "pipelines":
@@ -245,7 +260,13 @@ func (a ApplicationAccess) walk(visit func(Input) bool) error {
 	if rule.attemptsOnly && len(a.Attempts) == 0 {
 		return ErrApplicationUnavailable
 	}
-	for _, side := range a.Attempts {
+	for i, side := range a.Attempts {
+		if side.Mode == "approved" && approved != nil {
+			if !approved(i, check) {
+				return ErrApplicationUnavailable
+			}
+			continue
+		}
 		producerID = side.Producer.ID
 		if side.Mode != "ordinary" || len(side.Bindings)+len(side.Sources) == 0 || !check(side.Producer, "pipelines", model.ResourcePipelines, model.Read) ||
 			!check(side.Run, "runs", model.ResourcePipelines, model.Read) {

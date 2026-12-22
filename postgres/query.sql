@@ -17395,3 +17395,34 @@ SELECT EXISTS (
       AND o.pipeline_slug = sqlc.arg('pipeline_slug')
       AND o.pipeline_version_id = sqlc.arg('pipeline_version_id')::bigint
 ) AS matches;
+
+-- name: ApproveReportingOutput :one
+INSERT INTO reporting_outputs
+    (organization_id, project_id, project_environment_id, pipeline_spec_id, slug, policy, approved_by)
+VALUES (sqlc.arg('organization_id'), sqlc.arg('project_id'), sqlc.arg('project_environment_id'),
+        sqlc.arg('pipeline_spec_id'), sqlc.arg('slug'), sqlc.arg('policy'), sqlc.arg('approved_by'))
+RETURNING id;
+
+-- name: WithdrawReportingOutput :one
+INSERT INTO reporting_output_withdrawals (organization_id, output_id, withdrawn_by)
+SELECT organization_id, id, sqlc.arg('withdrawn_by')::text FROM reporting_outputs
+WHERE organization_id = sqlc.arg('organization_id') AND project_environment_id = sqlc.arg('project_environment_id')
+    AND id = sqlc.arg('output_id') AND slug = sqlc.arg('slug')
+RETURNING output_id;
+
+-- name: ActiveReportingPolicy :one
+SELECT o.policy FROM reporting_outputs o
+WHERE o.organization_id = sqlc.arg('organization_id') AND o.id = sqlc.arg('output_id')
+    AND o.project_environment_id = sqlc.arg('project_environment_id')
+    AND NOT EXISTS (SELECT FROM reporting_output_withdrawals w WHERE w.output_id = o.id);
+
+-- name: ReportingBindingActive :one
+SELECT EXISTS (
+    SELECT FROM data_sources d
+    WHERE d.organization_id = sqlc.arg('organization_id')::integer
+      AND d.id = sqlc.arg('source_id')::bigint AND d.deleted_at IS NULL AND d.is_active
+      AND (sqlc.arg('query_id')::bigint = 0 OR EXISTS (
+          SELECT FROM queries q WHERE q.data_source_id = d.id AND q.id = sqlc.arg('query_id')::bigint
+            AND q.deleted_at IS NULL
+      ))
+)::boolean;

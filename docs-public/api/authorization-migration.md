@@ -81,6 +81,39 @@ environment. Resource grants stay with the original target, including when
 targets shared a slug before the upgrade. Project and environment grants
 still apply within their scope.
 
+### Reporting output grants
+
+Migration 86 adds a grant target for each approved reporting output.
+The catalog exposes the permissions before the reporting routes ship.
+Publishing an application grants no data access.
+
+A data owner needs `reporting_outputs:approve` in the project environment,
+read access to the producer and its data sources, and execution rights on
+each contributing query. Approval records the actor, time and fixed output
+policy. A change to the metric, allowed rows, columns, units or filter
+choices requires a fresh approval. A layout change can keep the same output.
+
+For a finance member with an empty primary role, grant `applications:view`
+and `applications:use` on the application. Assign `reporting_outputs:summary`
+on the approved output using a resource grant with target kind
+`reporting_outputs`, the policy slug, project and environment. Add
+`reporting_outputs:detail` for allowed lines or `reporting_outputs:status`
+for minimal attempt status. Export requires both `applications:export` and
+`reporting_outputs:export` alongside the data permissions. These grants
+confer no query execution or run diagnostics.
+
+Existing `*:*` grants include the new permissions within their scope.
+`applications:*` alone grants no reporting output rights. Check overlapping
+grants, including `reporting_outputs:*`, before revoking one assignment.
+Withdrawal requires `reporting_outputs:withdraw` in the project environment
+and removes the output for everyone. If a comparison becomes unavailable,
+check both approvals and source bindings. A permitted side remains available
+as a separate read.
+
+A delegated client also needs consent for the exact projection. An
+administrator completes a new role assignment through Core with a session
+or personal access token. Keep credentials out of chat.
+
 ### Overlapping grants
 
 Grants add authority. To limit a member or key to the billing project, give its primary role only the permissions intended organization-wide, which may be empty. Review other grants that authorize the same action. Deleting a membership or key removes its explicit grants.

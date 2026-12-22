@@ -2751,9 +2751,11 @@ func (e OrganizationRetentionScheduleTimezone) Valid() bool {
 
 // Defines values for PermissionAction.
 const (
+	PermissionActionApprove  PermissionAction = "approve"
 	PermissionActionAsterisk PermissionAction = "*"
 	PermissionActionCreate   PermissionAction = "create"
 	PermissionActionDelete   PermissionAction = "delete"
+	PermissionActionDetail   PermissionAction = "detail"
 	PermissionActionExecute  PermissionAction = "execute"
 	PermissionActionExport   PermissionAction = "export"
 	PermissionActionMetadata PermissionAction = "metadata"
@@ -2764,19 +2766,26 @@ const (
 	PermissionActionRead     PermissionAction = "read"
 	PermissionActionRestore  PermissionAction = "restore"
 	PermissionActionRetire   PermissionAction = "retire"
+	PermissionActionStatus   PermissionAction = "status"
+	PermissionActionSummary  PermissionAction = "summary"
 	PermissionActionUpdate   PermissionAction = "update"
 	PermissionActionUse      PermissionAction = "use"
 	PermissionActionView     PermissionAction = "view"
+	PermissionActionWithdraw PermissionAction = "withdraw"
 )
 
 // Valid indicates whether the value is a known member of the PermissionAction enum.
 func (e PermissionAction) Valid() bool {
 	switch e {
+	case PermissionActionApprove:
+		return true
 	case PermissionActionAsterisk:
 		return true
 	case PermissionActionCreate:
 		return true
 	case PermissionActionDelete:
+		return true
+	case PermissionActionDetail:
 		return true
 	case PermissionActionExecute:
 		return true
@@ -2798,11 +2807,17 @@ func (e PermissionAction) Valid() bool {
 		return true
 	case PermissionActionRetire:
 		return true
+	case PermissionActionStatus:
+		return true
+	case PermissionActionSummary:
+		return true
 	case PermissionActionUpdate:
 		return true
 	case PermissionActionUse:
 		return true
 	case PermissionActionView:
+		return true
+	case PermissionActionWithdraw:
 		return true
 	default:
 		return false

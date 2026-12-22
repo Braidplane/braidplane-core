@@ -15804,7 +15804,7 @@ components:
         action:
           type: string
           description: Action on the resource. Organization export is a separate grant from read access.
-          enum: [create, delete, restore, purge, read, update, execute, metadata, preview, propose, publish, view, use, export, retire, "*"]
+          enum: [create, delete, restore, purge, read, update, execute, metadata, preview, propose, publish, view, use, export, retire, approve, withdraw, summary, detail, status, "*"]
           example: "read"
       required:
         - resource

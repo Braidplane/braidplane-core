@@ -7,11 +7,11 @@ import (
 	"strings"
 )
 
-const _ResourceName = "unknownorganizationsprofileusersmembersrolesapi_keysprojectsenvironmentsdatasourcesqueriespipelinespipeline_triggerseventsnotificationsalert_policiesalert_destinationsinstance_inventoryapplications"
+const _ResourceName = "unknownorganizationsprofileusersmembersrolesapi_keysprojectsenvironmentsdatasourcesqueriespipelinespipeline_triggerseventsnotificationsalert_policiesalert_destinationsinstance_inventoryapplicationsreporting_outputs"
 
-var _ResourceIndex = [...]uint8{0, 7, 20, 27, 32, 39, 44, 52, 60, 72, 83, 90, 99, 116, 122, 135, 149, 167, 185, 197}
+var _ResourceIndex = [...]uint8{0, 7, 20, 27, 32, 39, 44, 52, 60, 72, 83, 90, 99, 116, 122, 135, 149, 167, 185, 197, 214}
 
-const _ResourceLowerName = "unknownorganizationsprofileusersmembersrolesapi_keysprojectsenvironmentsdatasourcesqueriespipelinespipeline_triggerseventsnotificationsalert_policiesalert_destinationsinstance_inventoryapplications"
+const _ResourceLowerName = "unknownorganizationsprofileusersmembersrolesapi_keysprojectsenvironmentsdatasourcesqueriespipelinespipeline_triggerseventsnotificationsalert_policiesalert_destinationsinstance_inventoryapplicationsreporting_outputs"
 
 func (i Resource) String() string {
 	if i < 0 || i >= Resource(len(_ResourceIndex)-1) {
@@ -43,9 +43,10 @@ func _ResourceNoOp() {
 	_ = x[ResourceAlertDestinations-(16)]
 	_ = x[ResourceInstanceInventory-(17)]
 	_ = x[ResourceApplications-(18)]
+	_ = x[ResourceReportingOutputs-(19)]
 }
 
-var _ResourceValues = []Resource{ResourceUnknown, ResourceOrganizations, ResourceProfile, ResourceUsers, ResourceMembers, ResourceRoles, ResourceAPIKeys, ResourceProjects, ResourceEnvironments, ResourceDataSources, ResourceQueries, ResourcePipelines, ResourcePipelineTriggers, ResourceEvents, ResourceNotifications, ResourceAlertPolicies, ResourceAlertDestinations, ResourceInstanceInventory, ResourceApplications}
+var _ResourceValues = []Resource{ResourceUnknown, ResourceOrganizations, ResourceProfile, ResourceUsers, ResourceMembers, ResourceRoles, ResourceAPIKeys, ResourceProjects, ResourceEnvironments, ResourceDataSources, ResourceQueries, ResourcePipelines, ResourcePipelineTriggers, ResourceEvents, ResourceNotifications, ResourceAlertPolicies, ResourceAlertDestinations, ResourceInstanceInventory, ResourceApplications, ResourceReportingOutputs}
 
 var _ResourceNameToValueMap = map[string]Resource{
 	_ResourceName[0:7]:          ResourceUnknown,
@@ -86,6 +87,8 @@ var _ResourceNameToValueMap = map[string]Resource{
 	_ResourceLowerName[167:185]: ResourceInstanceInventory,
 	_ResourceName[185:197]:      ResourceApplications,
 	_ResourceLowerName[185:197]: ResourceApplications,
+	_ResourceName[197:214]:      ResourceReportingOutputs,
+	_ResourceLowerName[197:214]: ResourceReportingOutputs,
 }
 
 var _ResourceNames = []string{
@@ -108,6 +111,7 @@ var _ResourceNames = []string{
 	_ResourceName[149:167],
 	_ResourceName[167:185],
 	_ResourceName[185:197],
+	_ResourceName[197:214],
 }
 
 // ResourceString retrieves an enum value from the enum constants string name.

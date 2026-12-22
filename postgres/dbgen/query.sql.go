@@ -578,6 +578,26 @@ func (q *Queries) ActivateGitLabProofWebhook(ctx context.Context, arg ActivateGi
 	return i, err
 }
 
+const activeReportingPolicy = `-- name: ActiveReportingPolicy :one
+SELECT o.policy FROM reporting_outputs o
+WHERE o.organization_id = $1 AND o.id = $2
+    AND o.project_environment_id = $3
+    AND NOT EXISTS (SELECT FROM reporting_output_withdrawals w WHERE w.output_id = o.id)
+`
+
+type ActiveReportingPolicyParams struct {
+	OrganizationID       int32
+	OutputID             int
+	ProjectEnvironmentID int64
+}
+
+func (q *Queries) ActiveReportingPolicy(ctx context.Context, arg ActiveReportingPolicyParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, activeReportingPolicy, arg.OrganizationID, arg.OutputID, arg.ProjectEnvironmentID)
+	var policy []byte
+	err := row.Scan(&policy)
+	return policy, err
+}
+
 const addGitHubAppRepositoryByProviderInstallation = `-- name: AddGitHubAppRepositoryByProviderInstallation :execrows
 INSERT INTO github_app_repositories (organization_id, installation_id, repository_id, full_name, owner_login, name)
 SELECT installation.organization_id, installation.id, $1, $2,
@@ -738,6 +758,39 @@ func (q *Queries) AppendRetainedFileChunk(ctx context.Context, arg AppendRetaine
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const approveReportingOutput = `-- name: ApproveReportingOutput :one
+INSERT INTO reporting_outputs
+    (organization_id, project_id, project_environment_id, pipeline_spec_id, slug, policy, approved_by)
+VALUES ($1, $2, $3,
+        $4, $5, $6, $7)
+RETURNING id
+`
+
+type ApproveReportingOutputParams struct {
+	OrganizationID       int32
+	ProjectID            int64
+	ProjectEnvironmentID int64
+	PipelineSpecID       int64
+	Slug                 slug.Slug
+	Policy               []byte
+	ApprovedBy           string
+}
+
+func (q *Queries) ApproveReportingOutput(ctx context.Context, arg ApproveReportingOutputParams) (int, error) {
+	row := q.db.QueryRow(ctx, approveReportingOutput,
+		arg.OrganizationID,
+		arg.ProjectID,
+		arg.ProjectEnvironmentID,
+		arg.PipelineSpecID,
+		arg.Slug,
+		arg.Policy,
+		arg.ApprovedBy,
+	)
+	var id int
+	err := row.Scan(&id)
+	return id, err
 }
 
 const artifactProducerCompletionAuthority = `-- name: ArtifactProducerCompletionAuthority :one
@@ -36888,6 +36941,31 @@ func (q *Queries) ReplayPipelineWebhookDelivery(ctx context.Context, arg ReplayP
 	return i, err
 }
 
+const reportingBindingActive = `-- name: ReportingBindingActive :one
+SELECT EXISTS (
+    SELECT FROM data_sources d
+    WHERE d.organization_id = $1::integer
+      AND d.id = $2::bigint AND d.deleted_at IS NULL AND d.is_active
+      AND ($3::bigint = 0 OR EXISTS (
+          SELECT FROM queries q WHERE q.data_source_id = d.id AND q.id = $3::bigint
+            AND q.deleted_at IS NULL
+      ))
+)::boolean
+`
+
+type ReportingBindingActiveParams struct {
+	OrganizationID int32
+	SourceID       int64
+	QueryID        int64
+}
+
+func (q *Queries) ReportingBindingActive(ctx context.Context, arg ReportingBindingActiveParams) (bool, error) {
+	row := q.db.QueryRow(ctx, reportingBindingActive, arg.OrganizationID, arg.SourceID, arg.QueryID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const requeueOwnedUnstartedStandingScheduleRetry = `-- name: RequeueOwnedUnstartedStandingScheduleRetry :execrows
 WITH unstarted AS (
     UPDATE pipeline_runs run
@@ -42834,4 +42912,33 @@ func (q *Queries) VerifyPostgresCaptureScope(ctx context.Context, arg VerifyPost
 	var matches bool
 	err := row.Scan(&matches)
 	return matches, err
+}
+
+const withdrawReportingOutput = `-- name: WithdrawReportingOutput :one
+INSERT INTO reporting_output_withdrawals (organization_id, output_id, withdrawn_by)
+SELECT organization_id, id, $1::text FROM reporting_outputs
+WHERE organization_id = $2 AND project_environment_id = $3
+    AND id = $4 AND slug = $5
+RETURNING output_id
+`
+
+type WithdrawReportingOutputParams struct {
+	WithdrawnBy          pgtype.Text
+	OrganizationID       pgtype.Int4
+	ProjectEnvironmentID pgtype.Int8
+	OutputID             pgtype.Int8
+	Slug                 pgtype.Text
+}
+
+func (q *Queries) WithdrawReportingOutput(ctx context.Context, arg WithdrawReportingOutputParams) (int64, error) {
+	row := q.db.QueryRow(ctx, withdrawReportingOutput,
+		arg.WithdrawnBy,
+		arg.OrganizationID,
+		arg.ProjectEnvironmentID,
+		arg.OutputID,
+		arg.Slug,
+	)
+	var output_id int64
+	err := row.Scan(&output_id)
+	return output_id, err
 }
