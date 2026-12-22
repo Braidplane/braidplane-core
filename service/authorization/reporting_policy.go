@@ -118,7 +118,7 @@ func (r ReportingAuthority) Approve(ctx context.Context, a ApplicationAccess, p 
 	if !ok || r.Transactions == nil || r.Permissions == nil || err != nil || !p.valid(a) {
 		return ApplicationTarget{}, ErrApplicationUnavailable
 	}
-	id, err := postgres.InTx(ctx, r.Transactions, func(ctx context.Context, tx postgres.DBTX) (int, error) {
+	id, err := postgres.InTx(postgres.WithConsistentSnapshot(ctx), r.Transactions, func(ctx context.Context, tx postgres.DBTX) (int, error) {
 		if !r.owner(ctx, a, model.ActionApprove, p) || !p.active(ctx, tx, scope) {
 			return 0, ErrApplicationUnavailable
 		}
@@ -137,7 +137,7 @@ func (r ReportingAuthority) Withdraw(ctx context.Context, a ApplicationAccess, t
 	if !ok || id == 0 || r.Transactions == nil || r.Permissions == nil || t.Target.ProjectSlug != a.Project.Target.Slug || t.Target.EnvironmentSlug != a.Environment.Target.EnvironmentSlug {
 		return ErrApplicationUnavailable
 	}
-	err := r.Transactions.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+	err := r.Transactions.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
 		if !r.owner(ctx, a, model.ActionWithdraw, ReportingPolicy{}) {
 			return ErrApplicationUnavailable
 		}

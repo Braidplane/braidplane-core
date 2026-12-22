@@ -93,12 +93,15 @@ func validInput(in Input) bool {
 	return in.Timezone == "" && slices.Contains([]string{"integer", "string", "attempt", "boolean"}, in.Type)
 }
 
+// ValidPolicyRef checks a nonempty policy reference in a capture definition.
+func ValidPolicyRef(ref string) bool { return id(ref) }
+
 func origin(d Dataset) bool {
 	if q := d.Query; q != nil {
 		return d.Kind == "query" && d.Capture == nil && validSlug(q.DataSourceRef) && q.OperationType == "sql" && validSlug(q.OperationRef) && id(q.Revision)
 	}
 	c := d.Capture
-	return d.Kind == "capture" && c != nil && validSlug(c.PipelineRef) && id(c.SetRef) && id(c.OutputRef) && id(c.Revision) && (c.PolicyRef == "" || id(c.PolicyRef))
+	return d.Kind == "capture" && c != nil && validSlug(c.PipelineRef) && id(c.SetRef) && id(c.OutputRef) && id(c.Revision) && (c.PolicyRef == "" || ValidPolicyRef(c.PolicyRef))
 }
 
 func predicate(p *Predicate, f Field) bool {

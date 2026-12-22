@@ -24,7 +24,7 @@ type ReportingProjection struct {
 
 func (p ReportingPolicy) valid(a ApplicationAccess) bool {
 	_, err := slug.New(p.Name.String())
-	if err != nil || p.Definition == "" || len(p.Bindings)+len(p.Sources) == 0 || p.Producer.Target.ProjectSlug != a.Project.Target.Slug ||
+	if err != nil || !application.ValidPolicyRef(p.Name.String()) || p.Definition == "" || len(p.Bindings)+len(p.Sources) == 0 || p.Producer.Target.ProjectSlug != a.Project.Target.Slug ||
 		!p.Set.Valid() || len(p.Set.Outputs) != 1 {
 		return false
 	}

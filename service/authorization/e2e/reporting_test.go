@@ -165,6 +165,12 @@ INSERT INTO pipeline_runs (id,project_id,project_environment_id,pipeline_version
 	q.Filter = "eu"
 	read(false)
 	q.Filter = ""
+	// Simulate a replacement under the same address in both the current
+	// selection and the resolver, even on installations predating reservations.
+	p.Bindings[0].Query.ID = "queries:99"
+	read(false)
+	p.Bindings[0].Query.ID = "queries:17"
+	read(true)
 	p.Definition = "orders-v2"
 	read(false)
 	p.Definition = "orders-v1"

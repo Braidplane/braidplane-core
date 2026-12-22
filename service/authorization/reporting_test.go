@@ -64,6 +64,9 @@ func TestReportingFixedProjection(t *testing.T) {
 		Projection: ReportingProjection{RowField: "region", Allowed: []string{"eu"}, Detail: []string{"city", "amount"}, FilterField: "city", Choices: []string{"Paris"}, Sum: "amount", Count: true},
 	}
 	require.True(t, p.valid(appPlan()))
+	p.Name = "2026-sales"
+	require.False(t, p.valid(appPlan()))
+	p.Name = "review"
 	side := ReportingSide{Run: appTarget("runs", "today"), Status: "succeeded", Rows: application.Rows{
 		{"line": "private", "region": "eu", "city": "Paris", "amount": int64(3)},
 		{"line": "other", "region": "us", "city": "Paris", "amount": int64(9)},
