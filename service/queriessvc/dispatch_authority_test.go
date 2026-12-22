@@ -150,14 +150,28 @@ func TestDelegatedSourceCredentialFailures(t *testing.T) {
 	t.Parallel()
 	saved := dispatchSource(model.DataSourceTypeHTTP)
 	p := &preparedExecution{savedQuery: &DelegatedSavedQuery{Slug: "daily"}, statementJSON: []byte(`{"method":"GET"}`)}
-	for _, kind := range []credentialssvc.CredentialKind{credentialssvc.CredentialKindStaticSecret, credentialssvc.CredentialKindOAuth2Grant} {
-		creds := &dispatchCredentials{runtime: credentialssvc.RuntimeCredential{Kind: kind, Version: "other/next", PlaintextJSON: []byte("fixture")}}
-		s := service{credentials: creds}
-		_, runtime, err := s.resolveDelegatedQueryCredential(t.Context(), "team", "feed", saved, p, model.EventActor{})
-		require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
-		require.Empty(t, runtime)
-		require.Equal(t, make([]byte, len("fixture")), creds.runtime.PlaintextJSON)
-		require.Equal(t, credentialssvc.CredentialOwner{OrgSlug: "team", DataSourceSlug: "feed"}, creds.request.Owner)
+	saved.Credential.Kind = credentialssvc.CredentialKindOAuth2Grant
+	saved.Credential.OAuth.Provider = saved.Type.String()
+	for _, tc := range []struct {
+		name    string
+		kind    credentialssvc.CredentialKind
+		version string
+	}{
+		{"changed authentication method", credentialssvc.CredentialKindStaticSecret, "access/next"},
+		{"changed credential owner", credentialssvc.CredentialKindOAuth2Grant, "other/next"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			creds := &dispatchCredentials{runtime: credentialssvc.RuntimeCredential{Kind: tc.kind, Version: tc.version, PlaintextJSON: []byte("fixture")}}
+			// A renewal accepted by mistake would reach the missing delegation
+			// binding and return ErrQueuedDelegationDenied instead.
+			s := service{credentials: creds, txm: &testutil.FakeTransactionManager{}}
+			_, runtime, err := s.resolveDelegatedQueryCredential(t.Context(), "team", "feed", saved, p, model.EventActor{})
+			require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+			require.Empty(t, runtime)
+			require.Equal(t, make([]byte, len("fixture")), creds.runtime.PlaintextJSON)
+			require.Equal(t, credentialssvc.CredentialOwner{OrgSlug: "team", DataSourceSlug: "feed"}, creds.request.Owner)
+			require.Equal(t, 1, creds.calls)
+		})
 	}
 	saved = dispatchSource(model.DataSourceTypeGoogleWorkspace)
 	saved.Credential.Kind = credentialssvc.CredentialKindOAuth2Grant
