@@ -2,9 +2,14 @@ package e2e
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
+
+	pg "github.com/Braidplane/braidplane-core/connector/sql/postgres"
+	"github.com/Braidplane/braidplane-core/service/queriessvc"
 
 	"github.com/Braidplane/braidplane-core/pkg/application"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -36,7 +41,10 @@ INSERT INTO permissions (resource,action) VALUES ('applications','view'),('repor
 INSERT INTO role_permissions (role_id,permission_id) SELECT 41,id FROM permissions;
 INSERT INTO credentials (id,organization_id,slug,kind,credential_type,status) VALUES (15,10,'key','static_secret','postgres','active');
 INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config,is_active) VALUES (16,10,15,'north','DB','postgres','{}',true),(18,10,15,'git','Git','git','{}',true);
-INSERT INTO queries (id,data_source_id,slug,name,data) VALUES (17,16,'daily-sales','Orders','{}');
+UPDATE data_sources SET read_only=true WHERE id=16;
+INSERT INTO queries (id,data_source_id,slug,name,data) VALUES (17,16,'daily-sales','Orders',
+ jsonb_build_object('statement',jsonb_build_object('type','postgres','sql','SELECT "line", "product", "revenue", "station" FROM ONLY "reports"."sales" WHERE "station" = {{station}} ORDER BY "line"')::text));
+INSERT INTO query_parameters (query_id,slug,name,data_type,is_required) VALUES (17,'station','station','text',true);
 `)
 	txm := postgres.NewTransactionManager(db)
 	policy, err := auth.New(nil, func(ctx context.Context, org, user, key slug.Slug, target model.AuthorizationTarget) (model.AuthorizationFacts, error) {
@@ -69,7 +77,20 @@ INSERT INTO queries (id,data_source_id,slug,name,data) VALUES (17,16,'daily-sale
 	require.NoError(t, err)
 	q := auth.PublicationRequest{Key: "first", Git: auth.GitSelection{Repository: a.Repository.ID, Branch: "main", Commit: strings.Repeat("a", 40), Manifest: "applications/vending/application.yaml"}}
 	reviewed, move := true, false
-	queryDigest := strings.Repeat("c", 64)
+	b = []byte(strings.Replace(string(b), "metrics:", "      - {slug: station, type: string, nullable: false}\nmetrics:", 1))
+	approved, err := application.Open(application.Snapshot{q.Git.Manifest: {Data: b}}, q.Git.Manifest)
+	require.NoError(t, err)
+	require.Empty(t, approved.Diagnostics())
+	var saved []byte
+	require.NoError(t, db.QueryRow(ctx, "SELECT data FROM queries WHERE id=17").Scan(&saved))
+	approval := queriessvc.ApplicationQueryApproval{
+		OrganizationID: a.OrganizationID, ProjectID: a.Project.ID, AttachmentID: a.Environment.ID,
+		Binding:      auth.ApplicationBinding{Source: target("datasources", "16", "north"), Query: target("queries", "17", "daily-sales")},
+		Shape:        approved.Definition.Datasets[0],
+		Select:       pg.ReportingSelect{Role: "reports", Schema: "reports", Table: "sales", Columns: []string{"line", "product", "revenue", "station"}, Filters: []string{"station"}, Key: "line"},
+		QueryDigest:  queriessvc.ApplicationQueryDigest(saved, []*queriessvc.QueryParameter{{Slug: "station", Name: "station", DataType: queriessvc.ParameterDataTypeText, IsRequired: true}}),
+		ConfigDigest: fmt.Sprintf("%x", sha256.Sum256([]byte("{}"))),
+	}
 	svc := auth.PublicationAuthority{
 		ReportingAuthority: r,
 		Review: func(_ context.Context, _ auth.ApplicationAccess, g auth.GitSelection) (auth.ReviewedTree, error) {
@@ -86,9 +107,7 @@ INSERT INTO queries (id,data_source_id,slug,name,data) VALUES (17,16,'daily-sale
 			}
 			return nil
 		},
-		Resolve: func(_ context.Context, _ postgres.DBTX, _ auth.ApplicationAccess, d application.Dataset) (auth.ResolvedDataset, error) {
-			return auth.ResolvedDataset{Live: auth.ApplicationBinding{Source: target("datasources", "16", "north"), Query: target("queries", "17", "daily-sales")}, Shape: d, Revision: "r1", QueryDigest: queryDigest, ConfigDigest: strings.Repeat("d", 64)}, nil
-		},
+		Resolve: approval.Resolve,
 		Consume: func(context.Context, postgres.DBTX, auth.ApplicationAccess, string) error { return nil },
 	}
 	compare := func(a auth.ApplicationAccess, q auth.PublicationRequest) auth.PublicationCandidate {
@@ -168,7 +187,13 @@ INSERT INTO queries (id,data_source_id,slug,name,data) VALUES (17,16,'daily-sale
 		require.Empty(t, h)
 		require.Error(t, svc.Current(ctx, isolated, 1, winner.e.Revision))
 	}
+	_, err = svc.Compare(ctx, dev, q)
+	require.Error(t, err)
+	devApproval := approval
+	devApproval.AttachmentID = dev.Environment.ID
+	svc.Resolve = devApproval.Resolve
 	apply(dev, q)
+	svc.Resolve = approval.Resolve
 	q.Key = "move"
 	q.Expected = 1
 	q.Git.Manifest = "applications/finance/vending/application.yaml"
@@ -181,13 +206,25 @@ INSERT INTO queries (id,data_source_id,slug,name,data) VALUES (17,16,'daily-sale
 	a.Operation = "rollbackApplication"
 	back := auth.PublicationRequest{Key: "rollback", Expected: 2, Rollback: 1}
 	prior := compare(a, back)
-	queryDigest = strings.Repeat("e", 64)
+	exec("UPDATE queries SET data='{}' WHERE id=17")
 	failed, err := svc.Apply(ctx, a, back, prior.Confirmation)
 	require.NoError(t, err)
 	require.Equal(t, "invalid", failed.Outcome)
 	require.Error(t, svc.Current(ctx, a, 2, second.Revision))
-	queryDigest = strings.Repeat("c", 64)
+	_, err = db.Exec(ctx, "UPDATE queries SET data=$1 WHERE id=17", saved)
+	require.NoError(t, err)
+	exec("UPDATE query_parameters SET data_type='integer' WHERE query_id=17")
+	require.Error(t, svc.Current(ctx, a, 2, second.Revision))
+	exec("UPDATE query_parameters SET data_type='text' WHERE query_id=17")
+	exec("UPDATE data_sources SET read_only=false WHERE id=16")
+	require.Error(t, svc.Current(ctx, a, 2, second.Revision))
+	exec("UPDATE data_sources SET read_only=true WHERE id=16")
 	require.NoError(t, svc.Current(ctx, a, 2, second.Revision))
+	changedRole := approval
+	changedRole.Select.Role = "another"
+	svc.Resolve = changedRole.Resolve
+	require.Error(t, svc.Current(ctx, a, 2, second.Revision))
+	svc.Resolve = approval.Resolve
 	back.Key = "retry"
 	restored := apply(a, back)
 	require.Equal(t, winner.e.Revision, restored.Revision)

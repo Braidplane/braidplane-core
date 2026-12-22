@@ -55,12 +55,12 @@ func (tree ReviewedTree) containsCommit() bool {
 // queriessvc.ApplicationQueryDigest. Shape comes from the approved read,
 // independently of the manifest. Content pins the producer for captures.
 type ResolvedDataset struct {
-	Live                                ApplicationBinding
-	Shape                               application.Dataset
-	Revision, QueryDigest, ConfigDigest string
-	Producer, Output                    ApplicationTarget
-	Content                             string
-	Contract                            application.ResultSet
+	Live                                                 ApplicationBinding
+	Shape                                                application.Dataset
+	Revision, QueryDigest, ConfigDigest, SelectionDigest string
+	Producer, Output                                     ApplicationTarget
+	Content                                              string
+	Contract                                             application.ResultSet
 }
 
 type PublishedRevision struct {
@@ -209,7 +209,7 @@ func (r PublicationAuthority) resolveBindings(ctx context.Context, tx postgres.D
 		}
 		if q := d.Query; q != nil {
 			l := b.Live
-			if !reflect.DeepEqual(d, b.Shape) || q.Revision != b.Revision || !hexID(b.QueryDigest, 64) || !hexID(b.ConfigDigest, 64) || l.Source.Target.Slug.String() != q.DataSourceRef || l.Query.Target.Slug.String() != q.OperationRef || targetNumber(l.Source, "datasources") == 0 || targetNumber(l.Query, "queries") == 0 {
+			if !reflect.DeepEqual(d, b.Shape) || q.Revision != b.Revision || !hexID(b.SelectionDigest, 64) || !hexID(b.QueryDigest, 64) || !hexID(b.ConfigDigest, 64) || l.Source.Target.Slug.String() != q.DataSourceRef || l.Query.Target.Slug.String() != q.OperationRef || targetNumber(l.Source, "datasources") == 0 || targetNumber(l.Query, "queries") == 0 {
 				return false
 			}
 			active, err := s.BindingActive(ctx, tx, targetNumber(l.Source, "datasources"), targetNumber(l.Query, "queries"))
@@ -217,7 +217,7 @@ func (r PublicationAuthority) resolveBindings(ctx context.Context, tx postgres.D
 				return false
 			}
 			a.Live = append(a.Live, l)
-			b = ResolvedDataset{Live: l, Revision: b.Revision, QueryDigest: b.QueryDigest, ConfigDigest: b.ConfigDigest}
+			b = ResolvedDataset{SelectionDigest: b.SelectionDigest, Live: l, Revision: b.Revision, QueryDigest: b.QueryDigest, ConfigDigest: b.ConfigDigest}
 		} else {
 			if !rev.capture(ctx, tx, a, s, d, b) {
 				return false
@@ -265,7 +265,7 @@ func comparePublication(old, next *PublishedRevision) []PublicationChange {
 		for i, d := range v.Definition.Datasets {
 			b := v.Bindings[i]
 			if q := d.Query; q != nil {
-				rows = append(rows, q.DataSourceRef+"/"+q.OperationRef+" "+q.Revision+" "+b.QueryDigest+" "+b.ConfigDigest)
+				rows = append(rows, q.DataSourceRef+"/"+q.OperationRef+" "+q.Revision+" "+b.QueryDigest+" "+b.ConfigDigest+" projection "+b.SelectionDigest)
 			} else {
 				c := d.Capture
 				rows = append(rows, c.PipelineRef+"/"+c.SetRef+"/"+c.OutputRef+" "+c.Revision+" policy "+c.PolicyRef+" "+b.Content)
