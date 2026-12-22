@@ -129,17 +129,31 @@ func (c *Client) mergedReview(ctx context.Context, id, branch, sha, tree string)
 				}
 			case "CHANGES_REQUESTED", "DISMISSED":
 				latest[actor] = review.GetState()
+				logins[actor] = review.GetUser().GetLogin()
 			}
 		}
 		approved := false
 		for actor, state := range latest {
-			if state == "CHANGES_REQUESTED" {
+			if state == "DISMISSED" {
+				continue
+			}
+			if logins[actor] == "" {
 				return "", denied
 			}
-			if state == "APPROVED" && !approved && logins[actor] != "" {
-				permission, _, err := c.client.Repositories.GetPermissionLevel(ctx, owner, name, logins[actor])
-				approved = err == nil && permission.GetUser().GetID() == actor &&
-					(permission.GetPermission() == "write" || permission.GetPermission() == "admin")
+			permission, _, err := c.client.Repositories.GetPermissionLevel(ctx, owner, name, logins[actor])
+			if err != nil || permission.GetUser().GetID() != actor {
+				return "", denied
+			}
+			switch permission.GetPermission() {
+			case "read", "none":
+				continue
+			case "write", "admin":
+				if state == "CHANGES_REQUESTED" {
+					return "", denied
+				}
+				approved = true
+			default:
+				return "", denied
 			}
 		}
 		if approved {

@@ -17589,12 +17589,14 @@ WHERE organization_id=sqlc.arg('organization_id') AND project_id=sqlc.arg('proje
  AND dataset=sqlc.arg('dataset') AND revision=sqlc.arg('revision') AND withdrawn_at IS NULL;
 
 -- name: ApplicationCaptureBinding :one
-SELECT p.id AS producer_id,p.spec_hash,c.policy AS capture_policy,
+SELECT p.id AS producer_id,v.spec_hash,c.policy AS capture_policy,
  coalesce(o.id,0)::bigint AS output_id,coalesce(o.policy,''::bytea)::bytea AS output_policy
 FROM pipeline_result_policies c JOIN pipeline_specs p ON p.project_id=c.project_id AND p.slug=c.pipeline_slug
+JOIN pipeline_deployments d ON d.project_id=c.project_id AND d.project_environment_id=c.project_environment_id AND d.pipeline_slug=c.pipeline_slug
+JOIN pipeline_versions v ON v.id=d.current_version_id AND v.project_id=d.project_id AND v.pipeline_slug=d.pipeline_slug
 LEFT JOIN reporting_outputs o ON o.organization_id=c.organization_id AND o.project_environment_id=c.project_environment_id
  AND o.pipeline_spec_id=p.id AND o.slug=sqlc.arg('policy_name')::varchar
 WHERE c.organization_id=sqlc.arg('organization_id') AND c.project_id=sqlc.arg('project_id')
  AND c.project_environment_id=sqlc.arg('attachment') AND c.pipeline_slug=sqlc.arg('producer')
- AND p.deleted_at IS NULL AND p.sync_status='synced' AND p.spec_hash<>''
+ AND p.deleted_at IS NULL AND v.spec_hash<>''
  AND NOT EXISTS (SELECT FROM reporting_output_withdrawals w WHERE w.output_id=o.id);

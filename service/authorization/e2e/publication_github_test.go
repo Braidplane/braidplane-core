@@ -114,7 +114,7 @@ func TestGitHubPublication(t *testing.T) {
 	next, tree := git("rev-parse", "HEAD"), git("rev-parse", "HEAD^{tree}")
 	require.Equal(t, first, git("merge-base", first, next))
 	require.Contains(t, git("diff", "--name-status", "-M", first, next), "R100")
-	var denyReview, denyWrite, denyMove atomic.Bool
+	var denyReview, denyWrite, denyMove, veto, unprotected, diverged atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		path := strings.TrimPrefix(r.URL.Path, "/repos/example/reports")
@@ -130,8 +130,12 @@ func TestGitHubPublication(t *testing.T) {
 		case "":
 			_, _ = fmt.Fprint(w, `{"id":42,"full_name":"example/reports"}`)
 		case "/branches/main":
-			_, _ = fmt.Fprintf(w, `{"name":"main","protected":true,"commit":{"sha":%q}}`, next)
+			_, _ = fmt.Fprintf(w, `{"name":"main","protected":%t,"commit":{"sha":%q}}`, !unprotected.Load(), next)
 		case "/compare/" + first + "..." + next:
+			if diverged.Load() {
+				_, _ = fmt.Fprint(w, `{"status":"diverged"}`)
+				return
+			}
 			status := "renamed"
 			if denyMove.Load() {
 				status = "added"
@@ -146,7 +150,13 @@ func TestGitHubPublication(t *testing.T) {
 				_, _ = fmt.Fprint(w, "[]")
 				return
 			}
-			_, _ = fmt.Fprintf(w, `[{"user":{"id":2,"login":"reviewer"},"state":"APPROVED","commit_id":%q,"submitted_at":"2026-01-01T00:00:00Z"}]`, sha)
+			_, _ = fmt.Fprintf(w, `[{"user":{"id":3,"login":"critic"},"state":"CHANGES_REQUESTED","submitted_at":"2026-01-01T00:00:00Z"},{"user":{"id":2,"login":"reviewer"},"state":"APPROVED","commit_id":%q,"submitted_at":"2026-01-01T00:00:00Z"}]`, sha)
+		case "/collaborators/critic/permission":
+			level := "read"
+			if veto.Load() {
+				level = "write"
+			}
+			_, _ = fmt.Fprintf(w, `{"permission":%q,"user":{"id":3}}`, level)
 		case "/collaborators/reviewer/permission":
 			level := "write"
 			if denyWrite.Load() {
@@ -167,14 +177,12 @@ func TestGitHubPublication(t *testing.T) {
 	svc, a := publicationService(t, db, server.URL)
 	a.Operation = "createApplication"
 	q := auth.PublicationRequest{Key: "original", Git: auth.GitSelection{Repository: a.Repository.ID, Branch: "main", Commit: first, Manifest: oldPath}}
-	denyReview.Store(true)
-	_, err = svc.Register(ctx, a, "vending", q.Git)
-	require.Error(t, err)
-	denyReview.Store(false)
-	denyWrite.Store(true)
-	_, err = svc.Register(ctx, a, "vending", q.Git)
-	require.Error(t, err)
-	denyWrite.Store(false)
+	for _, flag := range []*atomic.Bool{&unprotected, &diverged, &denyReview, &denyWrite, &veto} {
+		flag.Store(true)
+		_, err = svc.Register(ctx, a, "vending", q.Git)
+		require.Error(t, err)
+		flag.Store(false)
+	}
 	a.Application, err = svc.Register(ctx, a, "vending", q.Git)
 	require.NoError(t, err)
 	_, err = svc.Register(ctx, a, "vending", q.Git)

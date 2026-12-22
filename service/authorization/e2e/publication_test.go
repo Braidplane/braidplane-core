@@ -251,7 +251,9 @@ func TestApplicationPublication(t *testing.T) {
 	require.EqualValues(t, 3, restored.Generation)
 	t.Run("reporting approval", func(t *testing.T) {
 		exec(`INSERT INTO pipeline_specs (id,project_id,slug,spec_jsonb,source_path,source_ref,last_applied_commit,spec_hash)
- VALUES (28,21,'settlement','{}','daily.json','main','commit','spec-v1');`)
+ VALUES (28,21,'settlement','{}','daily.json','main','commit','spec-v2');
+ INSERT INTO pipeline_versions(id,project_id,pipeline_slug,spec_hash) VALUES(29,21,'settlement','spec-v1'),(30,21,'settlement','spec-v2');
+ INSERT INTO pipeline_deployments(project_id,project_environment_id,pipeline_slug,current_version_id,deployed_by_actor_type) VALUES(21,24,'settlement',29,'system');`)
 		data, err := os.ReadFile("../../../pkg/application/testdata/settlement.yaml")
 		require.NoError(t, err)
 		original := b
@@ -301,6 +303,9 @@ func TestApplicationPublication(t *testing.T) {
 		restored := run(rollbackAccess, auth.PublicationRequest{Key: "restore", Expected: 2, Rollback: 1})
 		require.Equal(t, first.Revision, restored.Revision)
 		require.NoError(t, capture.Current(ctx, other, 3, restored.Revision))
+		exec("UPDATE pipeline_deployments SET current_version_id=30 WHERE project_environment_id=24")
+		require.Error(t, capture.Current(ctx, other, 3, restored.Revision))
+		exec("UPDATE pipeline_deployments SET current_version_id=29 WHERE project_environment_id=24")
 		request.Key = "withdraw"
 		request.Expected = 3
 		c, err := capture.Compare(ctx, other, request)
