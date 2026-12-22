@@ -190,8 +190,9 @@ merge can replace newer values with older ones.
   casing, table existence, and upstream column types.
 - Execution time, row and payload limits apply to each operation. INSERT sinks
   require write privileges on the selected table.
-- For a total across all matches, compute it in one statement. Separate
-  queries can see different data. For manual batches, order by immutable,
+- If you only need a total, compute it in one statement. To match the
+  rows you display, sum those rows from one complete result.
+- Separate queries can see different data. For batches, order by immutable,
   non-null columns ending in a unique key. Start each query after the last
   successful batch’s final sort values. A failed or cancelled query
   gives you no new starting point.
