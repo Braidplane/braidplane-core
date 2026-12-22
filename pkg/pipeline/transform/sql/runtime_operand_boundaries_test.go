@@ -61,14 +61,20 @@ func TestSQLBoundaryWindowPartitions(t *testing.T) {
 	one, err := decimal.Parse("1.00")
 	require.NoError(t, err)
 	rows := []map[string]any{
-		{"id": 1, "v": instant}, {"id": 2, "v": instant.In(time.FixedZone("east", 3600))},
-		{"id": 3, "v": one}, {"id": 4, "v": int64(1)}, {"id": 5, "v": "1"},
+		{"id": 1, "v": instant},
+		{"id": 2, "v": instant.In(time.FixedZone("east", 3600))},
+		{"id": 3, "v": one},
+		{"id": 4, "v": int64(1)},
+		{"id": 5, "v": "1"},
 	}
 	out, err := NewRuntime().Execute(Transform{SQL: query}, map[string]*payload.Payload{"input": runtimeRowsPayload([]string{"id", "v"}, len(rows), rows)})
 	require.NoError(t, err)
 	require.Equal(t, []map[string]any{
-		{"id": 1, "rn": int64(2)}, {"id": 2, "rn": int64(1)},
-		{"id": 3, "rn": int64(2)}, {"id": 4, "rn": int64(1)}, {"id": 5, "rn": int64(1)},
+		{"id": 1, "rn": int64(2)},
+		{"id": 2, "rn": int64(1)},
+		{"id": 3, "rn": int64(2)},
+		{"id": 4, "rn": int64(1)},
+		{"id": 5, "rn": int64(1)},
 	}, out.Rows)
 }
 
