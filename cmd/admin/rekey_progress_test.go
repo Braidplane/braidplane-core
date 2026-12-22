@@ -63,13 +63,14 @@ func TestRekeyOperatorProgress(t *testing.T) {
 			require.NotEmpty(t, header["run_id"])
 			require.NotContains(t, out.String(), strings.Repeat("42", 32))
 			require.NotContains(t, out.String(), "synthetic-value")
-			if conflict {
+			switch {
+			case conflict:
 				require.Len(t, lines, 3)
 				require.JSONEq(t, `{"after":{"family":1,"id":24},"scanned":1,"rekeyed":0,"current":0,"conflicts":1,"done":false}`, lines[1])
 				require.JSONEq(t, `{"after":{"family":1,"id":24},"scanned":0,"rekeyed":0,"current":0,"conflicts":0,"done":true}`, lines[2])
-			} else if tc.failure != "" {
+			case tc.failure != "":
 				require.Len(t, lines, 1)
-			} else {
+			default:
 				require.Len(t, lines, 2)
 				require.JSONEq(t, `{"after":{"family":1,"id":23},"scanned":0,"rekeyed":0,"current":0,"conflicts":0,"done":true}`, lines[1])
 			}

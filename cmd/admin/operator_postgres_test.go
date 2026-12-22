@@ -19,7 +19,7 @@ import (
 func isolateOperatorConfig(t *testing.T) {
 	t.Helper()
 	t.Chdir(t.TempDir())
-	require.NoError(t, os.WriteFile("config.toml", nil, 0600))
+	require.NoError(t, os.WriteFile("config.toml", nil, 0o600))
 	t.Setenv("CONFIG_PATH", "")
 	// The backend accepts environment overrides even for an explicit config file.
 	var clearOverrides func(reflect.Type)
@@ -35,7 +35,14 @@ func isolateOperatorConfig(t *testing.T) {
 		}
 	}
 	clearOverrides(reflect.TypeFor[backendconfig.Config]())
-	for _, key := range []string{"PGSERVICE", "PGSERVICEFILE", "PGHOSTADDR", "PGSSLROOTCERT", "PGSSLCERT", "PGSSLKEY", "PGREQUIREAUTH", "PGPASSFILE"} {
+	// pgx also reads connection policy directly from the process environment.
+	for _, key := range []string{
+		"PGHOST", "PGPORT", "PGDATABASE", "PGUSER", "PGPASSWORD", "PGPASSFILE",
+		"PGAPPNAME", "PGCONNECT_TIMEOUT", "PGSSLMODE", "PGSSLKEY", "PGSSLCERT",
+		"PGSSLSNI", "PGSSLROOTCERT", "PGSSLPASSWORD", "PGSSLNEGOTIATION",
+		"PGTARGETSESSIONATTRS", "PGSERVICE", "PGSERVICEFILE", "PGTZ", "PGOPTIONS",
+		"PGMINPROTOCOLVERSION", "PGMAXPROTOCOLVERSION", "PGCHANNELBINDING", "PGREQUIREAUTH",
+	} {
 		t.Setenv(key, "")
 	}
 	t.Setenv("HOME", t.TempDir())
