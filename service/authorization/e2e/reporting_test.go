@@ -18,6 +18,9 @@ import (
 )
 
 func TestReportingOutput(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires disposable PostgreSQL")
+	}
 	db := e2edb.OpenIsolatedPostgresPool(t, "reporting outputs")
 	ctx := t.Context()
 	exec := func(sql string) { t.Helper(); _, err := db.Exec(ctx, sql); require.NoError(t, err) }
