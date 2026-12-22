@@ -38,6 +38,7 @@ query called `orders`.
 | Pipeline | Logical data source references | Deleting a reference retires its slug. Change the binding to switch connections. |
 | Data source | Saved queries | Restore an archived query to use it again. Purging removes its history and retires its slug. |
 | Project and environment | Application targets | A retired target keeps its slug. A replacement needs a fresh slug and its own resource grants. |
+| Project and environment | Reporting outputs | Withdrawal or removal of the producer keeps the output slug reserved. Use a fresh slug and separate resource grants for a new approval. |
 | Project and environment | Triggers, runs, schedule fires, retry attempts and validation results | Disabling an environment keeps the association. Removing a trigger or expiring a run leaves its slug reserved. |
 
 Core also generates installation-wide identifiers for account deletion
