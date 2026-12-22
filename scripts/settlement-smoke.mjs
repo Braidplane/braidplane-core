@@ -51,6 +51,50 @@ const expected = JSON.parse(
 );
 const seen = new Set();
 const warm = [];
+
+async function checkLayout(changed) {
+	const list = page.getByRole("list", { name: "Transactions needing review" });
+	const table = page.getByRole("region", { name: "Settlement comparisons" });
+	assert.equal(await list.count(), 0, "Desktop uses the full table");
+	assert(await table.isVisible());
+	const desktop = page.viewportSize();
+	for (const [width, zoom] of [[320, 1], [390, 1], [1280, 2]]) {
+		await page.setViewportSize({ width, height: 844 });
+		await page.evaluate((scale) => { document.documentElement.style.zoom = scale; }, zoom);
+		await list.waitFor({ timeout: 5000 });
+		const items = list.getByRole("listitem");
+		assert.equal(await items.count(), 2);
+		assert.deepEqual(await items.first().locator("strong, span").allTextContents(), [
+			"refund-001 · refund",
+			"Amount differs",
+			changed ? "Gross -€14.00 · Ledger -€20.00" : "Gross -€15.00 · Ledger -€20.00",
+			changed ? "Difference +€6.00" : "Difference +€5.00",
+		]);
+		assert.deepEqual(await items.last().locator("strong, span").allTextContents(), [
+			"unknown-001 · capture", "No ledger match", "Gross €25.00", "Difference unknown",
+		]);
+		// Check text bounds before any focus or scroll can bring clipped content into view.
+		const clipped = await list.evaluate((node) => {
+			const box = node.getBoundingClientRect();
+			return Array.from(node.querySelectorAll("strong, span")).filter((field) => {
+				const range = document.createRange();
+				range.selectNodeContents(field);
+				const rect = range.getBoundingClientRect();
+				return !rect.width || rect.left < Math.max(0, box.left) - 1 ||
+					rect.right > Math.min(innerWidth, box.right) + 1;
+			}).map((field) => field.textContent);
+		});
+		assert.deepEqual(clipped, [], `Clipped review text at ${width}px, zoom ${zoom}`);
+		await table.focus();
+		for (const name of ["View run", "View lineage"]) {
+			await page.keyboard.press("Tab");
+			assert(await page.getByRole("link", { name }).evaluate((a) => a === document.activeElement));
+		}
+	}
+	await page.evaluate(() => { document.documentElement.style.zoom = ""; });
+	await page.setViewportSize(desktop);
+}
+
 async function check(
 	action = "run",
 	changed = false,
@@ -64,9 +108,11 @@ async function check(
 	assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
 	await page.goto(url);
 	await page
+		.locator("tbody")
 		.getByText("No ledger match", { exact: true })
 		.waitFor({ timeout: 5000 });
 	const seconds = (performance.now() - started) / 1000;
+	if (seen.size === 1 || changed) await checkLayout(changed);
 	const rows = await page.locator("tbody tr").allTextContents();
 	assert.equal(rows.length, 3);
 	assert.match(rows[0], /€100\.00€100\.00€0\.00Matched/);
@@ -175,7 +221,7 @@ try {
 		route.fulfill({ contentType: "application/json", body: "null" }),
 	);
 	await page.getByRole("alert").waitFor({ timeout: 5000 });
-	assert.equal(await page.locator("table").count(), 0);
+	assert.equal(await page.locator("#report :is(dl, ul, table)").count(), 0);
 	await page.unroute("**/report.json");
 	await page.locator("table").waitFor({ timeout: 5000 });
 	sql(
@@ -188,7 +234,7 @@ try {
 	assert.equal(sql("SELECT count(*) FROM settlement_comparisons"), "3");
 	assert.equal(sql("SELECT count(*) FROM settlement_totals"), "0");
 	await page.getByRole("alert").waitFor({ timeout: 5000 });
-	assert.equal(await page.locator("table").count(), 0);
+	assert.equal(await page.locator("#report :is(dl, ul, table)").count(), 0);
 	sql("ALTER TABLE settlement_totals DROP CONSTRAINT reject_report");
 	await check("reset");
 	cleanup();
