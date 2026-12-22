@@ -2,7 +2,6 @@ package notificationsvc
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -34,7 +33,7 @@ func TestNotificationPageDispatchProjection(t *testing.T) {
 }
 
 func TestNotificationPageRejectsBrokenRecords(t *testing.T) {
-	failure := errors.New("list failed")
+	failure := xerror.New(xerror.KindUnavailable, "TEST_LIST_FAILED", "list failed")
 	for _, tc := range []struct {
 		name    string
 		row     *repo.Record
@@ -122,7 +121,7 @@ func TestAttemptPagesRejectInvalidScopeAndLimits(t *testing.T) {
 }
 
 func TestAttemptPagesDiscardPartialDiagnostics(t *testing.T) {
-	failure := errors.New("attempt query failed")
+	failure := xerror.New(xerror.KindUnavailable, "TEST_ATTEMPT_QUERY_FAILED", "attempt query failed")
 	for _, tc := range []struct {
 		name          string
 		row           *repo.AlertDeliveryAttempt

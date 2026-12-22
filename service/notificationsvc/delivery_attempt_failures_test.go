@@ -2,7 +2,6 @@ package notificationsvc
 
 import (
 	"context"
-	"errors"
 	"math"
 	"testing"
 
@@ -48,7 +47,7 @@ func TestDeliveryAttemptRejectsUnsafeDiagnostics(t *testing.T) {
 }
 
 func TestDeliveryAttemptReturnsPersistenceFailures(t *testing.T) {
-	failure := errors.New("write failed")
+	failure := xerror.New(xerror.KindUnavailable, "TEST_WRITE_FAILED", "write failed")
 	svc := newTestService(&fakeNotificationsRepo{
 		markAlertDeliveryAttemptSentFn: func(_ context.Context, _ postgres.DBTX, p repo.MarkAlertDeliveryAttemptSentParams) (*repo.AlertDeliveryAttempt, error) {
 			require.Equal(t, "completed", p.JobState)
@@ -136,7 +135,7 @@ func TestConnectionAttemptTerminalDiagnostics(t *testing.T) {
 }
 
 func TestConnectionAttemptStorageErrors(t *testing.T) {
-	failure := errors.New("storage failed")
+	failure := xerror.New(xerror.KindUnavailable, "TEST_STORAGE_FAILED", "storage failed")
 	r := &fakeNotificationsRepo{
 		findDeliveryWorkFn: func(context.Context, postgres.DBTX, repo.FindDeliveryWorkParams) (*repo.DeliveryWork, error) {
 			return nil, failure
@@ -164,7 +163,7 @@ func TestConnectionAttemptStorageErrors(t *testing.T) {
 }
 
 func TestConnectionTestRechecksDestinationBeforeSending(t *testing.T) {
-	failure := errors.New("lookup failed")
+	failure := xerror.New(xerror.KindUnavailable, "TEST_LOOKUP_FAILED", "lookup failed")
 	ctx := t.Context()
 	var destination *repo.AlertDestination
 	var lookupErr error
@@ -208,7 +207,7 @@ func TestEmailAttemptRejectsMalformedRecipientLists(t *testing.T) {
 }
 
 func TestNotificationDispatchStopsOnPersistenceFailure(t *testing.T) {
-	failure := errors.New("storage failed")
+	failure := xerror.New(xerror.KindUnavailable, "TEST_STORAGE_FAILED", "storage failed")
 	producer := &fakeNotificationDeliveryProducer{}
 	r := &fakeNotificationsRepo{
 		upsertRecordFn: func(context.Context, postgres.DBTX, repo.UpsertRecordParams) (*repo.Record, error) {

@@ -2,7 +2,6 @@ package notificationsvc
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -16,7 +15,7 @@ import (
 )
 
 func TestAlertRulePagesDiscardPartialResults(t *testing.T) {
-	failure := errors.New("read failed")
+	failure := xerror.New(xerror.KindUnavailable, "TEST_READ_FAILED", "read failed")
 	for _, tc := range []struct {
 		name          string
 		readErr, want error
@@ -45,7 +44,7 @@ func TestAlertRulePagesDiscardPartialResults(t *testing.T) {
 
 func TestAlertRuleDeletionRequiresSnapshotAndSuccessfulDelete(t *testing.T) {
 	ctx, p := t.Context(), testAlertPrincipal()
-	failure := errors.New("delete refused")
+	failure := xerror.New(xerror.KindUnavailable, "TEST_DELETE_REFUSED", "delete refused")
 	var deletes int
 	events := &fakeNotificationEventRecorder{}
 	r := &fakeNotificationsRepo{
@@ -80,7 +79,7 @@ func TestAlertRuleDeletionRequiresSnapshotAndSuccessfulDelete(t *testing.T) {
 
 func TestAlertRuleWritesRequireBindingsAndAudit(t *testing.T) {
 	ctx, p := t.Context(), testAlertPrincipal()
-	auditErr := errors.New("audit unavailable")
+	auditErr := xerror.New(xerror.KindUnavailable, "TEST_AUDIT_UNAVAILABLE", "audit unavailable")
 	events := &fakeNotificationEventRecorder{requiredErr: auditErr}
 	r := &fakeNotificationsRepo{}
 	svc := newTestServiceWithEventProducer(r, testutil.FakeClock{}, &fakeNotificationDeliveryProducer{}, &testutil.FakeEmailProducer{}, events)
