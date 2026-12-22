@@ -61,7 +61,11 @@ func TestMachineGrantRejectsFailedFinalization(t *testing.T) {
 			require.ErrorIs(t, err, tc.want)
 			require.Zero(t, got)
 			require.Equal(t, 2, store.locks)
-			require.Empty(t, repo.grant.EncryptedTokenSet)
+			if tc.writeErr != nil {
+				require.Equal(t, 1, store.writes)
+			} else {
+				require.Zero(t, store.writes)
+			}
 		})
 	}
 }

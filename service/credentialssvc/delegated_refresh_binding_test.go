@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/stripeoauth"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/stretchr/testify/require"
@@ -65,10 +66,21 @@ func TestDelegatedRenewalRejectsUnverifiedProviderBindings(t *testing.T) {
 				providers[tc.provider] = &guardedRenewalAdapter{}
 			}
 			svc := newTestService(t, newCredentialRepo(), providers).(*service)
-			tokens := OAuthTokenSet{AccessToken: "expired", RefreshToken: "synthetic", ExpiresAt: svc.now().Add(-time.Hour), Account: ProviderAccount{ID: "acct_original"}}
+			tokens := OAuthTokenSet{AccessToken: "expired", RefreshToken: "synthetic", ExpiresAt: svc.now().Add(-time.Hour), Account: ProviderAccount{ID: "12345"}, Scopes: []string{"read"}}
+			if tc.provider == "stripe_test" {
+				tokens.Account.ID = "acct_original"
+				tokens.Scopes = []string{stripeoauth.Scope}
+			}
 			grant, err := svc.grantFromTokenSet(tc.owner, tc.provider, tokens, svc.now(), "stored")
 			require.NoError(t, err)
-			grant.Account.ID = "acct_changed"
+			if tc.guarded {
+				switch tc.provider {
+				case "bigquery":
+					grant.Account.ID = "67890"
+				case "stripe_test":
+					grant.Account.ID = "acct_changed"
+				}
+			}
 			rev := int64(4)
 			got, err := svc.refreshDelegatedGrant(t.Context(), grant, RefreshGrantParams{Owner: tc.owner, ExpectedSourceRevision: &rev})
 			require.True(t, xerror.Is(err, tc.want), "got %v, want %v", err, tc.want)
