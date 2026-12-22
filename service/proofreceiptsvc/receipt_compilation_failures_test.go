@@ -3,7 +3,6 @@ package proofreceiptsvc
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"testing"
 	"time"
 
@@ -19,6 +18,10 @@ import (
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/stretchr/testify/require"
 )
+
+type receiptFixtureError string
+
+func (e receiptFixtureError) Error() string { return string(e) }
 
 type receiptWriteFailure struct {
 	*fakeReceiptRepository
@@ -88,7 +91,7 @@ func TestReceiptCompilationStopsAtFailedWriteBoundary(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s, repo, _, _, _ := newOperationalFixture(t)
 			repo.target.CompareDeployed = tc.name == "locked history"
-			failure := &receiptWriteFailure{fakeReceiptRepository: repo, stage: tc.name, err: errors.New(tc.name)}
+			failure := &receiptWriteFailure{fakeReceiptRepository: repo, stage: tc.name, err: receiptFixtureError(tc.name)}
 			s.base.repo = failure
 			want := failure.err
 			if tc.name == "mapping replaced" {
@@ -150,7 +153,7 @@ func TestReceiptCompilationRejectsUnavailableInputs(t *testing.T) {
 		t.Run(stage, func(t *testing.T) {
 			s, repo, _, _, now := newOperationalFixture(t)
 			repo.target.CompareDeployed = true
-			f := receiptInputFailure{errors.New(stage)}
+			f := receiptInputFailure{receiptFixtureError(stage)}
 			deployment := &receiptDeploymentChange{deploymentReader: deploymentReader{deployment: &pipelinesrepo.PipelineDeployment{Revision: 1, DeployedAt: now, PipelineSourcePath: repo.target.PipelinePath, CurrentVersionSpecHash: repo.target.SpecHash}}, err: f.err}
 			s.base.deployments = deployment
 			switch stage {
@@ -203,7 +206,7 @@ func TestReceiptLiveReuseRequiresCurrentDeployment(t *testing.T) {
 	got, err := s.Compile(t.Context(), "acme", "candidate-1")
 	require.NoError(t, err)
 	require.Same(t, repo.stored, got)
-	failure := errors.New("deployment lookup")
+	failure := receiptFixtureError("deployment lookup")
 	s.base.deployments = &receiptDeploymentChange{failAt: 1, err: failure}
 	got, err = s.Compile(t.Context(), "acme", "candidate-1")
 	require.ErrorIs(t, err, failure)

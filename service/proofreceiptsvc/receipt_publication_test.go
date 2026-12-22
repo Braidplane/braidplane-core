@@ -2,7 +2,6 @@ package proofreceiptsvc
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -58,7 +57,7 @@ func (q *receiptPublicationQueue) EnqueueDelegatedProofReceipt(_ context.Context
 
 func TestReceiptPublicationRequiresProviderAndDurableDelegation(t *testing.T) {
 	t.Parallel()
-	failure := errors.New("publication unavailable")
+	failure := receiptFixtureError("publication unavailable")
 	for _, tc := range []struct {
 		name                  string
 		lookup, enqueue, want error
