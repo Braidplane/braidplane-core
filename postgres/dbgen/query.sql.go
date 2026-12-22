@@ -4806,6 +4806,36 @@ func (q *Queries) CompleteTriggerRetryAttempt(ctx context.Context, arg CompleteT
 	return result.RowsAffected(), nil
 }
 
+const configurePipelineResult = `-- name: ConfigurePipelineResult :execrows
+INSERT INTO pipeline_result_policies(organization_id,project_id,project_environment_id,pipeline_slug,policy)
+SELECT organization_id,project_id,project_environment_id,pipeline,$1::jsonb
+FROM pipeline_result_targets WHERE org=$2 AND project=$3
+ AND environment=$4 AND pipeline=$5
+ON CONFLICT (project_environment_id,pipeline_slug) DO UPDATE SET policy=excluded.policy
+`
+
+type ConfigurePipelineResultParams struct {
+	Policy      []byte
+	Org         string
+	Project     string
+	Environment string
+	Pipeline    string
+}
+
+func (q *Queries) ConfigurePipelineResult(ctx context.Context, arg ConfigurePipelineResultParams) (int64, error) {
+	result, err := q.db.Exec(ctx, configurePipelineResult,
+		arg.Policy,
+		arg.Org,
+		arg.Project,
+		arg.Environment,
+		arg.Pipeline,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const confirmFTPArtifactDelivery = `-- name: ConfirmFTPArtifactDelivery :one
 SELECT public.confirm_ftp_artifact_delivery(
     $1::uuid, $2::uuid,
@@ -10778,6 +10808,52 @@ func (q *Queries) CreateUserMFAChallenge(ctx context.Context, arg CreateUserMFAC
 	return i, err
 }
 
+const currentPipelineResult = `-- name: CurrentPipelineResult :one
+SELECT r.manifest,r.policy,r.captured_at,r.expires_at,r.version_id
+FROM pipeline_results r JOIN pipeline_result_targets t ON t.project_environment_id=r.project_environment_id AND t.pipeline=r.pipeline_slug
+WHERE t.org=$1 AND t.project=$2
+ AND t.environment=$3 AND t.pipeline=$4 AND r.run_slug=$5
+ AND r.result_id=$6 AND r.state='available' AND r.expires_at>clock_timestamp()
+FOR SHARE OF r
+`
+
+type CurrentPipelineResultParams struct {
+	Org         string
+	Project     string
+	Environment string
+	Pipeline    string
+	Attempt     string
+	ResultID    pgtype.UUID
+}
+
+type CurrentPipelineResultRow struct {
+	Manifest   []byte
+	Policy     []byte
+	CapturedAt pgtype.Timestamptz
+	ExpiresAt  pgtype.Timestamptz
+	VersionID  pgtype.Int8
+}
+
+func (q *Queries) CurrentPipelineResult(ctx context.Context, arg CurrentPipelineResultParams) (CurrentPipelineResultRow, error) {
+	row := q.db.QueryRow(ctx, currentPipelineResult,
+		arg.Org,
+		arg.Project,
+		arg.Environment,
+		arg.Pipeline,
+		arg.Attempt,
+		arg.ResultID,
+	)
+	var i CurrentPipelineResultRow
+	err := row.Scan(
+		&i.Manifest,
+		&i.Policy,
+		&i.CapturedAt,
+		&i.ExpiresAt,
+		&i.VersionID,
+	)
+	return i, err
+}
+
 const dataSourceHasProjectBackendReferences = `-- name: DataSourceHasProjectBackendReferences :one
 SELECT EXISTS (
     SELECT 1
@@ -11748,6 +11824,35 @@ func (q *Queries) DeletePipelineReference(ctx context.Context, arg DeletePipelin
 	return q.db.Exec(ctx, deletePipelineReference, arg.OrgSlug, arg.ProjectSlug, arg.Slug)
 }
 
+const deletePipelineResult = `-- name: DeletePipelineResult :execrows
+UPDATE pipeline_results r SET state='deleted',payloads='{}'
+FROM pipeline_result_targets t WHERE r.state <> 'staging' AND t.project_environment_id=r.project_environment_id AND t.pipeline=r.pipeline_slug
+ AND t.org=$1 AND t.project=$2 AND t.environment=$3
+ AND t.pipeline=$4 AND r.run_slug=$5
+`
+
+type DeletePipelineResultParams struct {
+	Org         string
+	Project     string
+	Environment string
+	Pipeline    string
+	Attempt     string
+}
+
+func (q *Queries) DeletePipelineResult(ctx context.Context, arg DeletePipelineResultParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePipelineResult,
+		arg.Org,
+		arg.Project,
+		arg.Environment,
+		arg.Pipeline,
+		arg.Attempt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deletePipelineSpec = `-- name: DeletePipelineSpec :execresult
 UPDATE pipeline_specs ps
 SET
@@ -12109,6 +12214,30 @@ type DeleteUnusedProofEvidenceParams struct {
 
 func (q *Queries) DeleteUnusedProofEvidence(ctx context.Context, arg DeleteUnusedProofEvidenceParams) error {
 	_, err := q.db.Exec(ctx, deleteUnusedProofEvidence, arg.OrgSlug, arg.EvidenceIds)
+	return err
+}
+
+const disablePipelineResult = `-- name: DisablePipelineResult :exec
+DELETE FROM pipeline_result_policies r USING pipeline_result_targets t
+WHERE t.project_environment_id=r.project_environment_id AND t.pipeline=r.pipeline_slug
+ AND t.org=$1 AND t.project=$2
+ AND t.environment=$3 AND t.pipeline=$4
+`
+
+type DisablePipelineResultParams struct {
+	Org         string
+	Project     string
+	Environment string
+	Pipeline    string
+}
+
+func (q *Queries) DisablePipelineResult(ctx context.Context, arg DisablePipelineResultParams) error {
+	_, err := q.db.Exec(ctx, disablePipelineResult,
+		arg.Org,
+		arg.Project,
+		arg.Environment,
+		arg.Pipeline,
+	)
 	return err
 }
 
@@ -32177,6 +32306,81 @@ func (q *Queries) LockOrganizationInvitationRecipient(ctx context.Context, userS
 	return err
 }
 
+const lockPipelineResult = `-- name: LockPipelineResult :one
+SELECT r.policy,r.manifest,r.project_environment_id,r.version_id
+FROM pipeline_results r JOIN pipeline_result_targets t ON t.project_environment_id=r.project_environment_id AND t.pipeline=r.pipeline_slug
+JOIN pipeline_runs pr ON pr.project_environment_id=r.project_environment_id AND pr.run_slug=r.run_slug
+WHERE t.org=$1 AND t.project=$2
+ AND t.environment=$3 AND t.pipeline=$4
+ AND r.run_slug=$5 AND r.state='staging' AND pr.status='running'
+FOR SHARE OF pr FOR UPDATE OF r
+`
+
+type LockPipelineResultParams struct {
+	Org         string
+	Project     string
+	Environment string
+	Pipeline    string
+	Attempt     string
+}
+
+type LockPipelineResultRow struct {
+	Policy               []byte
+	Manifest             []byte
+	ProjectEnvironmentID int64
+	VersionID            pgtype.Int8
+}
+
+func (q *Queries) LockPipelineResult(ctx context.Context, arg LockPipelineResultParams) (LockPipelineResultRow, error) {
+	row := q.db.QueryRow(ctx, lockPipelineResult,
+		arg.Org,
+		arg.Project,
+		arg.Environment,
+		arg.Pipeline,
+		arg.Attempt,
+	)
+	var i LockPipelineResultRow
+	err := row.Scan(
+		&i.Policy,
+		&i.Manifest,
+		&i.ProjectEnvironmentID,
+		&i.VersionID,
+	)
+	return i, err
+}
+
+const lockPipelineResultOrigin = `-- name: LockPipelineResultOrigin :one
+SELECT r.manifest FROM pipeline_results r
+JOIN pipeline_result_targets t ON t.project_environment_id=r.project_environment_id AND t.pipeline=r.pipeline_slug
+WHERE t.org=$1 AND t.project=$2
+ AND t.environment=$3 AND t.pipeline=$4
+ AND r.run_slug=$5 AND r.state IN ('available','staging','failed','unavailable','no_op')
+ AND (r.expires_at IS NULL OR r.expires_at>clock_timestamp())
+FOR SHARE OF r
+`
+
+type LockPipelineResultOriginParams struct {
+	Org         string
+	Project     string
+	Environment string
+	Pipeline    string
+	Attempt     string
+}
+
+// Recovery may use a failed attempt's row-free receipt, never a revoked result.
+func (q *Queries) LockPipelineResultOrigin(ctx context.Context, arg LockPipelineResultOriginParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, lockPipelineResultOrigin,
+		arg.Org,
+		arg.Project,
+		arg.Environment,
+		arg.Pipeline,
+		arg.Attempt,
+	)
+	var manifest []byte
+	err := row.Scan(&manifest)
+	return manifest, err
+}
+
 const lockPipelineRunRecoveryFence = `-- name: LockPipelineRunRecoveryFence :one
 SELECT pr.id
 FROM pipeline_runs pr
@@ -34542,6 +34746,49 @@ func (q *Queries) PipelineArtifactHandoffsActive(ctx context.Context) (bool, err
 	return active, err
 }
 
+const pipelineResultStatus = `-- name: PipelineResultStatus :one
+SELECT CASE WHEN r.state='available' AND r.expires_at<=clock_timestamp() THEN 'expired' ELSE r.state END::text AS status,
+ r.result_id,r.captured_at,r.expires_at,r.policy
+FROM pipeline_results r JOIN pipeline_result_targets t ON t.project_environment_id=r.project_environment_id AND t.pipeline=r.pipeline_slug
+WHERE t.org=$1 AND t.project=$2
+ AND t.environment=$3 AND t.pipeline=$4 AND r.run_slug=$5
+`
+
+type PipelineResultStatusParams struct {
+	Org         string
+	Project     string
+	Environment string
+	Pipeline    string
+	Attempt     string
+}
+
+type PipelineResultStatusRow struct {
+	Status     string
+	ResultID   pgtype.UUID
+	CapturedAt pgtype.Timestamptz
+	ExpiresAt  pgtype.Timestamptz
+	Policy     []byte
+}
+
+func (q *Queries) PipelineResultStatus(ctx context.Context, arg PipelineResultStatusParams) (PipelineResultStatusRow, error) {
+	row := q.db.QueryRow(ctx, pipelineResultStatus,
+		arg.Org,
+		arg.Project,
+		arg.Environment,
+		arg.Pipeline,
+		arg.Attempt,
+	)
+	var i PipelineResultStatusRow
+	err := row.Scan(
+		&i.Status,
+		&i.ResultID,
+		&i.CapturedAt,
+		&i.ExpiresAt,
+		&i.Policy,
+	)
+	return i, err
+}
+
 const pipelineTriggerDeploymentExists = `-- name: PipelineTriggerDeploymentExists :one
 SELECT EXISTS (
     SELECT 1
@@ -34993,6 +35240,19 @@ func (q *Queries) PrunePipelineCompletionDetails(ctx context.Context, arg PruneP
 	var pruned_count int64
 	err := row.Scan(&pruned_count)
 	return pruned_count, err
+}
+
+const purgePipelineResults = `-- name: PurgePipelineResults :exec
+UPDATE pipeline_results r SET payloads='{}',state=CASE WHEN expires_at<=clock_timestamp() THEN 'expired' ELSE 'deleted' END
+FROM organizations o WHERE o.id=r.organization_id AND o.slug=$1
+AND r.state IN ('available','staging') AND (r.expires_at<=clock_timestamp()
+ OR NOT EXISTS (SELECT FROM pipeline_result_targets t WHERE t.project_environment_id=r.project_environment_id AND t.pipeline=r.pipeline_slug)
+ OR (r.state='staging' AND NOT EXISTS (SELECT FROM pipeline_runs pr WHERE pr.project_environment_id=r.project_environment_id AND pr.run_slug=r.run_slug AND pr.status IN ('queued','running'))))
+`
+
+func (q *Queries) PurgePipelineResults(ctx context.Context, org slug.Slug) error {
+	_, err := q.db.Exec(ctx, purgePipelineResults, org)
+	return err
 }
 
 const purgeProofObservationSnapshots = `-- name: PurgeProofObservationSnapshots :many
@@ -35551,6 +35811,44 @@ func (q *Queries) ReconcileRefusedValidationEmail(ctx context.Context, arg Recon
 	var active_lease_until pgtype.Timestamptz
 	err := row.Scan(&active_lease_until)
 	return active_lease_until, err
+}
+
+const recordPipelineResult = `-- name: RecordPipelineResult :execrows
+UPDATE pipeline_results r SET manifest=jsonb_set(manifest,ARRAY[$1::text],$2::jsonb),
+ payloads=CASE WHEN $3::boolean THEN jsonb_set(payloads,ARRAY[$1::text],$4::jsonb) ELSE payloads END
+FROM pipeline_result_targets t WHERE t.project_environment_id=r.project_environment_id AND t.pipeline=r.pipeline_slug
+ AND t.org=$5 AND t.project=$6 AND t.environment=$7
+ AND t.pipeline=$8 AND r.run_slug=$9 AND r.state='staging'
+`
+
+type RecordPipelineResultParams struct {
+	Output      string
+	Entry       []byte
+	Stage       bool
+	RowsData    []byte
+	Org         string
+	Project     string
+	Environment string
+	Pipeline    string
+	Attempt     string
+}
+
+func (q *Queries) RecordPipelineResult(ctx context.Context, arg RecordPipelineResultParams) (int64, error) {
+	result, err := q.db.Exec(ctx, recordPipelineResult,
+		arg.Output,
+		arg.Entry,
+		arg.Stage,
+		arg.RowsData,
+		arg.Org,
+		arg.Project,
+		arg.Environment,
+		arg.Pipeline,
+		arg.Attempt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const recordPipelineWebhookDeliveryRetry = `-- name: RecordPipelineWebhookDeliveryRetry :execrows
@@ -36491,6 +36789,36 @@ type ReleaseHTTPOAuthRefreshParams struct {
 func (q *Queries) ReleaseHTTPOAuthRefresh(ctx context.Context, arg ReleaseHTTPOAuthRefreshParams) error {
 	_, err := q.db.Exec(ctx, releaseHTTPOAuthRefresh, arg.OrgSlug, arg.DataSourceSlug, arg.ClaimID)
 	return err
+}
+
+const releasePipelineResult = `-- name: ReleasePipelineResult :one
+SELECT r.payloads FROM pipeline_results r JOIN pipeline_result_targets t ON t.project_environment_id=r.project_environment_id AND t.pipeline=r.pipeline_slug
+WHERE t.org=$1 AND t.project=$2
+ AND t.environment=$3 AND t.pipeline=$4 AND r.run_slug=$5
+ AND r.result_id=$6 AND r.state='available' AND r.expires_at>clock_timestamp()
+`
+
+type ReleasePipelineResultParams struct {
+	Org         string
+	Project     string
+	Environment string
+	Pipeline    string
+	Attempt     string
+	ResultID    pgtype.UUID
+}
+
+func (q *Queries) ReleasePipelineResult(ctx context.Context, arg ReleasePipelineResultParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, releasePipelineResult,
+		arg.Org,
+		arg.Project,
+		arg.Environment,
+		arg.Pipeline,
+		arg.Attempt,
+		arg.ResultID,
+	)
+	var payloads []byte
+	err := row.Scan(&payloads)
+	return payloads, err
 }
 
 const releasePostgresCapture = `-- name: ReleasePostgresCapture :execrows

@@ -455,3 +455,7 @@ func (r *recordingRetentionRepository) DeleteExpiredSchemaMetadata(_ context.Con
 	r.schemaSweeps = append(r.schemaSweeps, retentionDeleteCall{org: org, cutoff: now})
 	return nil
 }
+
+func (*recordingRetentionRepository) PurgePipelineResults(context.Context, postgres.DBTX, slug.Slug) error {
+	return nil
+}

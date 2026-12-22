@@ -1362,6 +1362,41 @@ type PipelineReference struct {
 	UpdatedAt        pgtype.Timestamptz
 }
 
+type PipelineResult struct {
+	OrganizationID       int32
+	ProjectID            int64
+	ProjectEnvironmentID int64
+	PipelineSlug         string
+	RunSlug              string
+	VersionID            pgtype.Int8
+	StartedAt            pgtype.Timestamptz
+	Policy               []byte
+	State                string
+	Manifest             []byte
+	Payloads             []byte
+	ResultID             pgtype.UUID
+	CapturedAt           pgtype.Timestamptz
+	ExpiresAt            pgtype.Timestamptz
+}
+
+type PipelineResultPolicy struct {
+	OrganizationID       int32
+	ProjectID            int64
+	ProjectEnvironmentID int64
+	PipelineSlug         string
+	Policy               []byte
+}
+
+type PipelineResultTarget struct {
+	OrganizationID       int32
+	ProjectID            int64
+	ProjectEnvironmentID int64
+	Org                  string
+	Project              string
+	Environment          string
+	Pipeline             string
+}
+
 type PipelineRun struct {
 	ID                            int
 	ProjectEnvironmentID          int64

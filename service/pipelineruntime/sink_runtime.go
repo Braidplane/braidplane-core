@@ -12,6 +12,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/connector/catalog"
 	"github.com/Braidplane/braidplane-core/pkg/connector/filestream"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
+	"github.com/Braidplane/braidplane-core/pkg/connector/resultcapture"
 	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/jsonvalue"
@@ -63,6 +64,10 @@ func NewSinkRuntimeWithArtifactProducer(queryExec sinkQueryExecutor, ledger pipe
 	return &sinkRuntime{queryExecutor: queryExec, effectLedger: ledger, artifactBackend: backend, artifactProducer: producer}
 }
 
+type resultLedger interface {
+	PrepareResult(context.Context, *SinkRuntimeInput, bool) (*resultcapture.Write, error)
+	ConfirmResult(context.Context, *SinkRuntimeInput, *resultcapture.Write) error
+}
 type sinkRuntime struct {
 	artifactProducer ArtifactProducer
 	artifactBackend  model.SinkBackend
@@ -119,7 +124,13 @@ func (s *sinkRuntime) Execute(ctx context.Context, input *SinkRuntimeInput) erro
 		return xerror.InvalidInput(xerror.PipelineRun).Detail("sink dispatch requires an owning run")
 	}
 	ctx = sinkbinding.WithSinkExecution(ctx)
+	ledger, tracked := s.effectLedger.(resultLedger)
 	if input.ArtifactDelivery {
+		if tracked && input.ExclusiveEffectClaim {
+			if _, err := ledger.PrepareResult(ctx, input, false); err != nil {
+				return err
+			}
+		}
 		return s.executeArtifactSink(ctx, input)
 	}
 
@@ -179,7 +190,18 @@ func (s *sinkRuntime) Execute(ctx context.Context, input *SinkRuntimeInput) erro
 	if input.EmptyInputPolicy != "" && input.EmptyInputPolicy != "skip" && input.EmptyInputPolicy != "reject" {
 		return errSinkNotConfigured.Detail("empty_input_policy must be skip or reject")
 	}
-	if emptySinkBatch(input.SourceResult) {
+	var capture *resultcapture.Write
+	empty := emptySinkBatch(input.SourceResult)
+	if tracked && input.ExclusiveEffectClaim && (!empty || input.EmptyInputPolicy != "reject") {
+		capture, err = ledger.PrepareResult(ctx, input, empty)
+		if err != nil {
+			return err
+		}
+		if capture != nil {
+			ctx = resultcapture.WithWrite(ctx, capture)
+		}
+	}
+	if empty {
 		if input.EmptyInputPolicy == "reject" {
 			return xerror.InvalidInput(xerror.Pipeline).Detail("sink input has zero rows; empty_input_policy rejects unexpected empty data")
 		}
@@ -219,8 +241,16 @@ func (s *sinkRuntime) Execute(ctx context.Context, input *SinkRuntimeInput) erro
 			return nil
 		})
 	} else {
-		if skip, err := s.beginEffect(ctx, input); err != nil || skip {
-			return err
+		skip, claimErr := s.beginEffect(ctx, input)
+		switch {
+		case capture != nil && skip:
+			// A successful ledger entry requires a matching destination receipt.
+			capture.ReconcileOnly = true
+		case capture != nil && input.EffectState == pipelinerun.SinkEffectStateInProgress && input.ReplayDecision == sinkReplayDecisionUnresolvedEffect && xerror.Is(claimErr, writegate.ErrOutcomeUnknown):
+			// Only the destination can prove absence under the original effect lock.
+			input.ReplayDecision = "check_destination_receipt"
+		case claimErr != nil || skip:
+			return claimErr
 		}
 		input.DeliveryOutcome = "unknown"
 	}
@@ -263,6 +293,17 @@ func (s *sinkRuntime) Execute(ctx context.Context, input *SinkRuntimeInput) erro
 			}
 		}
 		return execErr
+	}
+	if capture != nil {
+		if !capture.Confirmed {
+			return resultcapture.ErrInvalid
+		}
+		if err := ledger.ConfirmResult(ctx, input, capture); err != nil {
+			return err
+		}
+		if capture.Reused {
+			input.ReplayDecision = "reuse_destination_receipt"
+		}
 	}
 	if err := s.markEffectSucceeded(ctx, input); err != nil {
 		return err

@@ -25,6 +25,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
+	"github.com/Braidplane/braidplane-core/pkg/connector/resultcapture"
 	"github.com/Braidplane/braidplane-core/pkg/connector/schemaquota"
 	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/dbpool"
@@ -277,6 +278,15 @@ func (c *Connector) Execute(
 	fileOutput, err := sqlconnector.FileOutputRequested(queryData)
 	if err != nil {
 		return sqlconnector.NewFailedExecutionResult("postgres", start, err), nil
+	}
+	if capture := resultcapture.From(ctx); capture != nil {
+		if fileOutput || execLimits.ReadOnly || authoredStatement != capture.Output.Statement() {
+			return nil, resultcapture.ErrInvalid
+		}
+		if err := c.captureWrite(ctx, capture, stmt, args); err != nil {
+			return nil, err
+		}
+		return sqlconnector.NewExecutionResult("postgres", start, sqlconnector.Result{RowCount: capture.Count}, nil), nil
 	}
 	if fileOutput {
 		output, err := c.executeStream(ctx, stmt, args, execLimits, authoredStatement)

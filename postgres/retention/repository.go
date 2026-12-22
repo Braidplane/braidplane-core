@@ -19,6 +19,7 @@ type OrganizationSettings struct {
 }
 
 type Repository interface {
+	PurgePipelineResults(context.Context, postgres.DBTX, slug.Slug) error
 	DeleteExpiredSchemaMetadata(context.Context, postgres.DBTX, slug.Slug, time.Time) error
 	PruneCompletionDetailsBefore(context.Context, postgres.DBTX, slug.Slug, time.Time) error
 	ListOrganizationSettings(context.Context, postgres.DBTX) ([]OrganizationSettings, error)
@@ -258,6 +259,13 @@ func (r *repository) PruneCompletionDetailsBefore(ctx context.Context, db postgr
 
 func (r *repository) DeleteExpiredSchemaMetadata(ctx context.Context, db postgres.DBTX, org slug.Slug, now time.Time) error {
 	if err := dbgen.New(db).DeleteExpiredSchemaMetadata(ctx, dbgen.DeleteExpiredSchemaMetadataParams{OrgSlug: org, AsOf: postgres.ToTimestamptz(now)}); err != nil {
+		return mapError(err)
+	}
+	return nil
+}
+
+func (r *repository) PurgePipelineResults(ctx context.Context, db postgres.DBTX, org slug.Slug) error {
+	if err := dbgen.New(db).PurgePipelineResults(ctx, org); err != nil {
 		return mapError(err)
 	}
 	return nil

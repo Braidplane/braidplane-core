@@ -246,6 +246,9 @@ func (s *service) pruneOrganization(
 		return Result{}, err
 	}
 	err = s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+		if err := s.repo.PurgePipelineResults(ctx, tx, org); err != nil {
+			return err
+		}
 		if err := s.repo.DeleteExpiredSchemaMetadata(ctx, tx, org, now); err != nil {
 			return err
 		}
