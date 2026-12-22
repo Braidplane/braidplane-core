@@ -274,6 +274,7 @@ func TestTriggerAuditRejectsInvalidEvents(t *testing.T) {
 
 type admissionTargetFailure struct {
 	*fakeTriggerRepository
+	failedPipeline                                       slug.Slug
 	environmentErr, pipelineErr, deploymentErr, edgesErr error
 }
 
@@ -281,8 +282,11 @@ func (r admissionTargetFailure) ProjectEnvironmentEnabled(context.Context, postg
 	return r.environmentErr == nil, r.environmentErr
 }
 
-func (r admissionTargetFailure) PipelineExists(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug) (bool, error) {
-	return r.pipelineErr == nil, r.pipelineErr
+func (r admissionTargetFailure) PipelineExists(_ context.Context, _ postgres.DBTX, _, _, pipeline slug.Slug) (bool, error) {
+	if pipeline == r.failedPipeline && r.pipelineErr != nil {
+		return false, r.pipelineErr
+	}
+	return true, nil
 }
 
 func (r admissionTargetFailure) DeploymentExists(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (bool, error) {
@@ -298,14 +302,14 @@ func TestTriggerAdmissionTargetLookupFailure(t *testing.T) {
 	failure := xerror.New(xerror.KindUnavailable, "TEST_TARGET_LOOKUP_FAILED", "target lookup failed")
 	for name, repo := range map[string]admissionTargetFailure{
 		"environment":      {environmentErr: failure},
-		"pipeline":         {pipelineErr: failure},
-		"upstream":         {pipelineErr: failure},
+		"pipeline":         {failedPipeline: "sync-users", pipelineErr: failure},
+		"upstream":         {failedPipeline: "source", pipelineErr: failure},
 		"deployment":       {deploymentErr: failure},
 		"completion graph": {edgesErr: failure},
 	} {
 		t.Run(name, func(t *testing.T) {
 			u := scheduleAdmissionUpdate()
-			if repo.edgesErr != nil || name == "upstream" {
+			if repo.edgesErr != nil || repo.failedPipeline == "source" {
 				u.Type = model.PipelineTriggerTypeCompletion
 				u.CompletionConfig = &model.PipelineTriggerCompletionConfig{UpstreamPipelineSlug: "source", Condition: model.PipelineCompletionConditionSuccess}
 				u.ScheduleConfig = nil

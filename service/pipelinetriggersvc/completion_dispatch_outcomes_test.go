@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/riverqueue/river"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -299,6 +300,9 @@ func TestCompletionDispatchDisabledRoutesOrdinaryJobs(t *testing.T) {
 	dispatcher := CompletionDispatcher{executor: executor}
 	args := jobs.PipelineRunExecutionArgs{RunSlug: "ordinary"}
 	require.NoError(t, dispatcher.ExecuteQueuedPipelineRun(t.Context(), args))
-	require.ErrorContains(t, dispatcher.ExecuteQueuedPipelineRun(t.Context(), jobs.PipelineRunExecutionArgs{CompletionSnapshotID: 1}), "snooze")
+	err = dispatcher.ExecuteQueuedPipelineRun(t.Context(), jobs.PipelineRunExecutionArgs{CompletionSnapshotID: 1})
+	var snooze *river.JobSnoozeError
+	require.ErrorAs(t, err, &snooze)
+	require.ErrorContains(t, err, "snooze")
 	require.Equal(t, []jobs.PipelineRunExecutionArgs{args}, executor.queued)
 }
