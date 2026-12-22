@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"os"
 	"testing"
 	"time"
 
@@ -8,10 +9,15 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
+	"github.com/Braidplane/braidplane-core/pkg/testutil/containerfixture"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	triggers "github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 )
+
+func TestMain(m *testing.M) {
+	os.Exit(containerfixture.Run(m, "database"))
+}
 
 func TestScheduleOccurrencePersistence(t *testing.T) {
 	ctx := t.Context()
