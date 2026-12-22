@@ -72,6 +72,9 @@ function showBatch(section, batch) {
         return;
     }
 
+    const exceptions = element("ul");
+    exceptions.className = "settlement-exceptions";
+    exceptions.setAttribute("aria-label", "Transactions needing review");
     const scroll = element("div");
     scroll.className = "settlement-comparisons";
     scroll.tabIndex = 0;
@@ -87,18 +90,33 @@ function showBatch(section, batch) {
     }
     const body = table.createTBody();
     for (const { reference, kind, gross, expected } of batch.comparisons) {
+        const reported = money(gross);
+        const ledger = expected === null ? "No entry" : money(expected);
+        const difference = expected === null ? "Unavailable" : money(BigInt(gross) - BigInt(expected));
+        const result = expected === null ? "No ledger match" : gross === expected ? "Matched" : "Amount differs";
+        if (gross !== expected) {
+            const item = element("li");
+            item.append(element("strong", `${reference} · ${kind}`), element("span", result));
+            if (expected === null) {
+                item.append(element("span", `Gross ${reported}`), element("span", "Difference unknown"));
+            } else {
+                item.append(element("span", `Gross ${reported} · Ledger ${ledger}`));
+                item.append(element("span", `Difference ${gross > expected ? "+" : ""}${difference}`));
+            }
+            exceptions.append(item);
+        }
         const row = body.insertRow();
         const name = element("th", reference);
         name.setAttribute("scope", "row");
         row.append(name);
         row.insertCell().textContent = kind;
-        row.insertCell().textContent = money(gross);
-        row.insertCell().textContent = expected === null ? "No entry" : money(expected);
-        row.insertCell().textContent = expected === null ? "Unavailable" : money(BigInt(gross) - BigInt(expected));
-        row.insertCell().textContent =
-            expected === null ? "No ledger match" : gross === expected ? "Matched" : "Amount differs";
+        row.insertCell().textContent = reported;
+        row.insertCell().textContent = ledger;
+        row.insertCell().textContent = difference;
+        row.insertCell().textContent = result;
         row.dataset.review = String(gross !== expected);
     }
+    if (exceptions.childElementCount) section.append(exceptions);
     scroll.append(table);
     section.append(scroll);
 }

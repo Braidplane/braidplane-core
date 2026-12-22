@@ -262,7 +262,9 @@ bash scripts/node-toolchain.sh node scripts/settlement-smoke.mjs /path/to/instal
 
 The smoke test extracts a clean copy. It checks the amounts in Chromium and
 both destination tables against the recipe, then follows the run and lineage
-links. The last argument sets the number of warm runs. Timing stops when
+links. It checks that both exceptions fit at 320 and 390 CSS pixels and at
+double CSS zoom, and that Tab reaches both evidence links from the table.
+The last argument sets the number of warm runs. Timing stops when
 Chromium can read the unmatched capture, before the test checks the results.
 
 To test recovery, the script changes the refund and forces the totals write

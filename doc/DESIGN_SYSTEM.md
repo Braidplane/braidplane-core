@@ -154,6 +154,12 @@ in minor units. For euros, −1500 means −€15. The component subtracts the
 ledger amount from the gross amount. Use `null` for `expected` when the ledger
 has no entry. Zero means the ledger recorded a zero amount.
 
+When the component has less than 55rem of space, it lists transactions
+needing review above the full table. Each item shows the gross amount and
+either the ledger amount with a signed difference or a missing match with
+an unknown difference. Matching transactions stay in the table. The table
+remains keyboard accessible and scrolls independently on narrow screens.
+
 When you switch runs, render `{ state: "loading" }` to clear the old amounts.
 Fetch both reports and check that they belong to the same completed run
 before showing the results. Only include same-origin links the viewer has
