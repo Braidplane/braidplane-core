@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -357,7 +358,7 @@ func comparePublication(old, next *PublishedRevision) []PublicationChange {
 	add("Export", func(v *PublishedRevision) string { return strings.Join(exports(v.Definition, ""), ", ") })
 	if old != nil && next != nil {
 		result := "Compatible"
-		if !reflect.DeepEqual(old.Metrics, next.Metrics) || !reflect.DeepEqual(old.Bindings, next.Bindings) || !reflect.DeepEqual(old.Definition.Datasets, next.Definition.Datasets) {
+		if !reflect.DeepEqual(old.Metrics, next.Metrics) || !reflect.DeepEqual(old.Bindings, next.Bindings) || !slices.EqualFunc(old.Definition.Datasets, next.Definition.Datasets, application.Dataset.SameShape) {
 			result = "Changed contracts or metrics require revalidation"
 		}
 		changes = append(changes, PublicationChange{"Historical compatibility", "", result})

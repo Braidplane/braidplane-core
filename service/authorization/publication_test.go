@@ -121,13 +121,15 @@ func TestPublicationIndependentConfirmation(t *testing.T) {
 
 func TestPublicationNoInputsRoundTrip(t *testing.T) {
 	approved := application.Dataset{Slug: "sales", Kind: "query", Inputs: []application.Input{}, Query: &application.Query{Revision: "r1"}}
-	raw, err := json.Marshal(PublishedRevision{Definition: application.Definition{Datasets: []application.Dataset{approved}}})
+	original := PublishedRevision{Definition: application.Definition{Datasets: []application.Dataset{approved}, Pages: []application.Page{{}}}, Bindings: []ResolvedDataset{{}}}
+	raw, err := json.Marshal(original)
 	require.NoError(t, err)
 	var stored PublishedRevision
 	require.NoError(t, json.Unmarshal(raw, &stored))
 	dataset := stored.Definition.Datasets[0]
 	require.Nil(t, dataset.Inputs)
 	require.True(t, dataset.SameShape(approved))
+	require.Equal(t, []PublicationChange{{Area: "Historical compatibility", After: "Compatible"}}, comparePublication(&stored, &original))
 	dataset.Query.Revision = "r2"
 	require.False(t, dataset.SameShape(approved))
 }
