@@ -28,8 +28,8 @@ func TestBackendReadinessTracksRecovery(t *testing.T) {
 		DatabaseCheck: func(context.Context) error { return nil },
 		BackendCheck:  probe.Check,
 	})
-	for _, code := range []int{http.StatusOK, http.StatusServiceUnavailable, http.StatusNoContent, http.StatusOK} {
-		status.Store(int32(code))
+	for _, code := range []int32{http.StatusOK, http.StatusServiceUnavailable, http.StatusNoContent, http.StatusOK} {
+		status.Store(code)
 		resp := doFrontendProbeRequest(t, app, http.MethodGet, "/readyz")
 		body := decodeFrontendProbeResponse(t, resp)
 		require.NoError(t, resp.Body.Close())
