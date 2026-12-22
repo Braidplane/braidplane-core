@@ -32,9 +32,10 @@ type ReportingRead struct {
 }
 
 // ResolveReportingSide returns the exact selected attempt and current binding.
-// For status it must not load rows. For exports enforce the active table and
-// column allowlist in addition to the grants checked here.
-type ResolveReportingSide func(context.Context, postgres.DBTX, ReportingRead, int) (ReportingSide, error)
+// On both calls resolve the active publication or preview digest and enforce
+// the current export allowlist. Load immutable rows only when requested.
+// The second call checks metadata alone, on a fresh snapshot before release.
+type ResolveReportingSide func(ctx context.Context, tx postgres.DBTX, read ReportingRead, index int, loadRows bool) (ReportingSide, error)
 
 // Disclosure checks current first-party consent for the exact selection digest.
 // Never derive consent from a tool argument or a general read scope.
@@ -111,7 +112,21 @@ func (r ReportingAuthority) Read(ctx context.Context, q ReportingRead, resolve R
 		}
 	}
 	var results []ReportingResult
-	var checked []ReportingSide
+	resolveCurrent := func(ctx context.Context, tx postgres.DBTX, i int, loadRows bool) (ReportingSide, error) {
+		stored, err := scope.Active(ctx, tx, int(targetNumber(q.Outputs[i], "reporting_outputs")))
+		if err != nil {
+			return ReportingSide{}, ErrApplicationUnavailable
+		}
+		side, err := resolve(ctx, tx, q, i, loadRows)
+		if err != nil || !q.matches(i, side) || !currentLineage(ctx, tx, a, side) || !side.Policy.active(ctx, tx, scope) {
+			return ReportingSide{}, ErrApplicationUnavailable
+		}
+		current, err := json.Marshal(side.Policy)
+		if err != nil || !bytes.Equal(stored, current) {
+			return ReportingSide{}, ErrApplicationUnavailable
+		}
+		return side, nil
+	}
 	disclose := func(ctx context.Context, tx postgres.DBTX) error {
 		if a.Source == SourceDelegatedUser {
 			digest, err := q.DisclosureDigest()
@@ -137,26 +152,16 @@ func (r ReportingAuthority) Read(ctx context.Context, q ReportingRead, resolve R
 		if err := disclose(ctx, tx); err != nil {
 			return err
 		}
-		for i, output := range q.Outputs {
-			stored, err := scope.Active(ctx, tx, int(targetNumber(output, "reporting_outputs")))
+		for i := range q.Outputs {
+			side, err := resolveCurrent(ctx, tx, i, q.Action != model.ActionStatus)
 			if err != nil {
-				return ErrApplicationUnavailable
-			}
-			side, err := resolve(ctx, tx, q, i)
-			if err != nil || !q.matches(i, side) || !currentLineage(ctx, tx, a, side) || !side.Policy.active(ctx, tx, scope) {
-				return ErrApplicationUnavailable
-			}
-			current, err := json.Marshal(side.Policy)
-			if err != nil || !bytes.Equal(stored, current) {
-				return ErrApplicationUnavailable
+				return err
 			}
 			result, valid := side.Policy.project(side, q.Action, q.Filter)
 			if !valid {
 				return ErrApplicationUnavailable
 			}
 			results = append(results, result)
-			side.Rows = nil
-			checked = append(checked, side)
 		}
 		return nil
 	})
@@ -166,8 +171,13 @@ func (r ReportingAuthority) Read(ctx context.Context, q ReportingRead, resolve R
 	// Replay the issuer and scoped decisions on a fresh snapshot after
 	// buffering, including revocations committed while resolving the pair.
 	err = r.Transactions.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		for _, side := range checked {
-			if !currentLineage(ctx, tx, a, side) || !side.Policy.active(ctx, tx, scope) {
+		for i, result := range results {
+			side, err := resolveCurrent(ctx, tx, i, false)
+			expected := "succeeded"
+			if q.Action == model.ActionStatus {
+				expected = result.Status
+			}
+			if err != nil || side.Status != expected {
 				return ErrApplicationUnavailable
 			}
 		}

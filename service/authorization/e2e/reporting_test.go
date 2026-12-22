@@ -98,10 +98,13 @@ INSERT INTO pipeline_runs (id,project_id,project_environment_id,pipeline_version
 	attempt := auth.ApplicationAttempt{Mode: "approved", Run: target("runs", "20", "baseline"), Producer: p.Producer, Bindings: p.Bindings}
 	a.Attempts = []auth.ApplicationAttempt{attempt}
 	q := auth.ReportingRead{Revision: "layout-v1", Access: a, Outputs: []auth.ApplicationTarget{output}, Action: model.ActionSummary}
-	resolve := func(_ context.Context, _ postgres.DBTX, q auth.ReportingRead, i int) (auth.ReportingSide, error) {
+	resolve := func(_ context.Context, _ postgres.DBTX, q auth.ReportingRead, i int, loadRows bool) (auth.ReportingSide, error) {
 		side := auth.ReportingSide{Revision: q.Revision, Run: q.Access.Attempts[i].Run, Policy: p, Output: output, Status: "succeeded", Rows: application.Rows{
 			{"line": "private", "region": "eu", "amount": int64(3)}, {"line": "other", "region": "us", "amount": int64(9)},
 		}}
+		if !loadRows {
+			side.Rows = nil
+		}
 		if side.Run.Target.Slug == "current" {
 			side.Status = "failed"
 			side.Rows = nil
@@ -136,11 +139,20 @@ INSERT INTO pipeline_runs (id,project_id,project_environment_id,pipeline_version
 	data, err := json.Marshal(read(true))
 	require.NoError(t, err)
 	require.JSONEq(t, `[{"attempt":"baseline","sum":3}]`, string(data))
+	buffered, err := r.Read(ctx, q, func(ctx context.Context, tx postgres.DBTX, q auth.ReportingRead, i int, loadRows bool) (auth.ReportingSide, error) {
+		side, err := resolve(ctx, tx, q, i, loadRows)
+		if !loadRows {
+			side.Revision = "replacement"
+		}
+		return side, err
+	}, nil)
+	require.ErrorIs(t, err, auth.ErrApplicationUnavailable)
+	require.Nil(t, buffered)
 	q.Revision = "layout-v2"
 	read(true)
-	_, err = r.Read(ctx, q, func(ctx context.Context, tx postgres.DBTX, q auth.ReportingRead, i int) (auth.ReportingSide, error) {
+	_, err = r.Read(ctx, q, func(ctx context.Context, tx postgres.DBTX, q auth.ReportingRead, i int, loadRows bool) (auth.ReportingSide, error) {
 		revoke(assignment)
-		return resolve(ctx, tx, q, i)
+		return resolve(ctx, tx, q, i, loadRows)
 	}, nil)
 	require.Error(t, err)
 	assignment = grant(output)
@@ -230,8 +242,8 @@ INSERT INTO pipeline_runs (id,project_id,project_environment_id,pipeline_version
 	q.Outputs[1] = next
 	pair := func(allow bool) {
 		t.Helper()
-		got, err := r.Read(ctx, q, func(ctx context.Context, tx postgres.DBTX, q auth.ReportingRead, i int) (auth.ReportingSide, error) {
-			side, err := resolve(ctx, tx, q, i)
+		got, err := r.Read(ctx, q, func(ctx context.Context, tx postgres.DBTX, q auth.ReportingRead, i int, loadRows bool) (auth.ReportingSide, error) {
+			side, err := resolve(ctx, tx, q, i, loadRows)
 			if i == 1 {
 				side.Output = next
 				side.Policy = other
