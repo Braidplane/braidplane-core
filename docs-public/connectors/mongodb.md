@@ -142,11 +142,12 @@ reads use a single-field `sort`.
 ```
 
 For the next page, filter for a higher `rank` or the same `rank` and a higher
-`order_key` than the last document. Use immutable scalar sort fields. Keep each
+`order_key` than the last document. Use immutable, non-null scalar sort fields. Keep each
 field's BSON type consistent across documents and keep the order fixed. Each
 query reads current data. An insert behind the last pair can be missed. If a
 sort value changes, a document can move behind that pair or appear again on a
-later page.
+later page. For a total across all matches, use a single aggregation
+instead of adding the page totals.
 
 Keep `limit_value` within the saved query and deployment row limits. Each page
 must also fit the response byte limit and finish before the query deadline.

@@ -364,6 +364,49 @@ empty nulls and numeric signs. Prefix formula-like text including headers
 with an apostrophe even after leading whitespace or control characters.
 Never include hidden data or emit a partial file.
 
+### Paging and totals (#249, #788)
+
+Page the authorized table locally after the whole read succeeds. A separate
+count or sum can see a later commit. A unique key fixes the order but
+cannot freeze the data. In the [duplicate-key comparison](https://github.com/Braidplane/braidplane-core/issues/249#issuecomment-7543289246),
+a writer moved two rows across the boundary after page one (`01,02`).
+Later queries returned `05,04` and then `01`. Adding the pages would count
+`01` twice and miss `03`.
+
+For #788, start with a live PostgreSQL read. Give three rows the
+same sort value, unique IDs `01,02,03` and amounts of 100, 200 and 300 EUR
+cents. Order by sort value and ID. Set the input budget to three rows.
+
+- With two rows per screen, show €6 on both screens. Change the third
+  amount to 400 after Apply. Opening the second screen still shows 300
+  cents and makes no request. Only an explicit refresh can show €7.
+- Insert a fourth matching row and refresh. Require end of input to accept
+  exactly three rows. A SQL limit of three alone cannot prove completeness.
+  Probe for a fourth row in the same statement or reject the read if the
+  source can silently clip it. Never include the probe in a metric.
+- On overflow, clear the previous result and show “Result too large.
+  Narrow the filters and apply again.” Return no rows, totals or CSV receipt.
+  Test the same outcome with a single oversized row, a response one byte over budget and
+  two captured sides that fit separately but exceed the combined budget.
+  Reject the whole comparison. If only the MCP envelope exceeds its limit,
+  return `MCP_RESULT_TOO_LARGE` without retrying or reading again.
+- Cancel or time out after two rows. Discard both, keep the failure distinct
+  from overflow and start a fresh observation on the next explicit read.
+
+Keep connector continuation separate. Defer it for PostgreSQL, MySQL and
+MongoDB. A SQL file export serves a file sink, and an ordinary MongoDB
+cursor can still see changes. Snowflake remains unqualified for this
+decision. Test ordered queries and exports on an authorized account with
+concurrent changes, quota failures and cancellation before relying on
+provider result partitions.
+
+Revisit continuation only for a row consumer that needs a larger snapshot.
+Require a unique order and one read view across all pages. Bound rows and
+bytes per page and in total, page count, elapsed time and handle lifetime.
+Close the handle on cancellation or expiry. Retry a failed page only if
+the same snapshot and last confirmed boundary survive. Otherwise discard
+the incomplete result and restart.
+
 ## What proves an attempt produced these rows?
 
 A timestamp, equal totals, batch key or latest success proves no such link.
