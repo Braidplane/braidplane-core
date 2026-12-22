@@ -16,6 +16,9 @@ CLI = PRIVATE
 
 # Filename, imports, expected rule names. Empty rules prove intentional edges.
 CASES = [
+    ("pkg/application/model.go", [PRIVATE + "pkg/slug"], set()),
+    ("pkg/application/provider.go", [PRIVATE + "pkg/gitprovider"], {"contract_compilation_boundary"}),
+    ("pkg/application/nested/query.go", [PRIVATE + "service/fixture"], {"neutral_internal_lower_layers"}),
     ("connector/bigquery/client/scopes.go", [PRIVATE + "pkg/connector/bigquery"], set()),
     ("pkg/connector/bigquery/probe.go", [PRIVATE + "service/credentialssvc"], {"neutral_internal_lower_layers"}),
     ("frontend/bigquery.go", [PRIVATE + "pkg/connector/bigquery"], {"frontend_boundary"}),

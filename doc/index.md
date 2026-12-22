@@ -7,6 +7,7 @@ Public user guides live under `docs-public/` with separate MkDocs navigation.
 
 - [Documentation contract](DOCUMENTATION.md)
 - [Read-only Applications v1](APPLICATIONS_V1.md)
+- [Application definitions](APPLICATION_DEFINITIONS.md)
 - [CI trust boundary](CI_TRUST_BOUNDARY.md)
 - [Core release versioning and recovery](CORE_RELEASE_AUTOMATION.md)
 - [OpenSSF OSPS Baseline assessment for v0.6.0-rc.53](OSPS_RC53.md)

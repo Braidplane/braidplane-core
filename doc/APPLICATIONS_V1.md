@@ -98,6 +98,8 @@ credentials on the server. Never borrow the publisher's rights.
 
 ## One manifest, one application
 
+See the [compiler contract and complete templates](APPLICATION_DEFINITIONS.md) for required fields and validation.
+
 Discover one `application.yaml`, `application.yml` or `application.json`
 per application directory under the configured project root (default
 `applications/`). Allow grouping directories such as `finance/` above

@@ -351,6 +351,8 @@ linters:
               desc: BigQuery execution must not depend on credential lifecycle services
         contract_compilation_boundary:
           files:
+            - "${base-path}/pkg/application/*.go"
+            - "${base-path}/pkg/application/**/*.go"
             - "${base-path}/pkg/contractplan/*.go"
             - "${base-path}/pkg/contractplan/**/*.go"
             - "${base-path}/pkg/odcs/*.go"
@@ -385,6 +387,8 @@ linters:
             - "${base-path}/pkg/connector/**/*.go"
             - "${base-path}/pkg/connector/*.go"
             - "${base-path}/pkg/contractplan/**/*.go"
+            - "${base-path}/pkg/application/*.go"
+            - "${base-path}/pkg/application/**/*.go"
             - "${base-path}/pkg/contractplan/*.go"
             - "${base-path}/pkg/crypto/**/*.go"
             - "${base-path}/pkg/crypto/*.go"
@@ -495,6 +499,8 @@ linters:
             - "${base-path}/pkg/connector/**/*.go"
             - "${base-path}/pkg/connector/*.go"
             - "${base-path}/pkg/contractplan/**/*.go"
+            - "${base-path}/pkg/application/*.go"
+            - "${base-path}/pkg/application/**/*.go"
             - "${base-path}/pkg/contractplan/*.go"
             - "${base-path}/pkg/crypto/**/*.go"
             - "${base-path}/pkg/crypto/*.go"

@@ -1,0 +1,29 @@
+api_version: v1
+metadata: {slug: settlement, name: Settlement Review}
+datasets:
+  - slug: events
+    kind: capture
+    capture: {pipeline_ref: settlement, set_ref: review, output_ref: lines, revision: r1, from: baseline, to: current}
+    grain: event
+    keys: [line]
+    inputs:
+      - {slug: baseline, type: attempt}
+      - {slug: current, type: attempt}
+    fields:
+      - {slug: line, type: string, nullable: false}
+      - {slug: difference, type: integer, nullable: true, unit: EUR, scale: 2}
+metrics:
+  - {slug: matched, kind: sum, field: difference, dataset_ref: events, contribution_keys: [line], unit: EUR, scale: 2, missing: "null"}
+pages:
+  - metadata: {slug: review, name: Review}
+    components:
+      - {slug: baseline, kind: filter, label: From, filter: {dataset_ref: events, input_ref: baseline, type: attempt}}
+      - {slug: current, kind: filter, label: To, filter: {dataset_ref: events, input_ref: current, type: attempt}}
+      - {slug: total, kind: metric, label: Matched difference, metric: {metric_ref: matched, format: currency, highlight: {field: matched, operator: ne, value: "0"}}}
+      - {slug: detail, kind: table, label: Events, table: {dataset_ref: events, columns: [{field: difference, format: currency}]}}
+    layout:
+      - {component_ref: baseline, column: 0, row: 0, width: 6, height: 1}
+      - {component_ref: current, column: 6, row: 0, width: 6, height: 1}
+      - {component_ref: total, column: 0, row: 1, width: 12, height: 2}
+      - {component_ref: detail, column: 0, row: 3, width: 12, height: 5}
+    interactions: [{source: total, target: detail, keys: [line]}]

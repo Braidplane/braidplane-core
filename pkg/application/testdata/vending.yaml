@@ -1,0 +1,32 @@
+api_version: v1
+metadata: {slug: vending, name: Vending sales}
+datasets:
+  - slug: sales
+    kind: query
+    query: {data_source_ref: north, operation_type: sql, operation_ref: daily-sales, revision: r1}
+    grain: machine_day_product
+    keys: [line]
+    inputs:
+      - {slug: station, type: category, choices: [north, south]}
+    fields:
+      - {slug: line, type: string, nullable: false}
+      - {slug: product, type: string, nullable: false}
+      - {slug: revenue, type: integer, nullable: true, unit: EUR, scale: 2}
+metrics:
+  - {slug: revenue, kind: sum, field: revenue, dataset_ref: sales, contribution_keys: [line], unit: EUR, scale: 2, missing: "null"}
+  - {slug: products, kind: sum, field: revenue, dataset_ref: sales, group_by: [product], contribution_keys: [line], unit: EUR, scale: 2, missing: "null"}
+pages:
+  - metadata: {slug: overview, name: Overview}
+    components:
+      - {slug: intro, kind: text, label: Scope, text: {body: Daily revenue}}
+      - {slug: station, kind: filter, label: Station, filter: {dataset_ref: sales, input_ref: station, type: category}}
+      - {slug: total, kind: metric, label: Revenue, metric: {metric_ref: revenue, format: currency}}
+      - {slug: bars, kind: chart, label: Products, chart: {metric_ref: products, category: product}}
+      - {slug: detail, kind: table, label: Sales, table: {dataset_ref: sales, columns: [{field: revenue, format: currency}]}}
+    layout:
+      - {component_ref: intro, column: 0, row: 0, width: 12, height: 1}
+      - {component_ref: station, column: 0, row: 1, width: 12, height: 1}
+      - {component_ref: total, column: 0, row: 2, width: 6, height: 2}
+      - {component_ref: bars, column: 6, row: 2, width: 6, height: 2}
+      - {component_ref: detail, column: 0, row: 4, width: 12, height: 4}
+    interactions: [{source: bars, target: detail, keys: [line]}]
