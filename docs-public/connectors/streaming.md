@@ -65,6 +65,10 @@ Each query reads current data. An insert behind the last pair can be missed.
 If a sort value changes, a row can move behind that pair or appear again on a
 later page. For a finite PostgreSQL or InnoDB snapshot, use a
 [SQL file export](#sql-exports) to a file destination.
+
+If you only need a total, compute it in one query. That query can see
+changes that earlier batches missed. For a total that matches the rows,
+sum the rows from the same complete query result or exported file.
 [Tagged keyset and export checks](https://github.com/Braidplane/braidplane-core/issues/249)
 
 ## Native files

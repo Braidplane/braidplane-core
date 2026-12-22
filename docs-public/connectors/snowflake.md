@@ -190,6 +190,12 @@ merge can replace newer values with older ones.
   casing, table existence, and upstream column types.
 - Execution time, row and payload limits apply to each operation. INSERT sinks
   require write privileges on the selected table.
+- If you only need a total, compute it in one statement. To match the
+  rows you display, sum those rows from one complete result.
+- Separate queries can see different data. For batches, order by immutable,
+  non-null columns ending in a unique key. Start each query after the last
+  successful batch’s final sort values. A failed or cancelled query
+  gives you no new starting point.
 - For a larger finite result, use a single [SQL file export](streaming.md#sql-exports).
   Core does not expose a handle to resume a result. Rerunning the query can
   return different rows if the table has changed. [Snowflake paging tests](https://github.com/Braidplane/braidplane-core/issues/249)
