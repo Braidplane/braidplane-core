@@ -137,6 +137,16 @@ func TestGitCredentialDispatchRejectsStaleGrantOrRepository(t *testing.T) {
 	}
 }
 
+type repositoryTokenRecorder struct {
+	*fakeGitHubAppManager
+	calls int
+}
+
+func (r *repositoryTokenRecorder) Token(ctx context.Context, org slug.Slug, ids []int64) (githubappsvc.InstallationToken, error) {
+	r.calls++
+	return r.fakeGitHubAppManager.Token(ctx, org, ids)
+}
+
 func TestGitCredentialDispatchUnavailableRepository(t *testing.T) {
 	for _, stage := range []string{"binding", "token"} {
 		t.Run(stage, func(t *testing.T) {
@@ -149,7 +159,8 @@ func TestGitCredentialDispatchUnavailableRepository(t *testing.T) {
 			if stage == "binding" {
 				app.getErr = failure
 			}
-			f.svc.githubApps = app
+			tokens := &repositoryTokenRecorder{fakeGitHubAppManager: app}
+			f.svc.githubApps = tokens
 			marked := false
 			f.repo.MarkTestFailureFn = func(_ context.Context, _ postgres.DBTX, org, source slug.Slug, rev int64, msg string, _ json.RawMessage) (*repods.DataSource, error) {
 				require.Equal(t, slug.Slug("acme"), org)
@@ -162,6 +173,11 @@ func TestGitCredentialDispatchUnavailableRepository(t *testing.T) {
 			auth, err := f.svc.ResolveGitAuth(t.Context(), "acme", f.saved.Slug)
 			require.Nil(t, auth)
 			require.True(t, marked)
+			if stage == "binding" {
+				require.Zero(t, tokens.calls)
+			} else {
+				require.Equal(t, 1, tokens.calls)
+			}
 			require.ErrorIs(t, err, failure)
 			require.ErrorIs(t, err, ErrConnectionTestConflict)
 		})
