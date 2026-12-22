@@ -189,27 +189,33 @@ func TestInstallationTokenHonorsDispatchDenialWithPKCS8Key(t *testing.T) {
 func TestInstallationTokenProviderFailures(t *testing.T) {
 	t.Parallel()
 	p := GitHubProvider{appID: 3}
-	transport := installationTransport(func(*http.Request) *http.Response { return installationResponse(503, `{"message":"offline"}`) })
-	client := gogithub.NewClient(&http.Client{Transport: transport})
 	allow := func(context.Context) error { return nil }
 	guarded := context.WithValue(t.Context(), proposalTokenAuthorizeKey{}, allow)
 	for _, tc := range []struct {
-		name    string
-		ctx     context.Context
-		purpose RepositoryTokenPurpose
-		want    error
+		name      string
+		ctx       context.Context
+		purpose   RepositoryTokenPurpose
+		want      error
+		wantCalls int
 	}{
-		{"standard", t.Context(), "", xerror.Unavailable(xerror.Organization)},
-		{"guarded", guarded, "", xerror.Unavailable(xerror.Organization)},
-		{"proposal", guarded, RepositoryTokenProposalRead, xerror.Unavailable(xerror.Organization)},
-		{"adoption", guarded, repositoryTokenBackendAdoption, ErrInvalidInstall},
-		{"missing adoption grant", t.Context(), repositoryTokenBackendAdoption, ErrInvalidInstall},
+		{"standard", t.Context(), "", xerror.Unavailable(xerror.Organization), 1},
+		{"guarded", guarded, "", xerror.Unavailable(xerror.Organization), 1},
+		{"proposal", guarded, RepositoryTokenProposalRead, xerror.Unavailable(xerror.Organization), 1},
+		{"adoption", guarded, repositoryTokenBackendAdoption, ErrInvalidInstall, 1},
+		{"missing adoption grant", t.Context(), repositoryTokenBackendAdoption, ErrInvalidInstall, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			transport := installationTransport(func(*http.Request) *http.Response {
+				calls++
+				return installationResponse(503, `{"message":"offline"}`)
+			})
+			client := gogithub.NewClient(&http.Client{Transport: transport})
 			ctx := context.WithValue(tc.ctx, repositoryTokenPurposeKey{}, tc.purpose)
 			token, err := p.installationToken(ctx, client, 9, []int64{42})
 			require.ErrorIs(t, err, tc.want)
 			require.Zero(t, token)
+			require.Equal(t, tc.wantCalls, calls)
 		})
 	}
 }
