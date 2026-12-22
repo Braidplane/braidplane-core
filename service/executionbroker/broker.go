@@ -2018,14 +2018,6 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 				}
 			}
 			response.Result, err = b.executeConnector(execCtx, id, claimToken, payload)
-			if w := payload.ResultWrite; w != nil && err == nil {
-				if !w.Confirmed {
-					err = writegate.ErrAcknowledgementUncertain
-				} else {
-					response.ResultReceipt = w.Digest
-					response.ResultReused = w.Reused
-				}
-			}
 			if preparation && prepared && !payload.ReconcileOnly {
 				err = providercall.Check(execCtx)
 				if err == nil {
@@ -2035,6 +2027,14 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 			}
 			if err == nil && response.Result != nil {
 				err = response.Result.Error()
+			}
+			if w := payload.ResultWrite; w != nil && err == nil {
+				if !w.Confirmed {
+					err = writegate.ErrAcknowledgementUncertain
+				} else {
+					response.ResultReceipt = w.Digest
+					response.ResultReused = w.Reused
+				}
 			}
 			if err == nil && (delegated || queued) {
 				err = providercall.Check(execCtx)
