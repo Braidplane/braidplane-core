@@ -44,7 +44,7 @@ and target identities on the server. Supply the environment protection check
 for the exact action and digest. All operations require project, environment
 and pipeline update access. Configure one set per pipeline and attached
 environment. The policy takes effect when a run starts. Pass a nil policy to
-disable future capture. Delete by exact attempt to remove the rows immediately.
+disable future capture. Delete a terminal result by exact attempt to remove the rows immediately.
 Status returns the policy, state and times without business rows.
 
 Set row and byte caps across all required outputs, up to 500 rows and 512 KiB
@@ -57,7 +57,10 @@ the adapter can set a lower ceiling. Changes leave previous expiry times intact.
 Each output commits with its own receipt. A failed run can leave destination
 writes. Retry with the original effect identity and the same pinned inputs.
 Core compares the staged projection with the receipt under a destination lock.
-An unresolved claim without a matching receipt blocks replay. Never reconstruct
+For an in-progress claim, the writer can retry only after proving receipt
+absence under that lock and rechecking the running attempt. A confirmed
+write requires its matching receipt. An uncertain lookup blocks replay.
+Never reconstruct
 a result from the current business table. Core publishes once in the terminal
 run transaction when all required outputs have confirmed receipts.
 

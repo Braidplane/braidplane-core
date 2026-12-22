@@ -47,6 +47,9 @@ func (w *resultWriter) ExecuteSnapshot(ctx context.Context, _, _ slug.Slug, op c
 	if err != nil {
 		return nil, nil, err
 	}
+	if w.crash && resultcapture.From(ctx).Attempt == "claimed" {
+		return nil, nil, xerror.Unexpected().Detail("worker lost before dispatch")
+	}
 	r, err := w.db.Execute(ctx, statement, typed)
 	if err == nil && w.crash && resultcapture.From(ctx).Confirmed {
 		return nil, nil, xerror.Unexpected().Detail("worker lost after commit")
@@ -122,6 +125,7 @@ func TestCapturedResult(t *testing.T) {
 		}
 		return runtime.Execute(ctx, input)
 	}
+	require.Error(t, management.Delete(ctx, manager, "first"))
 	require.ErrorContains(t, write("first", "first", 10650, true), "worker lost")
 	exec("UPDATE public." + table + " SET cents=99")
 	require.NoError(t, write("first", "first", 10650, false))
@@ -225,6 +229,13 @@ func TestCapturedResult(t *testing.T) {
 	unchanged, err := db.ExecuteStatement(ctx, "SELECT cents FROM public."+table, nil)
 	require.NoError(t, err)
 	require.EqualValues(t, 42, unchanged.Rows[0]["cents"])
+	start("claimed")
+	require.ErrorContains(t, write("claimed", "claimed", 71, true), "worker lost before dispatch")
+	require.NoError(t, write("claimed", "claimed", 71, false))
+	finish("claimed", "succeeded")
+	status, err = management.Status(ctx, manager, "claimed")
+	require.NoError(t, err)
+	require.Equal(t, "available", status.State)
 	policy.Outputs["lines"] = out
 	require.NoError(t, management.Configure(ctx, manager, &policy))
 	start("partial")

@@ -11773,7 +11773,7 @@ func (q *Queries) DeletePipelineReference(ctx context.Context, arg DeletePipelin
 
 const deletePipelineResult = `-- name: DeletePipelineResult :execrows
 UPDATE pipeline_results r SET state='deleted',payloads='{}'
-FROM pipeline_result_targets t WHERE t.project_environment_id=r.project_environment_id AND t.pipeline=r.pipeline_slug
+FROM pipeline_result_targets t WHERE r.state <> 'staging' AND t.project_environment_id=r.project_environment_id AND t.pipeline=r.pipeline_slug
  AND t.org=$1 AND t.project=$2 AND t.environment=$3
  AND t.pipeline=$4 AND r.run_slug=$5
 `

@@ -128,7 +128,7 @@ func (s sinkEffectLedgerService) PrepareResult(ctx context.Context, i *pipeliner
 		if err != nil {
 			return err
 		}
-		if !validOrigin(ctx, q, k, step, e) {
+		if !validOrigin(ctx, q, k, step, e, write) {
 			return resultcapture.ErrInvalid
 		}
 		w = write
@@ -138,6 +138,9 @@ func (s sinkEffectLedgerService) PrepareResult(ctx context.Context, i *pipeliner
 			w.Check = func(ctx context.Context) error { return s.checkResult(ctx, i, w, false) }
 		}
 		if prior, ok := entries[step]; ok {
+			if w != nil && prior.State == "confirmed" {
+				w.ReconcileOnly = true
+			}
 			if prior.Receipt != e.Receipt || prior.Effect != e.Effect {
 				return resultcapture.ErrInvalid
 			}
@@ -175,7 +178,7 @@ func (s sinkEffectLedgerService) checkResult(ctx context.Context, i *pipelinerun
 		}
 		step := i.SinkStepSlug.String()
 		e := entries[step]
-		if e.Receipt == "" || e.Receipt != w.Digest || !validOrigin(ctx, q, k, step, e) {
+		if e.Receipt == "" || e.Receipt != w.Digest || !validOrigin(ctx, q, k, step, e, nil) {
 			return resultcapture.ErrInvalid
 		}
 		if !confirm || e.State == "confirmed" {
@@ -192,7 +195,7 @@ func (s sinkEffectLedgerService) checkResult(ctx context.Context, i *pipelinerun
 
 // A recovery may reach a required step for the first time. For a step already
 // staged, the destination receipt must also match the original Core evidence.
-func validOrigin(ctx context.Context, q *dbgen.Queries, k dbgen.LockPipelineResultParams, step string, e resultEvidence) bool {
+func validOrigin(ctx context.Context, q *dbgen.Queries, k dbgen.LockPipelineResultParams, step string, e resultEvidence, w *resultcapture.Write) bool {
 	if e.Effect == k.Attempt {
 		return true
 	}
@@ -203,5 +206,8 @@ func validOrigin(ctx context.Context, q *dbgen.Queries, k dbgen.LockPipelineResu
 		return false
 	}
 	prior, ok := entries[step]
+	if w != nil && prior.State == "confirmed" {
+		w.ReconcileOnly = true
+	}
 	return !ok || prior.Effect == e.Effect && prior.Receipt == e.Receipt
 }

@@ -17427,7 +17427,7 @@ FROM pipeline_result_targets t WHERE t.project_environment_id=r.project_environm
 
 -- name: DeletePipelineResult :execrows
 UPDATE pipeline_results r SET state='deleted',payloads='{}'
-FROM pipeline_result_targets t WHERE t.project_environment_id=r.project_environment_id AND t.pipeline=r.pipeline_slug
+FROM pipeline_result_targets t WHERE r.state <> 'staging' AND t.project_environment_id=r.project_environment_id AND t.pipeline=r.pipeline_slug
  AND t.org=sqlc.arg('org') AND t.project=sqlc.arg('project') AND t.environment=sqlc.arg('environment')
  AND t.pipeline=sqlc.arg('pipeline') AND r.run_slug=sqlc.arg('attempt');
 
