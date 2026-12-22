@@ -16,11 +16,12 @@ import (
 // Never bind it from client input. The reader owns receipt verification and
 // must resolve current publication, lineage and export allowlists on every call.
 type ReportingSide struct {
-	Revision    string // Active publication or validated preview digest.
-	Run, Output ApplicationTarget
-	Policy      ReportingPolicy
-	Status      string
-	Rows        application.Rows
+	ExportAllowed bool   // Server verified the active table and every projected column.
+	Revision      string // Active publication or validated preview digest.
+	Run, Output   ApplicationTarget
+	Policy        ReportingPolicy
+	Status        string
+	Rows          application.Rows
 }
 
 type ReportingRead struct {
@@ -89,7 +90,7 @@ func currentLineage(ctx context.Context, tx postgres.DBTX, a ApplicationAccess, 
 func (q ReportingRead) matches(i int, s ReportingSide) bool {
 	a := q.Access
 	selected := a.Attempts[i]
-	return s.Revision == q.Revision && s.Output == q.Outputs[i] && s.Run == selected.Run && targetNumber(s.Run, "runs") > 0 && s.Run.Target.ProjectSlug == a.Project.Target.Slug &&
+	return (a.Operation != "exportApplication" || s.ExportAllowed) && s.Revision == q.Revision && s.Output == q.Outputs[i] && s.Run == selected.Run && targetNumber(s.Run, "runs") > 0 && s.Run.Target.ProjectSlug == a.Project.Target.Slug &&
 		s.Run.Target.EnvironmentSlug == a.Environment.Target.EnvironmentSlug && s.Run.Target.Slug != "" &&
 		s.Policy.Producer == selected.Producer && s.Policy.Name == s.Output.Target.Slug && s.Policy.valid(a) &&
 		slices.Equal(s.Policy.Bindings, selected.Bindings) && slices.Equal(s.Policy.Sources, selected.Sources)
