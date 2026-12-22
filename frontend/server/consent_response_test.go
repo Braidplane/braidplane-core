@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/proxy"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
@@ -60,6 +61,8 @@ func TestConsentResponseRequiresCompleteBrowserData(t *testing.T) {
 
 // Route registration changes Fiber's process-wide proxy policy.
 func TestConsentResponseUnavailableForInvalidUpstream(t *testing.T) {
+	previousPolicy := proxy.WithSecurityPolicy(proxy.DefaultSecurityPolicy())
+	t.Cleanup(func() { proxy.WithSecurityPolicy(previousPolicy) })
 	const authority = "frontend.test"
 	app := fiber.New(fiber.Config{
 		ErrorHandler:     apierror.Middleware(),
