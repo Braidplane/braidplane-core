@@ -29,6 +29,7 @@ func TestApplicationPublication(t *testing.T) {
 	ctx := t.Context()
 	exec := func(sql string) { t.Helper(); _, err := db.Exec(ctx, sql); require.NoError(t, err) }
 	exec(`
+CREATE TABLE fixture_confirmations (actor text, digest text PRIMARY KEY);
 INSERT INTO organizations (id,slug,name) VALUES (10,'first','First');
 INSERT INTO projects (id,organization_id,slug,name) VALUES (11,10,'billing','Billing'),(21,10,'other','Other');
 INSERT INTO environments (id,organization_id,slug,name) VALUES (12,10,'qa','QA'),(22,10,'dev','Dev');
@@ -108,11 +109,19 @@ INSERT INTO query_parameters (query_id,slug,name,data_type,is_required) VALUES (
 			return nil
 		},
 		Resolve: approval.Resolve,
-		Consume: func(context.Context, postgres.DBTX, auth.ApplicationAccess, string) error { return nil },
+		Consume: func(ctx context.Context, tx postgres.DBTX, a auth.ApplicationAccess, digest string) error {
+			tag, err := tx.Exec(ctx, "DELETE FROM fixture_confirmations WHERE actor=$1 AND digest=$2", a.PrincipalID, digest)
+			if err != nil || tag.RowsAffected() != 1 {
+				return auth.ErrApplicationUnavailable
+			}
+			return nil
+		},
 	}
 	compare := func(a auth.ApplicationAccess, q auth.PublicationRequest) auth.PublicationCandidate {
 		t.Helper()
 		c, err := svc.Compare(ctx, a, q)
+		require.NoError(t, err)
+		_, err = db.Exec(ctx, "INSERT INTO fixture_confirmations VALUES ($1,$2)", a.PrincipalID, c.Confirmation)
 		require.NoError(t, err)
 		return c
 	}
@@ -124,6 +133,20 @@ INSERT INTO query_parameters (query_id,slug,name,data_type,is_required) VALUES (
 		require.Equal(t, "applied", e.Outcome)
 		return e
 	}
+	unconfirmed := q
+	unconfirmed.Key = "no-protection"
+	pending, err := svc.Compare(ctx, a, unconfirmed)
+	require.NoError(t, err)
+	_, err = svc.Apply(ctx, a, unconfirmed, pending.Confirmation)
+	require.ErrorIs(t, err, auth.ErrApplicationUnavailable)
+	stale := q
+	stale.Key = "changed-selection"
+	priorSelection := compare(a, stale)
+	stale.Git.Commit = strings.Repeat("7", 40)
+	rejected, err := svc.Apply(ctx, a, stale, priorSelection.Confirmation)
+	require.NoError(t, err)
+	require.Equal(t, "invalid", rejected.Outcome)
+	require.Zero(t, rejected.Generation)
 	c := compare(a, q)
 	reviewed = false
 	_, err = svc.Compare(ctx, a, q)
@@ -153,6 +176,9 @@ INSERT INTO query_parameters (query_id,slug,name,data_type,is_required) VALUES (
 	}
 	require.Equal(t, "applied", winner.e.Outcome)
 	require.Equal(t, "conflict", loser.e.Outcome)
+	var consumed bool
+	require.NoError(t, db.QueryRow(ctx, "SELECT NOT EXISTS (SELECT FROM fixture_confirmations WHERE digest=$1)", winner.confirmation).Scan(&consumed))
+	require.True(t, consumed)
 	db.Reset()
 	svc.Transactions = postgres.NewTransactionManager(db)
 	recovered, err := svc.Apply(ctx, a, winner.q, winner.confirmation)
@@ -282,6 +308,17 @@ INSERT INTO query_parameters (query_id,slug,name,data_type,is_required) VALUES (
 	require.Error(t, err)
 	dev.Operation = "unpublishApplication"
 	apply(dev, auth.PublicationRequest{Key: "remove", Expected: 1})
+	revoked := end
+	revoked.Key = "revoked"
+	authorized := compare(a, revoked)
+	exec("DELETE FROM role_permissions WHERE role_id=41 AND permission_id IN (SELECT id FROM permissions WHERE resource='applications' AND action='retire')")
+	_, err = svc.Apply(ctx, a, revoked, authorized.Confirmation)
+	require.ErrorIs(t, err, auth.ErrApplicationUnavailable)
+	exec("INSERT INTO role_permissions (role_id,permission_id) SELECT 41,id FROM permissions WHERE resource='applications' AND action='retire'")
+	history, err := svc.History(ctx, a)
+	require.NoError(t, err)
+	require.Equal(t, "denied", history[0].Outcome)
+	require.EqualValues(t, 4, history[0].Generation)
 	final := compare(a, end)
 	e, err := svc.Apply(ctx, a, end, final.Confirmation)
 	require.NoError(t, err)
