@@ -2105,6 +2105,25 @@ type QueuedWebhookReplayProviderAuthority struct {
 	DeliveryDigest []byte
 }
 
+type ReportingOutput struct {
+	ID                   int
+	OrganizationID       int32
+	ProjectID            int64
+	ProjectEnvironmentID int64
+	PipelineSpecID       int64
+	Slug                 slug.Slug
+	Policy               []byte
+	ApprovedBy           string
+	ApprovedAt           pgtype.Timestamptz
+}
+
+type ReportingOutputWithdrawal struct {
+	OrganizationID int32
+	OutputID       int64
+	WithdrawnBy    string
+	WithdrawnAt    pgtype.Timestamptz
+}
+
 type RetainedFileChunk struct {
 	RequestID  pgtype.UUID
 	Sequence   int32

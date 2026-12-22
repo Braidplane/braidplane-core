@@ -32,6 +32,7 @@ const (
 	// Additional global resources follow the tenant constants to preserve their values.
 	ResourceInstanceInventory // instance_inventory
 	ResourceApplications      // applications
+	ResourceReportingOutputs  // reporting_outputs
 )
 
 // Action represents an authorization action type.
@@ -54,6 +55,11 @@ const (
 	ActionUse                    // use
 	ActionExport                 // export
 	ActionRetire                 // retire
+	ActionApprove                // approve
+	ActionWithdraw               // withdraw
+	ActionSummary                // summary
+	ActionDetail                 // detail
+	ActionStatus                 // status
 )
 
 const (

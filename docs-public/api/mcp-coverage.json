@@ -28405,6 +28405,11 @@
                     "use",
                     "export",
                     "retire",
+                    "approve",
+                    "withdraw",
+                    "summary",
+                    "detail",
+                    "status",
                     "*"
                   ],
                   "examples": [
@@ -29437,6 +29442,11 @@
                     "use",
                     "export",
                     "retire",
+                    "approve",
+                    "withdraw",
+                    "summary",
+                    "detail",
+                    "status",
                     "*"
                   ],
                   "examples": [
@@ -29746,6 +29756,11 @@
                     "use",
                     "export",
                     "retire",
+                    "approve",
+                    "withdraw",
+                    "summary",
+                    "detail",
+                    "status",
                     "*"
                   ],
                   "examples": [
@@ -89714,6 +89729,11 @@
                     "use",
                     "export",
                     "retire",
+                    "approve",
+                    "withdraw",
+                    "summary",
+                    "detail",
+                    "status",
                     "*"
                   ],
                   "examples": [
