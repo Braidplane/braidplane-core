@@ -3,6 +3,7 @@ package proofreceiptsvc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -78,7 +79,7 @@ func TestReceiptOperationalAdmissionRejectsUnboundEvidence(t *testing.T) {
 			s, repo, runs, selection, _ := newOperationalFixture(t)
 			ctx := t.Context()
 			source := repo.stored.Value.ID
-			failure := xerror.Unexpected().Detail(stage)
+			failure := errors.New(stage)
 			var want error = proofevidence.ErrAuthorizationDenied
 			switch stage {
 			case "invalid selection":
@@ -155,7 +156,7 @@ func TestReceiptOperationalHistorySeparatesCurrentPolicyFromCapture(t *testing.T
 	require.Equal(t, model.ProofOperationalEvidenceStatusChanged, page.Items[0].OperationalEvidenceStatus)
 	require.Equal(t, model.ProofVerdictUnverified, page.Items[0].OperationalCurrentVerdict)
 	require.Equal(t, model.ProofVerdictPassed, page.Items[0].Receipt.AggregateVerdict)
-	runs.err = xerror.Unexpected().Detail("run storage unavailable")
+	runs.err = errors.New("run storage unavailable")
 	page, err = s.List(t.Context(), "acme", "data", "prod", model.ListRequest{})
 	require.ErrorIs(t, err, runs.err)
 	require.Empty(t, page.Items)
@@ -191,7 +192,7 @@ func TestReceiptCatalogRejectsPartialOrForeignPages(t *testing.T) {
 	repo.listed = []*proofreceipts.Receipt{repo.stored}
 	repo.stored.Superseded = true
 	ctx := receiptDelegate(t.Context())
-	repo.linksErr = xerror.Unexpected().Detail("links unavailable")
+	repo.linksErr = errors.New("links unavailable")
 	detail, err := s.Get(ctx, "acme", "data", "prod", repo.stored.Value.ID)
 	require.NoError(t, err)
 	require.Equal(t, model.ProofVerdictSuperseded, detail.Receipt.AggregateVerdict)
@@ -213,7 +214,7 @@ func TestReceiptCatalogRejectsPartialOrForeignPages(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, page.Items, 1)
 	require.Equal(t, model.ProofVerdictSuperseded, page.Items[0].Receipt.AggregateVerdict)
-	outage := receiptListOutage{repo, xerror.Unexpected().Detail("catalog unavailable")}
+	outage := receiptListOutage{repo, errors.New("catalog unavailable")}
 	s.base.repo = outage
 	page, err = s.List(t.Context(), "acme", "data", "prod", model.ListRequest{})
 	require.ErrorIs(t, err, outage.err)

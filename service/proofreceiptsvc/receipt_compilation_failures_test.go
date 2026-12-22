@@ -3,6 +3,7 @@ package proofreceiptsvc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -87,7 +88,7 @@ func TestReceiptCompilationStopsAtFailedWriteBoundary(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s, repo, _, _, _ := newOperationalFixture(t)
 			repo.target.CompareDeployed = tc.name == "locked history"
-			failure := &receiptWriteFailure{fakeReceiptRepository: repo, stage: tc.name, err: xerror.Unexpected().Detail(tc.name)}
+			failure := &receiptWriteFailure{fakeReceiptRepository: repo, stage: tc.name, err: errors.New(tc.name)}
 			s.base.repo = failure
 			want := failure.err
 			if tc.name == "mapping replaced" {
@@ -122,9 +123,10 @@ func (f receiptInputFailure) FindByDataSourceSlug(context.Context, postgres.DBTX
 
 type receiptDeploymentChange struct {
 	deploymentReader
-	reads  int
-	failAt int
-	err    error
+	reads      int
+	failAt     int
+	versionErr error
+	err        error
 }
 
 func (r *receiptDeploymentChange) FindDeployment(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*pipelinesrepo.PipelineDeployment, error) {
@@ -136,8 +138,8 @@ func (r *receiptDeploymentChange) FindDeployment(context.Context, postgres.DBTX,
 }
 
 func (r *receiptDeploymentChange) FindVersionBySpecHash(ctx context.Context, db postgres.DBTX, org, project, pipeline slug.Slug, hash string) (*pipelinesrepo.PipelineVersion, error) {
-	if r.failAt == 0 {
-		return nil, r.err
+	if r.versionErr != nil {
+		return nil, r.versionErr
 	}
 	return r.deploymentReader.FindVersionBySpecHash(ctx, db, org, project, pipeline, hash)
 }
@@ -148,7 +150,7 @@ func TestReceiptCompilationRejectsUnavailableInputs(t *testing.T) {
 		t.Run(stage, func(t *testing.T) {
 			s, repo, _, _, now := newOperationalFixture(t)
 			repo.target.CompareDeployed = true
-			f := receiptInputFailure{xerror.Unexpected().Detail(stage)}
+			f := receiptInputFailure{errors.New(stage)}
 			deployment := &receiptDeploymentChange{deploymentReader: deploymentReader{deployment: &pipelinesrepo.PipelineDeployment{Revision: 1, DeployedAt: now, PipelineSourcePath: repo.target.PipelinePath, CurrentVersionSpecHash: repo.target.SpecHash}}, err: f.err}
 			s.base.deployments = deployment
 			switch stage {
@@ -164,6 +166,8 @@ func TestReceiptCompilationRejectsUnavailableInputs(t *testing.T) {
 				s.base.schemas = f
 			case "invalid schema":
 				s.base.schemas = schemaReader{metadata: &datasources.SchemaMetadata{SchemaData: json.RawMessage("{")}}
+			case "version":
+				deployment.versionErr = f.err
 			case "deployment":
 				deployment.failAt = 1
 			case "locked deployment":
@@ -199,7 +203,7 @@ func TestReceiptLiveReuseRequiresCurrentDeployment(t *testing.T) {
 	got, err := s.Compile(t.Context(), "acme", "candidate-1")
 	require.NoError(t, err)
 	require.Same(t, repo.stored, got)
-	failure := xerror.Unexpected()
+	failure := errors.New("deployment lookup")
 	s.base.deployments = &receiptDeploymentChange{failAt: 1, err: failure}
 	got, err = s.Compile(t.Context(), "acme", "candidate-1")
 	require.ErrorIs(t, err, failure)
