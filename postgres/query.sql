@@ -17395,3 +17395,76 @@ SELECT EXISTS (
       AND o.pipeline_slug = sqlc.arg('pipeline_slug')
       AND o.pipeline_version_id = sqlc.arg('pipeline_version_id')::bigint
 ) AS matches;
+
+-- name: ConfigurePipelineResult :execrows
+INSERT INTO pipeline_result_policies(organization_id,project_id,project_environment_id,pipeline_slug,policy)
+SELECT organization_id,project_id,project_environment_id,pipeline,sqlc.arg('policy')::jsonb
+FROM pipeline_result_targets WHERE org=sqlc.arg('org') AND project=sqlc.arg('project')
+ AND environment=sqlc.arg('environment') AND pipeline=sqlc.arg('pipeline')
+ON CONFLICT (project_environment_id,pipeline_slug) DO UPDATE SET policy=excluded.policy;
+
+-- name: DisablePipelineResult :exec
+DELETE FROM pipeline_result_policies r USING pipeline_result_targets t
+WHERE t.project_environment_id=r.project_environment_id AND t.pipeline=r.pipeline_slug
+ AND t.org=sqlc.arg('org') AND t.project=sqlc.arg('project')
+ AND t.environment=sqlc.arg('environment') AND t.pipeline=sqlc.arg('pipeline');
+
+-- name: LockPipelineResult :one
+SELECT r.policy,r.manifest,r.project_environment_id,r.version_id
+FROM pipeline_results r JOIN pipeline_result_targets t ON t.project_environment_id=r.project_environment_id AND t.pipeline=r.pipeline_slug
+JOIN pipeline_runs pr ON pr.project_environment_id=r.project_environment_id AND pr.run_slug=r.run_slug
+WHERE t.org=sqlc.arg('org') AND t.project=sqlc.arg('project')
+ AND t.environment=sqlc.arg('environment') AND t.pipeline=sqlc.arg('pipeline')
+ AND r.run_slug=sqlc.arg('attempt') AND r.state='staging' AND pr.status='running'
+FOR SHARE OF pr FOR UPDATE OF r;
+
+-- name: RecordPipelineResult :execrows
+UPDATE pipeline_results r SET manifest=jsonb_set(manifest,ARRAY[sqlc.arg('output')::text],sqlc.arg('entry')::jsonb),
+ payloads=CASE WHEN sqlc.arg('stage')::boolean THEN jsonb_set(payloads,ARRAY[sqlc.arg('output')::text],sqlc.arg('rows_data')::jsonb) ELSE payloads END
+FROM pipeline_result_targets t WHERE t.project_environment_id=r.project_environment_id AND t.pipeline=r.pipeline_slug
+ AND t.org=sqlc.arg('org') AND t.project=sqlc.arg('project') AND t.environment=sqlc.arg('environment')
+ AND t.pipeline=sqlc.arg('pipeline') AND r.run_slug=sqlc.arg('attempt') AND r.state='staging';
+
+-- name: DeletePipelineResult :execrows
+UPDATE pipeline_results r SET state='deleted',payloads='{}'
+FROM pipeline_result_targets t WHERE r.state <> 'staging' AND t.project_environment_id=r.project_environment_id AND t.pipeline=r.pipeline_slug
+ AND t.org=sqlc.arg('org') AND t.project=sqlc.arg('project') AND t.environment=sqlc.arg('environment')
+ AND t.pipeline=sqlc.arg('pipeline') AND r.run_slug=sqlc.arg('attempt');
+
+-- name: PipelineResultStatus :one
+SELECT CASE WHEN r.state='available' AND r.expires_at<=clock_timestamp() THEN 'expired' ELSE r.state END::text AS status,
+ r.result_id,r.captured_at,r.expires_at,r.policy
+FROM pipeline_results r JOIN pipeline_result_targets t ON t.project_environment_id=r.project_environment_id AND t.pipeline=r.pipeline_slug
+WHERE t.org=sqlc.arg('org') AND t.project=sqlc.arg('project')
+ AND t.environment=sqlc.arg('environment') AND t.pipeline=sqlc.arg('pipeline') AND r.run_slug=sqlc.arg('attempt');
+
+-- name: PurgePipelineResults :exec
+UPDATE pipeline_results r SET payloads='{}',state=CASE WHEN expires_at<=clock_timestamp() THEN 'expired' ELSE 'deleted' END
+FROM organizations o WHERE o.id=r.organization_id AND o.slug=sqlc.arg('org')
+AND r.state IN ('available','staging') AND (r.expires_at<=clock_timestamp()
+ OR NOT EXISTS (SELECT FROM pipeline_result_targets t WHERE t.project_environment_id=r.project_environment_id AND t.pipeline=r.pipeline_slug)
+ OR (r.state='staging' AND NOT EXISTS (SELECT FROM pipeline_runs pr WHERE pr.project_environment_id=r.project_environment_id AND pr.run_slug=r.run_slug AND pr.status IN ('queued','running'))));
+
+-- name: CurrentPipelineResult :one
+SELECT r.manifest,r.policy,r.captured_at,r.expires_at,r.version_id
+FROM pipeline_results r JOIN pipeline_result_targets t ON t.project_environment_id=r.project_environment_id AND t.pipeline=r.pipeline_slug
+WHERE t.org=sqlc.arg('org') AND t.project=sqlc.arg('project')
+ AND t.environment=sqlc.arg('environment') AND t.pipeline=sqlc.arg('pipeline') AND r.run_slug=sqlc.arg('attempt')
+ AND r.result_id=sqlc.arg('result_id') AND r.state='available' AND r.expires_at>clock_timestamp()
+FOR SHARE OF r;
+
+-- name: ReleasePipelineResult :one
+SELECT r.payloads FROM pipeline_results r JOIN pipeline_result_targets t ON t.project_environment_id=r.project_environment_id AND t.pipeline=r.pipeline_slug
+WHERE t.org=sqlc.arg('org') AND t.project=sqlc.arg('project')
+ AND t.environment=sqlc.arg('environment') AND t.pipeline=sqlc.arg('pipeline') AND r.run_slug=sqlc.arg('attempt')
+ AND r.result_id=sqlc.arg('result_id') AND r.state='available' AND r.expires_at>clock_timestamp();
+
+-- name: LockPipelineResultOrigin :one
+-- Recovery may use a failed attempt's row-free receipt, never a revoked result.
+SELECT r.manifest FROM pipeline_results r
+JOIN pipeline_result_targets t ON t.project_environment_id=r.project_environment_id AND t.pipeline=r.pipeline_slug
+WHERE t.org=sqlc.arg('org') AND t.project=sqlc.arg('project')
+ AND t.environment=sqlc.arg('environment') AND t.pipeline=sqlc.arg('pipeline')
+ AND r.run_slug=sqlc.arg('attempt') AND r.state IN ('available','staging','failed','unavailable','no_op')
+ AND (r.expires_at IS NULL OR r.expires_at>clock_timestamp())
+FOR SHARE OF r;

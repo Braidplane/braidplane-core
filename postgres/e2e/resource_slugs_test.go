@@ -263,3 +263,44 @@ AND (
 )`).Scan(&missing))
 	require.Empty(t, missing, "classify new slug owners and document the scope and reuse policy")
 }
+
+func TestPipelineResultSlugReferences(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires disposable PostgreSQL")
+	}
+	catalog, err := postgres.EmbeddedMigrationCatalog()
+	require.NoError(t, err)
+	db, migrations := tenantfixture.OpenAt(t, catalog, "core_schema_migrations", 84)
+	ctx := t.Context()
+	_, err = db.Exec(ctx, `
+INSERT INTO organizations (id,slug,name) VALUES (10,'first','First');
+INSERT INTO projects (id,organization_id,slug,name) VALUES (11,10,'billing','Billing');
+INSERT INTO environments (id,organization_id,slug,name) VALUES (12,10,'qa','QA'),(22,10,'prod','Production');
+INSERT INTO project_environments (id,organization_id,project_id,environment_id) VALUES (13,10,11,12),(23,10,11,22);
+INSERT INTO pipeline_specs (id,project_id,slug,spec_jsonb,source_path,source_ref,last_applied_commit)
+ VALUES (17,11,'daily','{"metadata":{"slug":"daily"}}','daily.json','main','commit'),
+        (18,11,'weekly','{"metadata":{"slug":"weekly"}}','weekly.json','main','commit');`)
+	require.NoError(t, err)
+	require.NoError(t, migrations.Migrate(85))
+	_, err = db.Exec(ctx, `
+INSERT INTO pipeline_result_policies (organization_id,project_id,project_environment_id,pipeline_slug,policy)
+ VALUES (10,11,13,'daily','{}');
+INSERT INTO pipeline_results (organization_id,project_id,project_environment_id,pipeline_slug,run_slug,started_at,policy)
+ VALUES (10,11,13,'daily','first',now(),'{}');
+UPDATE pipeline_result_policies SET pipeline_slug=pipeline_slug, policy='{"days":7}';
+UPDATE pipeline_results SET run_slug=run_slug, state='failed';`)
+	require.NoError(t, err)
+	for _, statement := range []string{
+		"UPDATE pipeline_result_policies SET pipeline_slug='weekly'",
+		"UPDATE pipeline_result_policies SET project_environment_id=23",
+		"UPDATE pipeline_results SET pipeline_slug='weekly'",
+		"UPDATE pipeline_results SET project_environment_id=23",
+		"UPDATE pipeline_results SET run_slug='second'",
+	} {
+		_, err := db.Exec(ctx, statement)
+		var violation *pgconn.PgError
+		require.ErrorAs(t, err, &violation, statement)
+		require.Equal(t, "23514", violation.Code, statement)
+		require.Equal(t, "immutable_resource_slug", violation.ConstraintName, statement)
+	}
+}

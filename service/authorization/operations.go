@@ -134,6 +134,9 @@ var operationRoutes, operationRules = func() (map[string]string, map[string]oper
 		selectors: parseSelectors("pipeline_triggers:update=pipeline_triggers pipelines:execute=deployed_pipelines pipelines:read=pipelines environments:read=project_environments environments:read@runtime_input=environment_runtime_variables|runtime_variable_definitions datasources:read=datasources|binding.data_source_bindings queries:read=queries projects:read=contracts"),
 	}
 	registerApplications(rules)
+	rules["managePipelineResult"] = operation{class: "tenant", sources: []string{string(SourceSession), string(SourcePAT), string(SourceDelegatedUser)}, selectors: map[string][]string{
+		"projects:update": {"projects"}, "environments:update": {"project_environments"}, "pipelines:update": {"pipelines"},
+	}}
 	return routes, rules
 }()
 

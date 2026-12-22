@@ -26,6 +26,7 @@ import (
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
+	"github.com/Braidplane/braidplane-core/pkg/connector/resultcapture"
 	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
@@ -207,6 +208,8 @@ type service struct {
 // worker. Remote implementations must encrypt it before persistence.
 type ConnectorExecutionRequest struct {
 	applicationRead     bool
+	ResultWrite         *resultcapture.Write          `json:"result_write,omitempty"`
+	ResultStatement     json.RawMessage               `json:"result_statement,omitempty"`
 	MongoCapture        *mongoconnector.CaptureWindow `json:"mongo_capture,omitempty"`
 	WorkspaceVersion    *string                       `json:"workspace_version,omitempty"`
 	GitBranchCursor     *string                       `json:"git_branch_cursor,omitempty"`
