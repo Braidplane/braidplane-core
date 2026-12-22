@@ -98,6 +98,8 @@ func TestPipelineStore_SpecLifecycle_Integration(t *testing.T) {
 		t.Skip("skipping real-Postgres pipeline store lifecycle integration test in short mode")
 	}
 
+	t.Run("rollback retains active version", testReconcileRetainsActiveVersion)
+
 	pool := openIntegrationPool(t)
 
 	t.Run("ReconcileFromGit_OverwritesDrifted_ResetsToSynced", func(t *testing.T) {
