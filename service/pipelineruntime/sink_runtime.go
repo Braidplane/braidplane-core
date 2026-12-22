@@ -242,13 +242,14 @@ func (s *sinkRuntime) Execute(ctx context.Context, input *SinkRuntimeInput) erro
 		})
 	} else {
 		skip, claimErr := s.beginEffect(ctx, input)
-		if capture != nil && skip {
+		switch {
+		case capture != nil && skip:
 			// A successful ledger entry requires a matching destination receipt.
 			capture.ReconcileOnly = true
-		} else if capture != nil && input.EffectState == pipelinerun.SinkEffectStateInProgress && input.ReplayDecision == sinkReplayDecisionUnresolvedEffect && xerror.Is(claimErr, writegate.ErrOutcomeUnknown) {
+		case capture != nil && input.EffectState == pipelinerun.SinkEffectStateInProgress && input.ReplayDecision == sinkReplayDecisionUnresolvedEffect && xerror.Is(claimErr, writegate.ErrOutcomeUnknown):
 			// Only the destination can prove absence under the original effect lock.
 			input.ReplayDecision = "check_destination_receipt"
-		} else if claimErr != nil || skip {
+		case claimErr != nil || skip:
 			return claimErr
 		}
 		input.DeliveryOutcome = "unknown"
