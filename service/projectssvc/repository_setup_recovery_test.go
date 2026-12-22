@@ -406,19 +406,38 @@ func TestSetupRecoveryInvalidReceiptReleasesClaim(t *testing.T) {
 	require.Zero(t, f.sources.creates)
 }
 
+type repositoryAdmissionTransactions struct {
+	reads, writes int
+}
+
+func (tx *repositoryAdmissionTransactions) RunRead(ctx context.Context, fn func(context.Context, postgres.DBTX) error) error {
+	tx.reads++
+	return fn(ctx, nil)
+}
+
+func (tx *repositoryAdmissionTransactions) RunInTx(ctx context.Context, fn func(context.Context, postgres.DBTX) error) error {
+	tx.writes++
+	return fn(ctx, nil)
+}
+
 func TestSetupRecoveryGitLabStagesRequireDelegation(t *testing.T) {
 	f := newRepositorySetupFixture(t)
 	actor := model.UserEventActor("operator")
 	org := slug.Slug("acme")
 	ctx := authorization.WithDelegatedPrincipal(t.Context(), authorization.DelegatedPrincipal{Organization: org, User: "operator"}, nil, func(context.Context, postgres.DBTX) error { return nil })
-	for _, project := range []slug.Slug{"other", "project"} {
+	for project, wantReads := range map[slug.Slug]int{"other": 0, "project": 1} {
+		tx := &repositoryAdmissionTransactions{}
+		f.service.txm = tx
 		input := authorization.Input{OrgSlug: &org, Resource: model.ResourceProjects, Action: model.Update, Target: model.AuthorizationTarget{Kind: "project_repository_setups", ProjectSlug: project, Slug: "saved"}}
 		input.Operation = authorization.OperationProvisionProjectGitLabRepositorySetup
 		_, err := f.service.ProvisionGitLab(ctx, org, "project", "saved", actor, input)
 		require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+		require.Equal(t, wantReads, tx.reads, project)
 		input.Operation = authorization.OperationBindProjectGitLabRepositorySetupSource
 		_, err = f.service.BindGitLabSource(ctx, org, "project", "saved", actor, input, nil)
 		require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+		require.Equal(t, 2*wantReads, tx.reads, project)
+		require.Zero(t, tx.writes)
 	}
 	require.Zero(t, f.bootstrap.calls)
 	require.Zero(t, f.sources.creates)

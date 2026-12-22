@@ -191,7 +191,8 @@ func TestCleanupRetryRejectsIncompleteJobBeforeDispatch(t *testing.T) {
 	remote := &retryCleanupExecutor{}
 	_, err := NewProjectGitCleanupRunner(fakeSetupTXM{}, nil)
 	require.ErrorIs(t, err, xerror.ExecutionUnavailable())
-	runner, err := NewProjectGitCleanupRunner(fakeSetupTXM{}, remote)
+	tx := &repositoryAdmissionTransactions{}
+	runner, err := NewProjectGitCleanupRunner(tx, remote)
 	require.NoError(t, err)
 	for _, missing := range []string{"delegation", "source", "credential", "repository", "files", "supported provider"} {
 		args := jobs.ProjectGitCleanupArgs{Delegated: true, Provider: model.GitProviderBinding{Provider: "git"}, SourceID: 1, CredentialID: 2, Repository: "https://git.example.test/orders", Files: []model.ProjectGitCleanupFile{{Path: "pipelines/orders.yml"}}}
@@ -210,6 +211,8 @@ func TestCleanupRetryRejectsIncompleteJobBeforeDispatch(t *testing.T) {
 			args.Provider.Provider = "unknown"
 		}
 		require.ErrorIs(t, runner.Execute(t.Context(), authorization.DeletedProjectCleanupClaim{}, args), authorization.ErrQueuedDelegationDenied, missing)
+		require.Zero(t, tx.writes, missing)
+		require.Zero(t, tx.reads, missing)
 	}
 	require.Zero(t, remote.calls)
 }
