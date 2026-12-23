@@ -93,7 +93,7 @@ func (r ReportingAuthority) owner(ctx context.Context, a ApplicationAccess, acti
 	if action == model.ActionWithdraw {
 		return true
 	}
-	if !can(p.Producer, "pipelines", model.ResourcePipelines, model.Read) {
+	if p.Producer.ID != "" && !can(p.Producer, "pipelines", model.ResourcePipelines, model.Read) {
 		return false
 	}
 	for _, b := range p.Bindings {
@@ -115,7 +115,7 @@ func (r ReportingAuthority) owner(ctx context.Context, a ApplicationAccess, acti
 func (r ReportingAuthority) Approve(ctx context.Context, a ApplicationAccess, p ReportingPolicy) (ApplicationTarget, error) {
 	scope, ok := reportingScope(a)
 	data, err := json.Marshal(p)
-	if !ok || r.Transactions == nil || r.Permissions == nil || err != nil || !p.valid(a) {
+	if !ok || r.Transactions == nil || r.Permissions == nil || err != nil || targetNumber(p.Producer, "pipelines") == 0 || !p.valid(a) {
 		return ApplicationTarget{}, ErrApplicationUnavailable
 	}
 	id, err := postgres.InTx(postgres.WithConsistentSnapshot(ctx), r.Transactions, func(ctx context.Context, tx postgres.DBTX) (int, error) {

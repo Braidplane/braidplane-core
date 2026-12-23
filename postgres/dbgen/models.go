@@ -234,6 +234,38 @@ type ApiKey struct {
 	CanManageApiKeys  bool
 }
 
+type ApplicationPublication struct {
+	SequenceNo           int64
+	OrganizationID       int32
+	ProjectID            int64
+	ProjectEnvironmentID int64
+	TargetID             int64
+	RequestKey           string
+	RequestDigest        string
+	Actor                string
+	Operation            string
+	Generation           int64
+	PreviousDigest       string
+	RevisionDigest       string
+	Snapshot             []byte
+	Outcome              string
+	RecordedAt           pgtype.Timestamptz
+}
+
+type ApplicationQueryApproval struct {
+	OrganizationID       int32
+	ProjectID            int64
+	ProjectEnvironmentID int64
+	TargetID             int64
+	Dataset              string
+	Revision             string
+	Approval             []byte
+	ApprovedBy           string
+	ApprovedAt           pgtype.Timestamptz
+	WithdrawnBy          pgtype.Text
+	WithdrawnAt          pgtype.Timestamptz
+}
+
 type ApplicationTarget struct {
 	ID                   int
 	OrganizationID       int32

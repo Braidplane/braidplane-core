@@ -17499,3 +17499,104 @@ WHERE t.org=sqlc.arg('org') AND t.project=sqlc.arg('project')
  AND r.run_slug=sqlc.arg('attempt') AND r.state IN ('available','staging','failed','unavailable','no_op')
  AND (r.expires_at IS NULL OR r.expires_at>clock_timestamp())
 FOR SHARE OF r;
+
+-- name: LockApplicationProject :one
+SELECT id FROM projects WHERE organization_id=sqlc.arg('organization_id') AND id=sqlc.arg('project_id') FOR UPDATE;
+
+-- name: ApplicationFamily :many
+SELECT a.id, a.project_environment_id, e.slug AS environment, e.id AS environment_id,
+       coalesce(p.generation,0)::bigint AS generation, coalesce(p.revision_digest,'')::text AS revision
+FROM application_targets a
+JOIN project_environments pe ON pe.id=a.project_environment_id
+JOIN environments e ON e.id=pe.environment_id
+LEFT JOIN LATERAL (
+    SELECT generation, revision_digest FROM application_publications
+    WHERE organization_id=a.organization_id AND target_id=a.id AND outcome='applied'
+    ORDER BY generation DESC LIMIT 1
+) p ON true
+WHERE a.organization_id=sqlc.arg('organization_id') AND a.project_id=sqlc.arg('project_id')
+  AND a.slug=sqlc.arg('slug') AND a.retired_at IS NULL
+ORDER BY a.id FOR UPDATE OF a;
+
+-- name: ApplicationJournal :many
+SELECT request_key,request_digest,actor,operation,generation,previous_digest,revision_digest,outcome,recorded_at FROM application_publications
+WHERE organization_id=sqlc.arg('organization_id') AND target_id=sqlc.arg('target_id')
+ AND project_id=sqlc.arg('project_id') AND project_environment_id=sqlc.arg('attachment')
+ORDER BY sequence_no DESC;
+
+-- name: RecordApplicationPublication :one
+INSERT INTO application_publications (organization_id, project_id, project_environment_id, target_id,
+request_key, request_digest, actor, operation, generation, previous_digest, revision_digest, snapshot, outcome)
+VALUES (sqlc.arg('organization_id'),sqlc.arg('project_id'),sqlc.arg('attachment'),sqlc.arg('target_id'),
+sqlc.arg('request_key'),sqlc.arg('request_digest'),sqlc.arg('actor'),sqlc.arg('operation'),sqlc.arg('generation'),
+sqlc.arg('previous_digest'),sqlc.arg('revision_digest'),sqlc.arg('snapshot'),sqlc.arg('outcome'))
+RETURNING recorded_at;
+
+-- name: RetireApplicationTargets :execrows
+UPDATE application_targets SET retired_at=clock_timestamp()
+WHERE organization_id=sqlc.arg('organization_id') AND project_id=sqlc.arg('project_id')
+ AND slug=sqlc.arg('slug') AND retired_at IS NULL;
+
+-- name: ApplicationSnapshot :one
+SELECT snapshot FROM application_publications
+WHERE organization_id=sqlc.arg('organization_id') AND target_id=sqlc.arg('target_id')
+ AND project_id=sqlc.arg('project_id') AND project_environment_id=sqlc.arg('attachment')
+ AND generation=sqlc.arg('generation') AND outcome='applied' AND revision_digest<>'';
+
+-- name: ActiveApplicationRevision :one
+SELECT p.generation,p.revision_digest,p.snapshot FROM application_publications p
+JOIN application_targets a ON a.id=p.target_id AND a.retired_at IS NULL
+JOIN project_environments pe ON pe.id=a.project_environment_id AND pe.deleted_at IS NULL
+JOIN environments e ON e.id=pe.environment_id AND e.deleted_at IS NULL
+WHERE p.organization_id=sqlc.arg('organization_id') AND p.target_id=sqlc.arg('target_id')
+ AND p.project_id=sqlc.arg('project_id') AND p.project_environment_id=sqlc.arg('attachment')
+ AND p.outcome='applied' AND a.slug=sqlc.arg('slug')
+ORDER BY p.generation DESC LIMIT 1;
+
+-- name: ApplicationRepository :one
+SELECT d.id AS source_id, d.config #>> '{repository,id}' AS provider_id,
+ coalesce(p.pipeline_backend_repo,'')::text AS remote_name,
+ coalesce(p.pipeline_backend_tracked_branch,'')::text AS branch,
+ coalesce(p.pipeline_backend_pipeline_dir,'')::text AS pipeline_dir
+FROM projects p JOIN data_sources d ON d.id=p.pipeline_backend_data_source_id AND d.organization_id=p.organization_id
+WHERE p.organization_id=sqlc.arg('organization_id') AND p.id=sqlc.arg('project_id')
+ AND d.slug=sqlc.arg('source') AND d.type='github' AND d.is_active AND d.deleted_at IS NULL;
+
+-- name: RegisterApplicationTarget :one
+INSERT INTO application_targets(organization_id,project_id,project_environment_id,slug)
+SELECT pe.organization_id,pe.project_id,pe.id,sqlc.arg('app')::varchar
+FROM project_environments pe JOIN environments e ON e.id=pe.environment_id
+WHERE pe.organization_id=sqlc.arg('organization_id') AND pe.project_id=sqlc.arg('project_id')
+ AND pe.id=sqlc.arg('attachment') AND pe.environment_id=sqlc.arg('environment_id')
+ AND e.slug=sqlc.arg('environment') AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+RETURNING id;
+
+-- name: SaveApplicationQueryApproval :exec
+INSERT INTO application_query_approvals (organization_id,project_id,project_environment_id,target_id,dataset,revision,approval,approved_by)
+VALUES(sqlc.arg('organization_id'),sqlc.arg('project_id'),sqlc.arg('attachment'),sqlc.arg('target_id'),
+ sqlc.arg('dataset'),sqlc.arg('revision'),sqlc.arg('approval'),sqlc.arg('actor'));
+
+-- name: CurrentApplicationQueryApproval :one
+SELECT approval FROM application_query_approvals
+WHERE organization_id=sqlc.arg('organization_id') AND project_id=sqlc.arg('project_id')
+ AND project_environment_id=sqlc.arg('attachment') AND target_id=sqlc.arg('target_id')
+ AND dataset=sqlc.arg('dataset') AND revision=sqlc.arg('revision') AND withdrawn_at IS NULL;
+
+-- name: WithdrawApplicationQueryApproval :execrows
+UPDATE application_query_approvals SET withdrawn_by=sqlc.arg('actor')::text,withdrawn_at=clock_timestamp()
+WHERE organization_id=sqlc.arg('organization_id') AND project_id=sqlc.arg('project_id')
+ AND project_environment_id=sqlc.arg('attachment') AND target_id=sqlc.arg('target_id')
+ AND dataset=sqlc.arg('dataset') AND revision=sqlc.arg('revision') AND withdrawn_at IS NULL;
+
+-- name: ApplicationCaptureBinding :one
+SELECT p.id AS producer_id,v.spec_hash,c.policy AS capture_policy,
+ coalesce(o.id,0)::bigint AS output_id,coalesce(o.policy,''::bytea)::bytea AS output_policy
+FROM pipeline_result_policies c JOIN pipeline_specs p ON p.project_id=c.project_id AND p.slug=c.pipeline_slug
+JOIN pipeline_deployments d ON d.project_id=c.project_id AND d.project_environment_id=c.project_environment_id AND d.pipeline_slug=c.pipeline_slug
+JOIN pipeline_versions v ON v.id=d.current_version_id AND v.project_id=d.project_id AND v.pipeline_slug=d.pipeline_slug
+LEFT JOIN reporting_outputs o ON o.organization_id=c.organization_id AND o.project_environment_id=c.project_environment_id
+ AND o.pipeline_spec_id=p.id AND o.slug=sqlc.arg('policy_name')::varchar
+WHERE c.organization_id=sqlc.arg('organization_id') AND c.project_id=sqlc.arg('project_id')
+ AND c.project_environment_id=sqlc.arg('attachment') AND c.pipeline_slug=sqlc.arg('producer')
+ AND p.deleted_at IS NULL AND v.spec_hash<>''
+ AND NOT EXISTS (SELECT FROM reporting_output_withdrawals w WHERE w.output_id=o.id);
