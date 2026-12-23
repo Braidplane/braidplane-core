@@ -55,10 +55,8 @@ func publicationService(t *testing.T, db *pgxpool.Pool, url string) (auth.Public
 
 // Only the first process sees the successful Apply response. The parent
 // recovers the operation using its original request and confirmation.
-func TestPublicationChild(t *testing.T) {
-	if os.Getenv("CORE_PUBLICATION_CHILD") != "yes" {
-		t.Skip("publication subprocess only")
-	}
+func publishInChild(t *testing.T) {
+	t.Helper()
 	var input publicationRestart
 	require.NoError(t, json.NewDecoder(os.Stdin).Decode(&input))
 	ctx := t.Context()
@@ -74,6 +72,10 @@ func TestPublicationChild(t *testing.T) {
 }
 
 func TestGitHubPublication(t *testing.T) {
+	if testing.Short() && os.Getenv("CORE_PUBLICATION_CHILD") == "yes" {
+		publishInChild(t)
+		return
+	}
 	if testing.Short() {
 		t.Skip("isolated PostgreSQL and Git")
 	}
@@ -214,7 +216,7 @@ func TestGitHubPublication(t *testing.T) {
 	require.NoError(t, err)
 	binary, err := os.Executable()
 	require.NoError(t, err)
-	cmd := exec.CommandContext(ctx, binary, "-test.short", "-test.run=^TestPublicationChild$")
+	cmd := exec.CommandContext(ctx, binary, "-test.short", "-test.run=^"+t.Name()+"$")
 	cmd.Env = append(os.Environ(), "CORE_PUBLICATION_CHILD=yes")
 	cmd.Stdin = bytes.NewReader(input)
 	out, err := cmd.CombinedOutput()
