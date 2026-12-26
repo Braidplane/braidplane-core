@@ -101,8 +101,12 @@ and bind two ports. Retry from the same directory with the same Docker context.
 - If a run is still active, wait for it to finish.
 - If the launcher saved a run ID but stopped before submitting it, retrying
   uses the same ID and pipeline version.
-- If either write fails, the page clears the previous amounts. Retry after
-  fixing the cause. The new run replaces both reports.
+- If a run fails, the page hides the previous amounts. When the attempt is
+  verified, it names the failed step and any confirmed writes, links to that
+  run, and explains what retrying or resetting would replace. If the evidence
+  is unavailable, check the launcher output, fix the cause and run the command
+  again. Retrying and resetting never happen automatically; reset also restores
+  the sample inputs before replacing both reports.
 
 If login, owner setup or certificate checks keep failing, remove the demo
 and start again. Demo certificates last 29 days.

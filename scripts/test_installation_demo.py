@@ -2,8 +2,10 @@
 
 import io
 import json
+import shutil
 import tempfile
 import unittest
+from copy import deepcopy
 from pathlib import Path
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
@@ -234,3 +236,297 @@ class SettlementDemoTest(unittest.TestCase):
                         demo.operate(action)
                 self.assertFalse(commands.mock_calls)
             self.assertEqual([p.read_text() for p in installation.iterdir()], ["unchanged"] * 4)
+
+    def snapshot(self, name, kind, outcome=None, rows=None):
+        snapshot = {
+            "step": name,
+            "kind": kind,
+            "input": {"operation_ref": name, "data_source_slug": "settlement"},
+        }
+        if outcome is not None:
+            snapshot["input"]["sink_delivery_outcome"] = outcome
+        if rows is not None:
+            snapshot["output"] = {"details": {"row_count": rows}}
+        elif kind == "sink":
+            snapshot["output"] = None
+        return snapshot
+
+    def failed_record(self, failed_step, snapshots):
+        self.record["metadata"]["status"] = "failed"
+        self.record["metadata"]["failed_step"] = failed_step
+        self.record["timeline"]["status"] = "failed"
+        self.record["timeline"]["failure"] = {
+            "step": failed_step,
+            "error": "private failure detail with synthetic-secret",
+        }
+        self.record["timeline"]["snapshots"] = snapshots
+        return self.record
+
+    def write_totals_failure(self):
+        return self.failed_record(
+            "write-totals",
+            [
+                self.snapshot("compare-lines", "query", rows=3),
+                self.snapshot("write-comparisons", "sink", outcome="confirmed", rows=3),
+                self.snapshot("write-totals", "sink", outcome="failed"),
+            ],
+        )
+
+    def test_failed_write_totals_reports_confirmed_partial_delivery(self):
+        record = self.write_totals_failure()
+        model, lineage = demo_report.verify_failed(
+            record, self.version, {"comparisons": 3, "totals": 0}, "review-test", "version"
+        )
+        self.assertEqual(model["state"], "partial")
+        self.assertIn("Run failed at write-totals.", model["detail"])
+        self.assertIn("write-comparisons wrote 3 comparison rows", model["detail"])
+        self.assertIn("write-totals wrote no batch totals", model["detail"])
+        self.assertIn("replace these partial writes", model["nextStep"])
+        self.assertIn("python3 -m scripts.installation.demo reset", model["nextStep"])
+        self.assertEqual(model["runUrl"], "review-test.html")
+        self.assertEqual(model["lineageUrl"], "review-test.html#lineage")
+        self.assertEqual(
+            lineage,
+            ["compare-lines → write-comparisons · 3 rows confirmed", "write-totals · failed"],
+        )
+        serialized = json.dumps(model)
+        self.assertNotIn("private failure detail", serialized)
+        self.assertNotIn("synthetic-secret", serialized)
+
+    def test_failed_compare_lines_reports_confirmed_failure_without_writes(self):
+        record = self.failed_record("compare-lines", [self.snapshot("compare-lines", "query")])
+        model, lineage = demo_report.verify_failed(
+            record, self.version, {"comparisons": 0, "totals": 0}, "review-test", "version"
+        )
+        self.assertEqual(model["state"], "error")
+        self.assertEqual(
+            model["detail"],
+            "Run failed at compare-lines. No settlement rows were written for this attempt.",
+        )
+        self.assertIn("replace this report with a new run", model["nextStep"])
+        self.assertEqual(lineage, ["compare-lines · failed"])
+
+    def test_failed_write_comparisons_reports_no_confirmed_writes(self):
+        record = self.failed_record(
+            "write-comparisons",
+            [
+                self.snapshot("compare-lines", "query", rows=3),
+                self.snapshot("write-comparisons", "sink", outcome="failed"),
+            ],
+        )
+        model, lineage = demo_report.verify_failed(
+            record, self.version, {"comparisons": 0, "totals": 0}, "review-test", "version"
+        )
+        self.assertEqual(model["state"], "error")
+        self.assertEqual(
+            model["detail"],
+            "Run failed at write-comparisons. write-comparisons wrote no comparison rows.",
+        )
+        self.assertEqual(lineage, ["write-comparisons · failed"])
+
+    def test_unverified_or_inconsistent_failure_evidence_never_claims_partial_delivery(self):
+        record = self.write_totals_failure()
+        for run_id, version_hash in (
+            ("review-other", "version"),
+            ("review-test", "other"),
+            ("review-test'; DROP TABLE settlement_totals; --", "version"),
+        ):
+            with self.assertRaises(ValueError):
+                demo_report.verify_failed(
+                    record, self.version, {"comparisons": 3, "totals": 0}, run_id, version_hash
+                )
+        for counts in (
+            {"comparisons": 2, "totals": 0},
+            {"comparisons": 3, "totals": 1},
+            {"comparisons": 0, "totals": 0},
+        ):
+            with self.assertRaises(ValueError):
+                demo_report.verify_failed(record, self.version, counts, "review-test", "version")
+        succeeded = deepcopy(record)
+        succeeded["metadata"]["status"] = "succeeded"
+        with self.assertRaises(ValueError):
+            demo_report.verify_failed(
+                succeeded, self.version, {"comparisons": 3, "totals": 0}, "review-test", "version"
+            )
+        missing_failure = deepcopy(record)
+        missing_failure["timeline"].pop("failure")
+        with self.assertRaises(ValueError):
+            demo_report.verify_failed(
+                missing_failure, self.version, {"comparisons": 3, "totals": 0}, "review-test", "version"
+            )
+        unknown_step = deepcopy(record)
+        unknown_step["timeline"]["failure"]["step"] = "write-other"
+        with self.assertRaises(ValueError):
+            demo_report.verify_failed(
+                unknown_step, self.version, {"comparisons": 3, "totals": 0}, "review-test", "version"
+            )
+        confirmed_failure = deepcopy(record)
+        for snapshot in confirmed_failure["timeline"]["snapshots"]:
+            if snapshot["step"] == "write-totals":
+                snapshot["input"]["sink_delivery_outcome"] = "confirmed"
+                snapshot["output"] = {"details": {"row_count": 1}}
+        with self.assertRaises(ValueError):
+            demo_report.verify_failed(
+                confirmed_failure, self.version, {"comparisons": 3, "totals": 1}, "review-test", "version"
+            )
+        inconsistent_query = deepcopy(record)
+        inconsistent_query["timeline"]["snapshots"][0]["output"]["details"]["row_count"] = 2
+        with self.assertRaises(ValueError):
+            demo_report.verify_failed(
+                inconsistent_query, self.version, {"comparisons": 3, "totals": 0}, "review-test", "version"
+            )
+
+    def test_write_counts_are_scoped_to_the_exact_attempt(self):
+        demo = Mock()
+        demo.sql.return_value = '{"comparisons": 3, "totals": 0}'
+        self.assertEqual(demo_report.read_counts(demo, "review-test"), {"comparisons": 3, "totals": 0})
+        statement = demo.sql.call_args.args[0]
+        self.assertEqual(statement.count("WHERE run_id = 'review-test'"), 2)
+        for bad in ("review'; DROP TABLE settlement_totals; --", "", None):
+            with self.assertRaises(ValueError):
+                demo_report.read_counts(demo, bad)
+
+    def complete_assets(self, root):
+        assets = root / "assets"
+        shutil.copytree(demo.ASSETS, assets)
+        for extension in ("js", "css"):
+            shutil.copyfile(
+                demo.ROOT / f"frontend/assets/{extension}/settlement-review.{extension}",
+                assets / f"settlement-review.{extension}",
+            )
+        return assets
+
+    def test_progress_and_unavailable_reports_replace_stale_figures(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            demo_report, "STATE", Path(tmp) / ".settlement-demo"
+        ), patch.object(demo_report, "ASSETS", self.complete_assets(Path(tmp))):
+            demo_report.STATE.mkdir()
+            results = demo_report.STATE / "results"
+            results.mkdir()
+            stale = {"state": "ready", "currency": "EUR", "net": 10650, "fees": 350, "comparisons": []}
+            (results / "report.json").write_text(json.dumps(stale))
+            demo_report.publish_progress(Mock(), "review-test")
+            report = json.loads((results / "report.json").read_text())
+            self.assertEqual(report["state"], "loading")
+            self.assertIn("review-test", report["detail"])
+            self.assertNotIn("10650", json.dumps(report))
+            for asset in ("settlement-review.js", "settlement-review.css", "index.html", "page.js", "page.css"):
+                self.assertTrue((results / asset).is_file())
+            demo_report.publish_unavailable(Mock())
+            report = json.loads((results / "report.json").read_text())
+            self.assertEqual(report["state"], "unavailable")
+            self.assertIn("python3 -m scripts.installation.demo reset", report["nextStep"])
+            self.assertNotIn("10650", json.dumps(report))
+
+    def test_publish_failure_writes_failed_run_evidence_and_preserves_it(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            demo_report, "STATE", Path(tmp) / ".settlement-demo"
+        ), patch.object(demo_report, "ASSETS", self.complete_assets(Path(tmp))):
+            demo_report.STATE.mkdir()
+            (demo_report.STATE / "results").mkdir()
+            record = self.write_totals_failure()
+            demo = Mock()
+            demo.sql.return_value = '{"comparisons": 3, "totals": 0}'
+            demo_report.publish_progress(demo, "review-test")
+            demo_report.publish_failure(demo, record, self.version, "review-test", "version")
+            report = json.loads((demo_report.STATE / "results" / "report.json").read_text())
+            self.assertEqual(report["state"], "partial")
+            self.assertEqual(report["runUrl"], "review-test.html")
+            self.assertNotIn("private failure detail", json.dumps(report))
+            page = (demo_report.STATE / "results" / "review-test.html").read_text()
+            self.assertIn("<h1>Run review-test</h1>", page)
+            self.assertIn("compare-lines → write-comparisons · 3 rows confirmed", page)
+            self.assertIn("write-totals · failed", page)
+            demo_report.publish_unavailable(demo)
+            self.assertEqual(
+                json.loads((demo_report.STATE / "results" / "report.json").read_text())["state"],
+                "partial",
+            )
+            demo_report.publish_unavailable(demo, preserve=False)
+            self.assertEqual(
+                json.loads((demo_report.STATE / "results" / "report.json").read_text())["state"],
+                "unavailable",
+            )
+
+    def test_publish_failure_uses_unavailable_when_evidence_cannot_be_verified(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            demo_report, "STATE", Path(tmp) / ".settlement-demo"
+        ), patch.object(demo_report, "ASSETS", self.complete_assets(Path(tmp))):
+            demo_report.STATE.mkdir()
+            (demo_report.STATE / "results").mkdir()
+            demo = Mock()
+            demo.sql.return_value = '{"comparisons": 3, "totals": 0}'
+            demo_report.publish_progress(demo, "review-test")
+            demo_report.publish_failure(demo, None, None, "review-test", "version")
+            report = json.loads((demo_report.STATE / "results" / "report.json").read_text())
+            self.assertEqual(report["state"], "unavailable")
+            self.assertIn("python3 -m scripts.installation.demo reset", report["nextStep"])
+            self.assertFalse((demo_report.STATE / "results" / "review-test.html").exists())
+            demo.sql.return_value = "not json"
+            demo_report.publish_failure(demo, self.write_totals_failure(), self.version, "review-test", "version")
+            self.assertEqual(
+                json.loads((demo_report.STATE / "results" / "report.json").read_text())["state"],
+                "unavailable",
+            )
+
+    def test_publish_success_keeps_verified_report_and_run_page(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            demo_report, "STATE", Path(tmp) / ".settlement-demo"
+        ), patch.object(demo_report, "ASSETS", self.complete_assets(Path(tmp))):
+            demo_report.STATE.mkdir()
+            (demo_report.STATE / "results").mkdir()
+            demo = Mock()
+            demo.sql.return_value = json.dumps(self.data)
+            demo.port.return_value = 8080
+            demo_report.publish_progress(demo, "review-test")
+            url = demo_report.publish(demo, self.record, self.version)
+            self.assertEqual(url, "http://127.0.0.1:8080/")
+            report = json.loads((demo_report.STATE / "results" / "report.json").read_text())
+            self.assertEqual(report["state"], "ready")
+            self.assertEqual(report["net"], 10650)
+            self.assertEqual(report["lineageUrl"], "review-test.html#lineage")
+            page = (demo_report.STATE / "results" / "review-test.html").read_text()
+            self.assertIn("<h1>Run review-test</h1>", page)
+            self.assertEqual(page.count("<li>"), 2)
+
+    def test_submit_publishes_verified_failure_without_retrying(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            demo_report, "STATE", Path(tmp) / ".settlement-demo"
+        ), patch.object(demo_report, "ASSETS", self.complete_assets(Path(tmp))):
+            demo_report.STATE.mkdir()
+            (demo_report.STATE / "results").mkdir()
+            record = self.write_totals_failure()
+            demo = Mock()
+            demo.sql.return_value = '{"comparisons": 3, "totals": 0}'
+            core = Mock()
+            core.run.side_effect = ValueError("run review-test failed: write-totals")
+            core.call.side_effect = [record, self.version]
+            with self.assertRaisesRegex(ValueError, "write-totals"):
+                demo_pipeline.submit(demo, core, "review-test", "version")
+            self.assertEqual(core.run.call_count, 1)
+            self.assertEqual(
+                [call.args[0] for call in core.call.call_args_list],
+                [demo_pipeline.ENV + "/runs/review-test", demo_pipeline.PIPELINE + "/versions/version"],
+            )
+            report = json.loads((demo_report.STATE / "results" / "report.json").read_text())
+            self.assertEqual(report["state"], "partial")
+            self.assertEqual(report["runUrl"], "review-test.html")
+            self.assertTrue((demo_report.STATE / "results" / "review-test.html").is_file())
+
+    def test_submit_marks_unavailable_when_failure_record_cannot_be_read(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            demo_report, "STATE", Path(tmp) / ".settlement-demo"
+        ), patch.object(demo_report, "ASSETS", self.complete_assets(Path(tmp))):
+            demo_report.STATE.mkdir()
+            (demo_report.STATE / "results").mkdir()
+            demo = Mock()
+            core = Mock()
+            core.run.side_effect = ValueError("run review-test failed")
+            core.call.side_effect = ValueError("GET /runs/review-test returned 502")
+            with self.assertRaisesRegex(ValueError, "failed"):
+                demo_pipeline.submit(demo, core, "review-test", "version")
+            self.assertEqual(core.run.call_count, 1)
+            report = json.loads((demo_report.STATE / "results" / "report.json").read_text())
+            self.assertEqual(report["state"], "unavailable")
+            self.assertIn("python3 -m scripts.installation.demo reset", report["nextStep"])
+            self.assertFalse((demo_report.STATE / "results" / "review-test.html").exists())
