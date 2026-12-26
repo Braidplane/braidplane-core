@@ -372,6 +372,7 @@ import (
 
 #TransformOutputKind: "rows" | "json" | "csv"
 #TransformInputName:  string & =~"^[a-zA-Z_][a-zA-Z0-9_]*$"
+#TransformInputExpectation: "any" | "nonempty"
 
 #InputContractAttachment: {contract: #TransformSchemaContract} | {contract_ref: #ODCSContractRef & {representation?: "rows" | "json" | "csv"}}
 
@@ -381,6 +382,7 @@ import (
 	name?: string
 	transform: {
 		inputs: ({[#TransformInputName]: #StepInput}) & struct.MinFields(1)
+		input_expectations?: (close({for name, _ in inputs { "\(name)"?: #TransformInputExpectation }}) & struct.MinFields(1))
 		sql:              string & !=""
 		output_kind:      #TransformOutputKind
 		input_contract?:  #TransformSchemaContract

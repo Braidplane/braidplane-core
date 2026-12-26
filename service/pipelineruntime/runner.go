@@ -359,9 +359,11 @@ func (r sqlTransformRuntime) Execute(
 	output, err := r.runtime.ExecuteContext(
 		ctx,
 		transformsql.Transform{
-			SQL:           transform.SQL,
-			OutputKind:    transform.OutputKind,
-			InputContract: transform.InputContract, InputContracts: resolvedNamedInputContracts(transform),
+			SQL:            transform.SQL,
+			OutputKind:     transform.OutputKind,
+			InputContract:  transform.InputContract,
+			InputContracts: resolvedNamedInputContracts(transform),
+			NonEmptyInputs: nonEmptyTransformInputs(transform),
 		},
 		upstreamPayloads,
 	)
@@ -386,6 +388,7 @@ func (r remoteTransformRuntime) Execute(
 		Transform: transformsql.Transform{
 			SQL: transform.SQL, OutputKind: transform.OutputKind,
 			InputContract: transform.InputContract, InputContracts: resolvedNamedInputContracts(transform), OutputContract: transform.OutputContract,
+			NonEmptyInputs: nonEmptyTransformInputs(transform),
 		},
 		UpstreamPayloads: upstreamPayloads,
 		Limits:           r.limits,
@@ -2111,7 +2114,7 @@ func (r *Runner) Run(
 					},
 				)
 				fs := step.Slug
-				timeline.Failure = &pipelinerun.FailureContext{
+				failure := &pipelinerun.FailureContext{
 					Step:       step.Slug,
 					Error:      failureSummary(execErr, "Pipeline step execution failed."),
 					At:         stepCompletedAt,
@@ -2121,9 +2124,22 @@ func (r *Runner) Run(
 					Contract:   contractFailureDiagnostic(execErr),
 					ActionHint: "The transform step failed to process the input data. Review the transform logic for errors.",
 				}
-				if timeline.Failure.Contract != nil {
-					timeline.Failure.ActionHint = contractFailureActionHint()
+				if inputName, ok := transformInputExpectationFailureName(execErr); ok {
+					sourceStep := upstreamStepSlugs[inputName]
+					failure.ReasonCode = pipelinerun.FailureReasonCodeTransformInputEmpty
+					switch {
+					case inputName != "" && sourceStep != "":
+						failure.Error = fmt.Sprintf("Required input %q for step %q returned zero rows from step %q.", inputName, step.Slug, sourceStep)
+					case inputName != "":
+						failure.Error = fmt.Sprintf("Required input %q for step %q returned zero rows.", inputName, step.Slug)
+					default:
+						failure.Error = fmt.Sprintf("A required input for step %q returned zero rows.", step.Slug)
+					}
+					failure.ActionHint = "The input step completed successfully with zero rows; this does not establish why the read was empty. Confirm whether an empty dataset is valid for this run, or remove the nonempty expectation. Downstream steps and sinks were not run, so the previous destination result is unchanged."
+				} else if failure.Contract != nil {
+					failure.ActionHint = contractFailureActionHint()
 				}
+				timeline.Failure = failure
 				failedStep = &fs
 				runErr = xerror.Wrapf("execute step %q: %w", step.Slug, execErr)
 				break
@@ -3360,10 +3376,45 @@ func sourceFailureReasonCode(err error) pipelinerun.FailureReasonCode {
 // transformFailureReasonCode separates sql_v1 runtime errors from runtime
 // contract validation failures for operator triage.
 func transformFailureReasonCode(err error) pipelinerun.FailureReasonCode {
+	if xerror.Is(err, transformsql.ErrInputExpectedNonEmpty) {
+		return pipelinerun.FailureReasonCodeTransformInputEmpty
+	}
 	if xerror.Is(err, transformsql.ErrOutputContractViolation) || contractFailureDiagnostic(err) != nil {
 		return pipelinerun.FailureReasonCodeTransformContractMismatch
 	}
 	return pipelinerun.FailureReasonCodeTransformRuntimeFailed
+}
+
+// transformInputExpectationFailureName returns the offending input name for a
+// nonempty expectation failure. Local transforms carry it on the typed error;
+// isolated executor responses preserve it in the sanitized public detail.
+func transformInputExpectationFailureName(err error) (string, bool) {
+	var expectation *transformsql.InputExpectationError
+	if xerror.As(err, &expectation) {
+		if expectation == nil {
+			return "", true
+		}
+		return expectation.Input, true
+	}
+	if xerror.Is(err, transformsql.ErrInputExpectedNonEmpty) {
+		return strings.TrimSpace(xerror.PublicDetail(err)), true
+	}
+	return "", false
+}
+
+// nonEmptyTransformInputs returns sorted input names whose expectation requires rows.
+func nonEmptyTransformInputs(transform *pipelinespec.TransformSpec) []string {
+	if transform == nil || len(transform.InputExpectations) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(transform.InputExpectations))
+	for name, expectation := range transform.InputExpectations {
+		if expectation == pipelinespec.TransformInputExpectationNonEmpty {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names
 }
 
 // sinkFailureReasonCode classifies failures at the sink boundary before

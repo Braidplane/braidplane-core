@@ -3765,6 +3765,7 @@ const (
 	SourceResultShapeMismatch      PipelineRunFailureReasonCode = "source_result_shape_mismatch"
 	SourceSchemaReferenceInvalid   PipelineRunFailureReasonCode = "source_schema_reference_invalid"
 	TransformContractMismatch      PipelineRunFailureReasonCode = "transform_contract_mismatch"
+	TransformInputEmpty            PipelineRunFailureReasonCode = "transform_input_empty"
 	TransformRuntimeFailed         PipelineRunFailureReasonCode = "transform_runtime_failed"
 	WorkerOwnershipLost            PipelineRunFailureReasonCode = "worker_ownership_lost"
 )
@@ -3813,6 +3814,8 @@ func (e PipelineRunFailureReasonCode) Valid() bool {
 	case SourceSchemaReferenceInvalid:
 		return true
 	case TransformContractMismatch:
+		return true
+	case TransformInputEmpty:
 		return true
 	case TransformRuntimeFailed:
 		return true
@@ -4705,6 +4708,24 @@ func (e PipelineSyncStatus) Valid() bool {
 	case Drifted:
 		return true
 	case Synced:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PipelineTransformSpecInputExpectations.
+const (
+	Any      PipelineTransformSpecInputExpectations = "any"
+	Nonempty PipelineTransformSpecInputExpectations = "nonempty"
+)
+
+// Valid indicates whether the value is a known member of the PipelineTransformSpecInputExpectations enum.
+func (e PipelineTransformSpecInputExpectations) Valid() bool {
+	switch e {
+	case Any:
+		return true
+	case Nonempty:
 		return true
 	default:
 		return false
@@ -17389,6 +17410,11 @@ type PipelineTransformSpec struct {
 	// InputContracts Requirements keyed by existing `inputs` names. Mutually exclusive with the combined input contract/reference, including single-input transforms.
 	InputContracts *map[string]PipelineInputContractAttachment `json:"input_contracts,omitempty"`
 
+	// InputExpectations Row expectations keyed by existing `inputs` names. `nonempty` fails the step before SQL evaluation when that input read completes successfully with zero rows. Omitted or `any` allows valid empty inputs.
+	//
+	// Example: {"accounts":"nonempty"}
+	InputExpectations *map[string]PipelineTransformSpecInputExpectations `json:"input_expectations,omitempty"`
+
 	// Inputs Named upstream step outputs available to transform SQL as virtual input relations. Map keys must be valid unquoted SQL relation identifiers and values are input, query, or transform step slugs.
 	//
 	// Example: {"accounts":"fetch-accounts","orders":"fetch-orders"}
@@ -17410,6 +17436,9 @@ type PipelineTransformSpec struct {
 	// Example: SELECT id, email FROM input_rows
 	Sql string `json:"sql"`
 }
+
+// PipelineTransformSpecInputExpectations defines model for PipelineTransformSpec.InputExpectations.
+type PipelineTransformSpecInputExpectations string
 
 // PipelineTransformSpecOutputKind CSV uses projection-order columns, comma delimiters, a header even for empty results, UTF-8 and LF. Use ORDER BY on projected fields for deterministic row order.
 //

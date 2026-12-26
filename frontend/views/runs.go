@@ -1102,6 +1102,10 @@ func runFailureActionHint(failure *api.PipelineRunFailureContext) string {
 			if failure.ActionHint == nil {
 				return "Wait for native queue rescue and terminal reconciliation. Recovery requires fenced ownership, complete retained inputs and repeat-safe sinks; otherwise reconcile provider effects before a new evaluation."
 			}
+		case api.TransformInputEmpty:
+			if failure.ActionHint == nil {
+				return "A required transform input completed successfully with zero rows. Confirm whether an empty dataset is valid for this run, or remove the nonempty expectation. Downstream steps and sinks were not run."
+			}
 		case api.DataSourceCredentialsFailed, api.DataSourcePermissionDenied, api.DataSourceConnectionFailed, api.DataSourceTimeout, api.ResourceScopeRejected, api.SinkContractMismatch,
 			api.SourceQueryFailed, api.SourceQueryInvalid, api.SourceSchemaReferenceInvalid, api.TransformContractMismatch, api.TransformRuntimeFailed,
 			api.EventInputRejected, api.DestinationConstraintViolation, api.CheckpointCommitFailed, api.SinkAcknowledgementUncertain, api.ArtifactBindingRefused, api.ArtifactChanged,

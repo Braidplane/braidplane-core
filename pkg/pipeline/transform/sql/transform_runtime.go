@@ -225,7 +225,27 @@ func executeTransformStepFromPayloadsWithBudget(
 		inputSQL[name] = resolvedInput
 	}
 
+	if err := validateNonEmptyTransformInputs(transform.NonEmptyInputs, inputSQL); err != nil {
+		return nil, err
+	}
+
 	return executeTransformStepWithInputs(decodedConfig, inputSQL, budget)
+}
+
+// validateNonEmptyTransformInputs rejects explicitly required inputs that
+// completed successfully with zero rows before SQL joins can classify every
+// left-side record as unmatched.
+func validateNonEmptyTransformInputs(names []string, inputs map[string]*rowInput) error {
+	for _, name := range names {
+		input, exists := inputs[name]
+		if !exists {
+			return xerror.InvalidInput(xerror.Pipeline).Detailf("nonempty input expectation names unknown transform input %q", name)
+		}
+		if input == nil || len(input.Rows) == 0 {
+			return &InputExpectationError{Input: name}
+		}
+	}
+	return nil
 }
 
 func executeTransformStepWithInputs(

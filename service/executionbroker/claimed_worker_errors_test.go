@@ -52,6 +52,31 @@ func TestClaimedTransformPreservesBudgetFailures(t *testing.T) {
 	}
 }
 
+func TestClaimedTransformPreservesInputExpectationFailure(t *testing.T) {
+	t.Parallel()
+
+	plain, err := json.Marshal(pipelineruntime.TransformExecutionRequest{
+		Transform: transformsql.Transform{
+			SQL:            "SELECT rows.id AS id, lookup.id AS lookup_id FROM rows LEFT JOIN lookup ON rows.id = lookup.id",
+			NonEmptyInputs: []string{"lookup"},
+		},
+		UpstreamPayloads: map[string]*pipepayload.Payload{
+			"rows":   {Representation: model.ContractRepresentationRows, ColumnNames: []string{"id"}, Rows: []map[string]any{{"id": int64(1)}}, RowCount: 1},
+			"lookup": {Representation: model.ContractRepresentationRows, ColumnNames: []string{"id"}, Rows: []map[string]any{}},
+		},
+	})
+	require.NoError(t, err)
+	b, j := newClaimProcessor(t, kindTransform, plain)
+	requireClaimRejection(t, b, j, "transform_input_empty")
+	response, done, err := b.readResponse(t.Context(), j.request.ID, "acme", false)
+	require.NoError(t, err)
+	require.True(t, done)
+	require.Nil(t, response.TransformOutput)
+	cause := b.responseError(response)
+	require.ErrorIs(t, cause, transformsql.ErrInputExpectedNonEmpty)
+	require.Equal(t, "lookup", xerror.PublicDetail(cause))
+}
+
 func TestClaimedRepositoryFailurePreservesPublicCause(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

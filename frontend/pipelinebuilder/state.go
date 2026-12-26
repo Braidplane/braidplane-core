@@ -1232,6 +1232,12 @@ func canonicalizeStep(step pipelinespec.Step) pipelinespec.Step {
 				}
 			}
 		}
+		if step.Transform.InputExpectations != nil {
+			canonical.Transform.InputExpectations = make(map[string]pipelinespec.TransformInputExpectation, len(step.Transform.InputExpectations))
+			for name, expectation := range step.Transform.InputExpectations {
+				canonical.Transform.InputExpectations[name] = expectation
+			}
+		}
 		for _, namedInput := range sortedTransformInputs(step.Transform) {
 			canonical.Transform.Inputs[namedInput.name] = pipelinespec.StepInput{
 				FromStep: slug.FromString(strings.TrimSpace(namedInput.input.FromStep.String())),

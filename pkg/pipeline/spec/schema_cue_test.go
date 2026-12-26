@@ -24,6 +24,14 @@ func TestPipelineSpecCUESchemaValidationBoundaries(t *testing.T) {
 }`
 	validSpecs := map[string]string{
 		"AcceptsSavedHubSpotSink": hubSpotSink,
+		"AcceptsTransformInputExpectations": `{
+  "metadata": {"slug": "settlement-compare", "name": "Settlement compare"},
+  "steps": [
+    {"kind": "query", "slug": "fetch-settlements", "query": {"data_source_ref": "db", "operation_type": "sql", "operation_ref": "settlements"}},
+    {"kind": "query", "slug": "fetch-ledger", "query": {"data_source_ref": "db", "operation_type": "sql", "operation_ref": "ledger"}},
+    {"kind": "transform", "slug": "compare", "transform": {"inputs": {"settlements": "fetch-settlements", "ledger": "fetch-ledger"}, "input_expectations": {"ledger": "nonempty", "settlements": "any"}, "sql": "SELECT ref FROM settlements", "output_kind": "rows"}}
+  ]
+}`,
 		"AcceptsCSVRecordOrdinal": `{
   "metadata":{"slug":"catalog","name":"Catalog"},
   "steps":[
@@ -530,6 +538,20 @@ func TestPipelineSpecCUESchemaValidationBoundaries(t *testing.T) {
       }
     }
   }]
+}`,
+		"RejectsUnknownTransformInputExpectationKey": `{
+  "metadata": {"slug": "settlement-compare", "name": "Settlement compare"},
+  "steps": [
+    {"kind": "query", "slug": "fetch-settlements", "query": {"data_source_ref": "db", "operation_type": "sql", "operation_ref": "settlements"}},
+    {"kind": "transform", "slug": "compare", "transform": {"inputs": {"settlements": "fetch-settlements"}, "input_expectations": {"missing": "nonempty"}, "sql": "SELECT ref FROM settlements", "output_kind": "rows"}}
+  ]
+}`,
+		"RejectsInvalidTransformInputExpectationValue": `{
+  "metadata": {"slug": "settlement-compare", "name": "Settlement compare"},
+  "steps": [
+    {"kind": "query", "slug": "fetch-settlements", "query": {"data_source_ref": "db", "operation_type": "sql", "operation_ref": "settlements"}},
+    {"kind": "transform", "slug": "compare", "transform": {"inputs": {"settlements": "fetch-settlements"}, "input_expectations": {"settlements": "required"}, "sql": "SELECT ref FROM settlements", "output_kind": "rows"}}
+  ]
 }`,
 		"RejectsTransformFileInputContract": `{
   "metadata": {"slug": "transform-file-contract", "name": "Transform File Contract"},

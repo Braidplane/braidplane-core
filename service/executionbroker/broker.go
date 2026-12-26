@@ -1769,6 +1769,12 @@ func responseErrorCause(response encryptedResponse) error {
 		return transformsql.ErrDepthBudgetExceeded
 	case "transform_interrupted":
 		return transformsql.ErrExecutionBudgetInterrupted
+	case "transform_input_empty":
+		cause := transformsql.ErrInputExpectedNonEmpty
+		if response.PublicDetail != "" {
+			return cause.WithPublicDetail(response.PublicDetail)
+		}
+		return cause
 	default:
 		return xerror.ExecutionUnavailable().Detail("isolated execution failed")
 	}
@@ -2141,6 +2147,10 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 			)
 			if err != nil {
 				response.ErrorCode, succeeded = safeTransformErrorCode(err), false
+				var expectation *transformsql.InputExpectationError
+				if xerror.As(err, &expectation) && expectation != nil && expectation.Input != "" {
+					response.PublicDetail = expectation.Input
+				}
 			}
 		case kindGitWrite:
 			var payload pipelinegit.RemoteWriteRequest
@@ -2682,6 +2692,8 @@ func safeTransformErrorCode(err error) string {
 		return "transform_depth"
 	case xerror.Is(err, transformsql.ErrExecutionBudgetInterrupted):
 		return "transform_interrupted"
+	case xerror.Is(err, transformsql.ErrInputExpectedNonEmpty):
+		return "transform_input_empty"
 	default:
 		return "transform_failed"
 	}

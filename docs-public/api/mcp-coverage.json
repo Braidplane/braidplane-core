@@ -16167,6 +16167,23 @@
                   "minProperties": 1,
                   "type": "object"
                 },
+                "input_expectations": {
+                  "additionalProperties": {
+                    "enum": [
+                      "any",
+                      "nonempty"
+                    ],
+                    "type": "string"
+                  },
+                  "description": "Row expectations keyed by existing `inputs` names. `nonempty` fails the step before SQL evaluation when that input read completes successfully with zero rows. Omitted or `any` allows valid empty inputs.",
+                  "examples": [
+                    {
+                      "accounts": "nonempty"
+                    }
+                  ],
+                  "minProperties": 1,
+                  "type": "object"
+                },
                 "inputs": {
                   "additionalProperties": {
                     "$ref": "#/$defs/Slug"
@@ -31982,6 +31999,23 @@
                   "minProperties": 1,
                   "type": "object"
                 },
+                "input_expectations": {
+                  "additionalProperties": {
+                    "enum": [
+                      "any",
+                      "nonempty"
+                    ],
+                    "type": "string"
+                  },
+                  "description": "Row expectations keyed by existing `inputs` names. `nonempty` fails the step before SQL evaluation when that input read completes successfully with zero rows. Omitted or `any` allows valid empty inputs.",
+                  "examples": [
+                    {
+                      "accounts": "nonempty"
+                    }
+                  ],
+                  "minProperties": 1,
+                  "type": "object"
+                },
                 "inputs": {
                   "additionalProperties": {
                     "$ref": "#/$defs/Slug"
@@ -33611,6 +33645,23 @@
                   "minProperties": 1,
                   "type": "object"
                 },
+                "input_expectations": {
+                  "additionalProperties": {
+                    "enum": [
+                      "any",
+                      "nonempty"
+                    ],
+                    "type": "string"
+                  },
+                  "description": "Row expectations keyed by existing `inputs` names. `nonempty` fails the step before SQL evaluation when that input read completes successfully with zero rows. Omitted or `any` allows valid empty inputs.",
+                  "examples": [
+                    {
+                      "accounts": "nonempty"
+                    }
+                  ],
+                  "minProperties": 1,
+                  "type": "object"
+                },
                 "inputs": {
                   "additionalProperties": {
                     "$ref": "#/$defs/Slug"
@@ -34821,6 +34872,23 @@
                     "$ref": "#/$defs/PipelineInputContractAttachment"
                   },
                   "description": "Requirements keyed by existing `inputs` names. Mutually exclusive with the combined input contract/reference, including single-input transforms.",
+                  "minProperties": 1,
+                  "type": "object"
+                },
+                "input_expectations": {
+                  "additionalProperties": {
+                    "enum": [
+                      "any",
+                      "nonempty"
+                    ],
+                    "type": "string"
+                  },
+                  "description": "Row expectations keyed by existing `inputs` names. `nonempty` fails the step before SQL evaluation when that input read completes successfully with zero rows. Omitted or `any` allows valid empty inputs.",
+                  "examples": [
+                    {
+                      "accounts": "nonempty"
+                    }
+                  ],
                   "minProperties": 1,
                   "type": "object"
                 },
@@ -42249,6 +42317,7 @@
                 "resource_scope_rejected",
                 "source_result_shape_mismatch",
                 "transform_runtime_failed",
+                "transform_input_empty",
                 "transform_contract_mismatch",
                 "sink_contract_mismatch",
                 "sink_acknowledgement_uncertain",
@@ -46778,6 +46847,23 @@
                   "minProperties": 1,
                   "type": "object"
                 },
+                "input_expectations": {
+                  "additionalProperties": {
+                    "enum": [
+                      "any",
+                      "nonempty"
+                    ],
+                    "type": "string"
+                  },
+                  "description": "Row expectations keyed by existing `inputs` names. `nonempty` fails the step before SQL evaluation when that input read completes successfully with zero rows. Omitted or `any` allows valid empty inputs.",
+                  "examples": [
+                    {
+                      "accounts": "nonempty"
+                    }
+                  ],
+                  "minProperties": 1,
+                  "type": "object"
+                },
                 "inputs": {
                   "additionalProperties": {
                     "$ref": "#/$defs/Slug"
@@ -48352,6 +48438,23 @@
                   "minProperties": 1,
                   "type": "object"
                 },
+                "input_expectations": {
+                  "additionalProperties": {
+                    "enum": [
+                      "any",
+                      "nonempty"
+                    ],
+                    "type": "string"
+                  },
+                  "description": "Row expectations keyed by existing `inputs` names. `nonempty` fails the step before SQL evaluation when that input read completes successfully with zero rows. Omitted or `any` allows valid empty inputs.",
+                  "examples": [
+                    {
+                      "accounts": "nonempty"
+                    }
+                  ],
+                  "minProperties": 1,
+                  "type": "object"
+                },
                 "inputs": {
                   "additionalProperties": {
                     "$ref": "#/$defs/Slug"
@@ -49618,6 +49721,23 @@
                     "$ref": "#/$defs/PipelineInputContractAttachment"
                   },
                   "description": "Requirements keyed by existing `inputs` names. Mutually exclusive with the combined input contract/reference, including single-input transforms.",
+                  "minProperties": 1,
+                  "type": "object"
+                },
+                "input_expectations": {
+                  "additionalProperties": {
+                    "enum": [
+                      "any",
+                      "nonempty"
+                    ],
+                    "type": "string"
+                  },
+                  "description": "Row expectations keyed by existing `inputs` names. `nonempty` fails the step before SQL evaluation when that input read completes successfully with zero rows. Omitted or `any` allows valid empty inputs.",
+                  "examples": [
+                    {
+                      "accounts": "nonempty"
+                    }
+                  ],
                   "minProperties": 1,
                   "type": "object"
                 },
@@ -51443,6 +51563,23 @@
                     "$ref": "#/$defs/PipelineInputContractAttachment"
                   },
                   "description": "Requirements keyed by existing `inputs` names. Mutually exclusive with the combined input contract/reference, including single-input transforms.",
+                  "minProperties": 1,
+                  "type": "object"
+                },
+                "input_expectations": {
+                  "additionalProperties": {
+                    "enum": [
+                      "any",
+                      "nonempty"
+                    ],
+                    "type": "string"
+                  },
+                  "description": "Row expectations keyed by existing `inputs` names. `nonempty` fails the step before SQL evaluation when that input read completes successfully with zero rows. Omitted or `any` allows valid empty inputs.",
+                  "examples": [
+                    {
+                      "accounts": "nonempty"
+                    }
+                  ],
                   "minProperties": 1,
                   "type": "object"
                 },
@@ -55967,6 +56104,23 @@
                   "minProperties": 1,
                   "type": "object"
                 },
+                "input_expectations": {
+                  "additionalProperties": {
+                    "enum": [
+                      "any",
+                      "nonempty"
+                    ],
+                    "type": "string"
+                  },
+                  "description": "Row expectations keyed by existing `inputs` names. `nonempty` fails the step before SQL evaluation when that input read completes successfully with zero rows. Omitted or `any` allows valid empty inputs.",
+                  "examples": [
+                    {
+                      "accounts": "nonempty"
+                    }
+                  ],
+                  "minProperties": 1,
+                  "type": "object"
+                },
                 "inputs": {
                   "additionalProperties": {
                     "$ref": "#/$defs/Slug"
@@ -57472,6 +57626,23 @@
                     "$ref": "#/$defs/PipelineInputContractAttachment"
                   },
                   "description": "Requirements keyed by existing `inputs` names. Mutually exclusive with the combined input contract/reference, including single-input transforms.",
+                  "minProperties": 1,
+                  "type": "object"
+                },
+                "input_expectations": {
+                  "additionalProperties": {
+                    "enum": [
+                      "any",
+                      "nonempty"
+                    ],
+                    "type": "string"
+                  },
+                  "description": "Row expectations keyed by existing `inputs` names. `nonempty` fails the step before SQL evaluation when that input read completes successfully with zero rows. Omitted or `any` allows valid empty inputs.",
+                  "examples": [
+                    {
+                      "accounts": "nonempty"
+                    }
+                  ],
                   "minProperties": 1,
                   "type": "object"
                 },

@@ -133,16 +133,32 @@ type InputContractAttachment struct {
 	ContractRef *ODCSContractRef  `json:"contract_ref,omitempty" yaml:"contract_ref,omitempty" validate:"-"`
 }
 
+// TransformInputExpectation declares whether one named transform input may be empty.
+type TransformInputExpectation string
+
+const (
+	// TransformInputExpectationAny allows an empty input dataset.
+	TransformInputExpectationAny TransformInputExpectation = "any"
+	// TransformInputExpectationNonEmpty requires the input to contain at least one row.
+	TransformInputExpectationNonEmpty TransformInputExpectation = "nonempty"
+)
+
+// Valid reports whether the expectation is a supported declaration.
+func (e TransformInputExpectation) Valid() bool {
+	return e == TransformInputExpectationAny || e == TransformInputExpectationNonEmpty
+}
+
 // TransformSpec configures the sql_v1 transform behavior.
 type TransformSpec struct {
-	InputContracts    map[string]*InputContractAttachment `json:"input_contracts,omitempty" yaml:"input_contracts,omitempty" validate:"-"`
-	SQL               string                              `json:"sql"                       yaml:"sql"                       validate:"required"`
-	OutputKind        model.TransformOutputKind           `json:"output_kind"               yaml:"output_kind"               validate:"required,transformoutputkind"`
-	Inputs            map[string]StepInput                `json:"inputs"                    yaml:"inputs"                    validate:"-"`
-	InputContract     *payload.Contract                   `json:"input_contract,omitempty"  yaml:"input_contract,omitempty"  validate:"-"`
-	InputContractRef  *ODCSContractRef                    `json:"input_contract_ref,omitempty" yaml:"input_contract_ref,omitempty" validate:"-"`
-	OutputContract    *payload.Contract                   `json:"output_contract,omitempty" yaml:"output_contract,omitempty" validate:"-"`
-	OutputContractRef *ODCSContractRef                    `json:"output_contract_ref,omitempty" yaml:"output_contract_ref,omitempty" validate:"-"`
+	InputExpectations map[string]TransformInputExpectation `json:"input_expectations,omitempty" yaml:"input_expectations,omitempty" validate:"-"`
+	InputContracts    map[string]*InputContractAttachment  `json:"input_contracts,omitempty" yaml:"input_contracts,omitempty" validate:"-"`
+	SQL               string                               `json:"sql"                       yaml:"sql"                       validate:"required"`
+	OutputKind        model.TransformOutputKind            `json:"output_kind"               yaml:"output_kind"               validate:"required,transformoutputkind"`
+	Inputs            map[string]StepInput                 `json:"inputs"                    yaml:"inputs"                    validate:"-"`
+	InputContract     *payload.Contract                    `json:"input_contract,omitempty"  yaml:"input_contract,omitempty"  validate:"-"`
+	InputContractRef  *ODCSContractRef                     `json:"input_contract_ref,omitempty" yaml:"input_contract_ref,omitempty" validate:"-"`
+	OutputContract    *payload.Contract                    `json:"output_contract,omitempty" yaml:"output_contract,omitempty" validate:"-"`
+	OutputContractRef *ODCSContractRef                     `json:"output_contract_ref,omitempty" yaml:"output_contract_ref,omitempty" validate:"-"`
 }
 
 // ODCSContractRef pins a pipeline port to one schema object in one immutable
