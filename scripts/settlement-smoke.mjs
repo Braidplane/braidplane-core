@@ -159,6 +159,34 @@ async function check(
 	console.log(run, seconds.toFixed(3));
 	return seconds;
 }
+async function checkUnavailable(respond) {
+	const resultsUrl = page.url();
+	await page.goto(resultsUrl);
+	await page.locator("table").waitFor({ timeout: 5000 });
+	await page.route("**/report.json", respond);
+	try {
+		await page.getByRole("alert").waitFor({ timeout: 5000 });
+		await page.getByText("Verified settlement reports are unavailable.").waitFor({ timeout: 5000 });
+		const report = page.locator("#report");
+		assert.equal(await report.locator(":is(dl, ul, table)").count(), 0);
+		const text = await report.textContent();
+		assert.match(text, /unavailable/i);
+		assert.match(text, /python3 -m scripts\.installation\.demo reset/);
+		assert.doesNotMatch(text, /incomplete|partial|wrote \d+ comparison/i);
+		assert.doesNotMatch(text, /\{broken|"null"|\{\}/);
+		for (const figure of ["€106.50", "€107.50", "€3.50", "€5.00", "No ledger match", "Amount differs"]) {
+			assert(!text.includes(figure), `Stale figure ${figure} shown`);
+		}
+		const secrets = inventory();
+		for (const secret of [secrets.password, secrets.key, secrets.owner]) {
+			assert(!text.includes(secret), "Credential displayed");
+		}
+	} finally {
+		await page.unroute("**/report.json");
+	}
+	await page.goto(resultsUrl);
+	await page.locator("table").waitFor({ timeout: 5000 });
+}
 function cleanup() {
 	const project = inventory().project;
 	command("cleanup");
@@ -216,27 +244,71 @@ try {
 		"UPDATE settlement_demo_lines SET reported_gross=-1400, reported_net=-1450 WHERE event_type='refund'",
 	);
 	await check("run", true);
-	await page.locator("table").waitFor();
-	await page.route("**/report.json", (route) =>
+	// A missing or malformed report cannot establish partial delivery or stale figures.
+	await checkUnavailable((route) =>
+		route.fulfill({ status: 404, contentType: "application/json", body: "{}" }),
+	);
+	await checkUnavailable((route) =>
+		route.fulfill({ contentType: "application/json", body: "{broken" }),
+	);
+	await checkUnavailable((route) =>
 		route.fulfill({ contentType: "application/json", body: "null" }),
 	);
-	await page.getByRole("alert").waitFor({ timeout: 5000 });
-	assert.equal(await page.locator("#report :is(dl, ul, table)").count(), 0);
-	await page.unroute("**/report.json");
-	await page.locator("table").waitFor({ timeout: 5000 });
+	const resultsUrl = page.url();
 	sql(
 		"ALTER TABLE settlement_totals ADD CONSTRAINT reject_report CHECK (false) NOT VALID",
 	);
-	assert.throws(
-		() => command(),
-		(e) => /failed.*write-totals/.test(e.stderr),
-	);
+	let failureError;
+	try {
+		command();
+	} catch (error) {
+		failureError = error;
+	}
+	assert(failureError, "Expected the totals write failure to exit nonzero");
+	assert.match(failureError.stderr, /failed.*write-totals/);
 	assert.equal(sql("SELECT count(*) FROM settlement_comparisons"), "3");
 	assert.equal(sql("SELECT count(*) FROM settlement_totals"), "0");
-	await page.getByRole("alert").waitFor({ timeout: 5000 });
-	assert.equal(await page.locator("#report :is(dl, ul, table)").count(), 0);
+	const failedRun = sql("SELECT run_id FROM demo_run");
+	assert.match(failedRun, /^review-[a-f0-9]{20}$/);
+	const report = page.locator("#report");
+	await report.getByText(/One or more reports are incomplete/).waitFor({ timeout: 5000 });
+	await report.getByText(/Run failed at write-totals\./).waitFor({ timeout: 5000 });
+	assert.equal(await report.locator(":is(dl, ul, table)").count(), 0);
+	const failureText = await report.textContent();
+	assert.match(failureText, /write-comparisons wrote 3 comparison rows/);
+	assert.match(failureText, /write-totals wrote no batch totals/);
+	assert.match(failureText, /replace these partial writes and reports/);
+	assert.match(failureText, /python3 -m scripts\.installation\.demo reset/);
+	assert(!failureText.includes("€"), "Stale amount shown after failure");
+	const credentials = inventory();
+	for (const secret of [credentials.password, credentials.key, credentials.owner]) {
+		assert(!failureText.includes(secret), "Credential displayed after failure");
+	}
+	assert.doesNotMatch(failureText, /reject_report|INSERT INTO|SELECT |password|token/i);
+	const runLink = report.getByRole("link", { name: "View run" });
+	assert.equal(await runLink.getAttribute("href"), resultsUrl + failedRun + ".html");
+	await runLink.click();
+	await page.waitForURL(resultsUrl + failedRun + ".html");
+	assert.equal(await page.locator("h1").textContent(), "Run " + failedRun);
+	const failedRecord = JSON.parse(await page.locator("pre").textContent());
+	assert.equal(failedRecord.metadata.run_slug, failedRun);
+	assert.equal(failedRecord.metadata.status, "failed");
+	assert.equal(failedRecord.timeline.failure.step, "write-totals");
+	const failedLineage = await page.locator("li").allTextContents();
+	assert(failedLineage.includes("compare-lines → write-comparisons · 3 rows confirmed"));
+	assert(failedLineage.includes("write-totals · failed"));
+	const failedPageText = await page.locator("body").textContent();
+	for (const secret of [credentials.password, credentials.key, credentials.owner]) {
+		assert(!failedPageText.includes(secret), "Credential displayed on run page");
+	}
+	await page.goto(resultsUrl);
+	await page.getByText(/Run failed at write-totals\./).waitFor({ timeout: 5000 });
 	sql("ALTER TABLE settlement_totals DROP CONSTRAINT reject_report");
 	await check("reset");
+	assert.equal(await page.locator("#report").getByText(/Run failed at write-totals\./).count(), 0);
+	assert.equal(await page.locator("#report").getByRole("alert").count(), 0);
+	await check();
+	assert.equal(await page.locator("#report").getByRole("alert").count(), 0);
 	cleanup();
 	await check();
 	cleanup();

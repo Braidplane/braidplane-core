@@ -100,6 +100,80 @@ describe("settlement review", () => {
         expect(root.querySelector(state === "loading" ? "[role=status]" : "[role=alert]")).toBeTruthy();
     });
 
+    it("explains a failed run with verified details and a next step without stale amounts", () => {
+        const root = render();
+        const detail =
+            "Run failed at write-totals. write-comparisons wrote 3 comparison rows; write-totals wrote no batch totals.";
+        const nextStep =
+            "After fixing the cause, run python3 -m scripts.installation.demo again to replace these partial writes and reports, or run python3 -m scripts.installation.demo reset to restore the sample inputs and replace both reports.";
+        renderSettlementReview(root, {
+            state: "partial",
+            detail,
+            nextStep,
+            runUrl: "./review-abc.html",
+            lineageUrl: "./review-abc.html#lineage",
+        });
+        expect(texts(root, "p")).toEqual([
+            "One or more reports are incomplete. Check the run before retrying.",
+            detail,
+            nextStep,
+        ]);
+        expect(texts(root, "nav a")).toEqual(["View run", "View lineage"]);
+        expect(root.querySelector("[role=alert]")).toBeTruthy();
+        expect(root.querySelector("dl, ul, table")).toBeNull();
+        expect(root.textContent).not.toContain("€");
+    });
+
+    it("distinguishes work in progress from unavailable evidence", () => {
+        const root = render();
+        renderSettlementReview(root, {
+            state: "loading",
+            detail: "Run review-abc is in progress. This page will update when the run finishes.",
+        });
+        expect(texts(root, "p")).toEqual([
+            "Checking settlement reports…",
+            "Run review-abc is in progress. This page will update when the run finishes.",
+        ]);
+        expect(root.querySelector("[role=status]")).toBeTruthy();
+        expect(root.querySelector("[role=alert]")).toBeNull();
+        renderSettlementReview(root, {
+            state: "unavailable",
+            detail: "Verified settlement reports are unavailable for this attempt.",
+            nextStep: "Check the launcher output for this attempt.",
+        });
+        expect(texts(root, "p")).toEqual([
+            "Verified settlement reports are unavailable.",
+            "Verified settlement reports are unavailable for this attempt.",
+            "Check the launcher output for this attempt.",
+        ]);
+        expect(root.querySelector("[role=alert]")).toBeTruthy();
+    });
+
+    it("treats missing, unknown or malformed reports as unavailable", () => {
+        for (const model of [null, undefined, [], { state: "other" }, { state: "ready" }]) {
+            const root = document.createElement("main");
+            expect(() => renderSettlementReview(root, model)).not.toThrow();
+            expect(root.textContent).toContain("unavailable");
+            expect(root.querySelector("[role=alert]")).toBeTruthy();
+            expect(root.querySelector("dl, ul, table, a")).toBeNull();
+        }
+    });
+
+    it("renders extra status text as text and ignores invalid fields", () => {
+        const root = render();
+        renderSettlementReview(root, {
+            state: "error",
+            detail: "<img src=x onerror=alert(1)>",
+            nextStep: { danger: true },
+        });
+        expect(root.querySelector("img")).toBeNull();
+        expect(texts(root, "p")).toEqual([
+            "Settlement review failed. Check the run before retrying.",
+            "<img src=x onerror=alert(1)>",
+        ]);
+        expect(root.textContent).not.toContain("[object Object]");
+    });
+
     it("rejects incomplete or imprecise amounts instead of guessing", () => {
         for (const patch of [
             { fees: null },

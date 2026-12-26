@@ -267,9 +267,13 @@ double CSS zoom, and that Tab reaches both evidence links from the table.
 The last argument sets the number of warm runs. Timing stops when
 Chromium can read the unmatched capture, before the test checks the results.
 
-To test recovery, the script changes the refund and forces the totals write
-to fail. It checks that the page clears the old amounts, resets the data,
-runs cleanup twice and starts the demo again.
+To test failure handling, the script intercepts a missing and malformed
+report and checks that the page shows unavailable evidence with a local
+diagnostic step and no stale amounts. It changes the refund and forces the
+totals write to fail. It checks that the page explains the verified partial
+write, links to that run, hides old amounts and credentials, then resets the
+data and confirms that a later run replaces the failed result. Finally it runs
+cleanup twice and starts the demo again.
 
 ### Local timing sample, 14 December 2026
 

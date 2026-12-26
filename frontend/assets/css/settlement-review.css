@@ -107,6 +107,10 @@
     padding: 1rem 1.25rem;
 }
 
+.settlement-review p + p {
+    padding-top: 0;
+}
+
 .settlement-review nav {
     display: flex;
     flex-wrap: wrap;

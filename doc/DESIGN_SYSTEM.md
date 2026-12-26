@@ -165,5 +165,15 @@ Fetch both reports and check that they belong to the same completed run
 before showing the results. Only include same-origin links the viewer has
 permission to open. You can omit either link.
 
-Use `partial` if a report is incomplete, `error` if the run failed, and
-`unavailable` if you can't verify the results. Check the run before retrying.
+Use `loading` while work is in progress, `partial` when verified evidence
+shows only some writes landed, `error` for a confirmed failed run without
+confirmed writes, and `unavailable` when the results can't be verified. A
+missing response alone is `unavailable`, not `partial`. Check the run before
+retrying.
+
+For these pending states, optional `detail` and `nextStep` strings can explain
+only verified facts and what retrying or resetting would replace. Name failed
+steps or writes only after checking the run record and destination state. Link
+to evidence for the exact attempt when available; otherwise give a local
+diagnostic step in `nextStep`. Pending states never show batch amounts, and
+extra text is inserted as text rather than HTML.

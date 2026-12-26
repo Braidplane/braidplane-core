@@ -1,7 +1,12 @@
 /**
  * @typedef {{reference: string, kind: string, gross: number, expected: number | null}} Comparison
  * @typedef {{state: "ready", currency: string, net: number, fees: number, comparisons: Comparison[]}} VerifiedBatch
- * @typedef {({state: "loading" | "partial" | "error" | "unavailable"} | VerifiedBatch) &
+ * @typedef {{
+ *     state: "loading" | "partial" | "error" | "unavailable",
+ *     detail?: string,
+ *     nextStep?: string
+ * }} PendingReview
+ * @typedef {(PendingReview | VerifiedBatch) &
  *     {runUrl?: string, lineageUrl?: string}} SettlementReview
  */
 
@@ -121,15 +126,21 @@ function showBatch(section, batch) {
     section.append(scroll);
 }
 
-/** @param {HTMLElement} root @param {SettlementReview} model */
+/** @param {unknown} value @returns {string} */
+function safeText(value) {
+    return typeof value === "string" ? value.trim() : "";
+}
+
+/** @param {HTMLElement} root @param {SettlementReview | null | undefined} model */
 export function renderSettlementReview(root, model) {
     const section = element("section");
     section.className = "settlement-review";
     section.setAttribute("aria-label", "Settlement review");
     root.replaceChildren(section);
 
-    if (model.state === "ready" && validBatch(model)) {
-        showBatch(section, model);
+    const report = model && typeof model === "object" && !Array.isArray(model) ? model : {};
+    if (report.state === "ready" && validBatch(report)) {
+        showBatch(section, report);
     } else {
         const messages = {
             loading: "Checking settlement reports…",
@@ -137,16 +148,23 @@ export function renderSettlementReview(root, model) {
             error: "Settlement review failed. Check the run before retrying.",
             unavailable: "Verified settlement reports are unavailable.",
         };
-        const status = element("p", model.state === "ready" ? messages.unavailable : messages[model.state]);
-        status.setAttribute("role", model.state === "loading" ? "status" : "alert");
+        const state = Object.hasOwn(messages, report.state) ? report.state : "unavailable";
+        const status = element("p", messages[state]);
+        status.setAttribute("role", state === "loading" ? "status" : "alert");
         section.append(status);
+        if (Object.hasOwn(messages, report.state)) {
+            const detail = safeText(report.detail);
+            if (detail) section.append(element("p", detail));
+            const nextStep = safeText(report.nextStep);
+            if (nextStep) section.append(element("p", nextStep));
+        }
     }
 
     const links = element("nav");
     links.setAttribute("aria-label", "Run evidence");
     for (const [label, path] of [
-        ["View run", model.runUrl],
-        ["View lineage", model.lineageUrl],
+        ["View run", report.runUrl],
+        ["View lineage", report.lineageUrl],
     ]) {
         if (!path || !label) continue;
         const url = URL.parse(path, document.baseURI);

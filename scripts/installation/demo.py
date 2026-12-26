@@ -387,11 +387,19 @@ def operate(action):
     if action == "cleanup":
         demo.clean()
         return
-    (STATE / "results/report.json").unlink(missing_ok=True)
-    demo.start()
+    from . import demo_report
     from .demo_pipeline import execute
 
-    return execute(demo, action == "reset")
+    try:
+        demo_report.publish_progress(demo)
+        demo.start()
+        return execute(demo, action == "reset")
+    except Exception:
+        try:
+            demo_report.publish_unavailable(demo)
+        except Exception:
+            pass
+        raise
 
 
 def bundle_directory(root):

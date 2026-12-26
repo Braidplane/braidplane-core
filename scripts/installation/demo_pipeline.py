@@ -241,7 +241,43 @@ def execute(demo, reset):
 
 def submit(demo, core, run_id, version):
     print("Run", run_id, flush=True)
-    record = core.run(run_id, version)
-    from .demo_report import publish
+    from . import demo_report
 
-    return publish(demo, record, core.call(PIPELINE + "/versions/" + version))
+    demo_report.publish_progress(demo, run_id)
+    try:
+        record = core.run(run_id, version)
+    except ValueError:
+        record = None
+        try:
+            record = core.call(ENV + "/runs/" + run_id)
+        except (KeyError, TypeError, ValueError):
+            record = None
+        if (
+            isinstance(record, dict)
+            and isinstance(record.get("metadata"), dict)
+            and record["metadata"].get("status") == "failed"
+        ):
+            version_record = None
+            try:
+                version_record = core.call(PIPELINE + "/versions/" + version)
+            except (KeyError, TypeError, ValueError):
+                version_record = None
+            try:
+                demo_report.publish_failure(demo, record, version_record, run_id, version)
+            except Exception:
+                pass
+        else:
+            try:
+                demo_report.publish_unavailable(demo, preserve=False)
+            except Exception:
+                pass
+        raise
+    try:
+        version_record = core.call(PIPELINE + "/versions/" + version)
+        return demo_report.publish(demo, record, version_record)
+    except Exception:
+        try:
+            demo_report.publish_unavailable(demo, preserve=False)
+        except Exception:
+            pass
+        raise
