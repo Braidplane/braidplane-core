@@ -307,6 +307,7 @@ func TestStateCodecAndPipelineExportRoundTrip(t *testing.T) {
 		},
 	}
 
+	state.PipelineSpec.Steps[1].Transform.InputExpectations = map[string]pipelinespec.TransformInputExpectation{"users": pipelinespec.TransformInputExpectationNonEmpty}
 	state.PipelineSpec.Steps[2].Sink.EmptyInputPolicy = "reject"
 	payload, err := SerializeStateCanonical(state)
 	require.NoError(t, err)
@@ -320,6 +321,8 @@ func TestStateCodecAndPipelineExportRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(pipelinePayload), `"slug": "users-sync"`)
 	require.Contains(t, string(pipelinePayload), `"empty_input_policy": "reject"`)
+	require.Contains(t, string(pipelinePayload), `"input_expectations"`)
+	require.Contains(t, string(pipelinePayload), `"users": "nonempty"`)
 
 	require.NoError(t, ValidatePipelineSpec(model.PipelineFormatJSON, pipelinePayload))
 	require.NoError(t, ValidateState(decoded))

@@ -737,6 +737,45 @@ Use the exact spelling in downstream transforms, `ORDER BY`, and `HAVING` to
 select one of them. A case-insensitive reference that matches both fails.
 Use advanced SQL editing to keep mixed-case output names.
 
+### Require lookup inputs to contain rows
+
+By default, a transform accepts an empty input dataset. `LEFT JOIN` null-extends
+the missing right-side fields, so a valid empty reference dataset makes every
+left-side record appear unmatched. If a lookup must contain rows, declare an
+explicit expectation on that named transform input:
+
+```yaml
+- kind: transform
+  slug: compare-lines
+  transform:
+    inputs:
+      settlements: fetch-settlements
+      ledger: fetch-ledger
+    input_expectations:
+      ledger: nonempty
+    sql: SELECT s.ref AS ref, l.gross AS expected
+         FROM settlements s LEFT JOIN ledger l ON s.ref = l.ref
+    output_kind: rows
+```
+
+`nonempty` checks the input after the upstream step completes successfully and
+before the transform evaluates SQL, joins or runs a downstream sink. A zero-row
+read fails the transform step with reason code `transform_input_empty` and names
+the input and source step. The source step's snapshot still shows the successful
+read with zero rows. This does not claim why the source returned no rows; a
+connector failure remains a source-step failure with its own reason code.
+
+A nonempty lookup with only some unmatched keys still succeeds. Keep the
+right-side fields nullable so the affected output rows remain explicitly
+unmatched rather than being discarded. Omitting `input_expectations`, or
+setting an input to `any`, keeps empty datasets valid.
+
+When the expectation fails, the run stops before downstream sinks are dispatched
+and the previous destination result remains unchanged. The failed run is
+recorded with the affected step and reason code, shown on the run page, and
+included in operator run-failure notifications. Fix the lookup or explicitly
+remove the expectation, then rerun.
+
 ### Keep the first CSV record for each key
 
 Set `include_csv_record_ordinal: true` under a pipeline's `query` to append

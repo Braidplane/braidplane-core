@@ -2,6 +2,7 @@ package sql
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/model"
@@ -10,14 +11,15 @@ import (
 )
 
 var (
-	ErrRequired          = xerror.TransformSQLRequired()
-	ErrNotSelect         = xerror.TransformSQLNotSelect()
-	ErrMultiStatement    = xerror.TransformSQLMultiStatement()
-	ErrFeatureNotAllowed = xerror.TransformSQLFeatureNotAllowed()
-	ErrContractInvalid   = xerror.TransformContractInvalid()
-	ErrContractType      = xerror.TransformContractTypeMismatch()
-	ErrContractMissing   = xerror.TransformContractMissingField()
-	ErrTypeInput         = xerror.TransformTypeValidationInput()
+	ErrRequired              = xerror.TransformSQLRequired()
+	ErrInputExpectedNonEmpty = xerror.TransformInputExpectedNonEmpty()
+	ErrNotSelect             = xerror.TransformSQLNotSelect()
+	ErrMultiStatement        = xerror.TransformSQLMultiStatement()
+	ErrFeatureNotAllowed     = xerror.TransformSQLFeatureNotAllowed()
+	ErrContractInvalid       = xerror.TransformContractInvalid()
+	ErrContractType          = xerror.TransformContractTypeMismatch()
+	ErrContractMissing       = xerror.TransformContractMissingField()
+	ErrTypeInput             = xerror.TransformTypeValidationInput()
 
 	ErrRuntimeProjectionExpressionUnsupported   = xerror.TransformRuntimeProjectionExpressionUnsupported()
 	ErrRuntimeProjectionFieldNotFound           = xerror.TransformRuntimeProjectionFieldNotFound()
@@ -44,6 +46,25 @@ type Transform struct {
 	InputContract  *pipepayload.Contract
 	InputContracts map[string]*pipepayload.Contract
 	OutputContract *pipepayload.Contract
+	// NonEmptyInputs names transform inputs that must contain at least one row
+	// before SQL evaluation. Empty inputs remain valid when omitted.
+	NonEmptyInputs []string
+}
+
+// InputExpectationError identifies a transform input that returned zero rows
+// despite a nonempty expectation. It matches ErrInputExpectedNonEmpty.
+type InputExpectationError struct {
+	Input string
+}
+
+// Error reports the affected input without exposing row values.
+func (e *InputExpectationError) Error() string {
+	return fmt.Sprintf("input %q returned zero rows; nonempty input required", e.Input)
+}
+
+// Unwrap exposes the stable ErrInputExpectedNonEmpty sentinel.
+func (e *InputExpectationError) Unwrap() error {
+	return ErrInputExpectedNonEmpty
 }
 
 // Limits bounds one transform execution. Zero values leave the corresponding

@@ -48,8 +48,9 @@ type PipelineSpecStepProjection struct {
 
 // PipelineSpecInputProjection describes one explicit upstream step reference.
 type PipelineSpecInputProjection struct {
-	Name     string
-	FromStep string
+	Name        string
+	FromStep    string
+	Expectation string
 }
 
 // PipelineSpecContractSlot keeps the declared role of a contract on a step.
@@ -293,10 +294,14 @@ func PipelineSpecStepSlugDisplay(step PipelineSpecStepProjection) string {
 
 // PipelineSpecInputLabel renders named transform inputs and sink payload inputs.
 func PipelineSpecInputLabel(input PipelineSpecInputProjection) string {
-	if strings.TrimSpace(input.Name) == "" {
-		return pipelineSpecDisplayValue(input.FromStep)
+	label := pipelineSpecDisplayValue(input.FromStep)
+	if name := strings.TrimSpace(input.Name); name != "" {
+		label = name + " <- " + label
 	}
-	return strings.TrimSpace(input.Name) + " <- " + pipelineSpecDisplayValue(input.FromStep)
+	if expectation := strings.TrimSpace(input.Expectation); expectation != "" && expectation != "any" {
+		label += " (" + expectation + ")"
+	}
+	return label
 }
 
 // pipelineSpecQueryStepProjection maps one query/source step into view data.
@@ -367,7 +372,7 @@ func pipelineSpecTransformStepProjection(specPosition int, step api.PipelineTran
 		Name:          pipelineSpecNamePtr(step.Name),
 		SQL:           strings.TrimSpace(step.Transform.Sql),
 		OutputKind:    string(step.Transform.OutputKind),
-		Inputs:        pipelineSpecTransformInputs(step.Transform.Inputs),
+		Inputs:        pipelineSpecTransformInputs(step.Transform.Inputs, step.Transform.InputExpectations),
 		ContractSlots: slots,
 	}
 }
@@ -399,7 +404,7 @@ func pipelineSpecSinkStepProjection(specPosition int, step api.PipelineSinkStep)
 }
 
 // pipelineSpecTransformInputs returns transform input references sorted by relation name.
-func pipelineSpecTransformInputs(inputs map[string]api.Slug) []PipelineSpecInputProjection {
+func pipelineSpecTransformInputs(inputs map[string]api.Slug, expectations *map[string]api.PipelineTransformSpecInputExpectations) []PipelineSpecInputProjection {
 	if len(inputs) == 0 {
 		return nil
 	}
@@ -411,7 +416,13 @@ func pipelineSpecTransformInputs(inputs map[string]api.Slug) []PipelineSpecInput
 
 	out := make([]PipelineSpecInputProjection, 0, len(names))
 	for _, name := range names {
-		out = append(out, PipelineSpecInputProjection{Name: name, FromStep: inputs[name]})
+		projection := PipelineSpecInputProjection{Name: name, FromStep: inputs[name]}
+		if expectations != nil {
+			if expectation, ok := (*expectations)[name]; ok {
+				projection.Expectation = string(expectation)
+			}
+		}
+		out = append(out, projection)
 	}
 	return out
 }

@@ -24865,6 +24865,15 @@ components:
           example:
             orders: fetch-orders
             accounts: fetch-accounts
+        input_expectations:
+          type: object
+          minProperties: 1
+          description: Row expectations keyed by existing `inputs` names. `nonempty` fails the step before SQL evaluation when that input read completes successfully with zero rows. Omitted or `any` allows valid empty inputs.
+          additionalProperties:
+            type: string
+            enum: [any, nonempty]
+          example:
+            accounts: nonempty
         input_contracts:
           type: object
           minProperties: 1
@@ -26278,6 +26287,7 @@ components:
         - resource_scope_rejected
         - source_result_shape_mismatch
         - transform_runtime_failed
+        - transform_input_empty
         - transform_contract_mismatch
         - sink_contract_mismatch
         - sink_acknowledgement_uncertain

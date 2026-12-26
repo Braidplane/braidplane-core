@@ -13287,6 +13287,7 @@
           "resource_scope_rejected",
           "source_result_shape_mismatch",
           "transform_runtime_failed",
+          "transform_input_empty",
           "transform_contract_mismatch",
           "sink_contract_mismatch",
           "sink_acknowledgement_uncertain",
@@ -15658,6 +15659,18 @@
           "input_contracts": {
             "additionalProperties": {
               "$ref": "#/components/schemas/PipelineInputContractAttachment"
+            },
+            "description": "",
+            "minProperties": 1,
+            "type": "object"
+          },
+          "input_expectations": {
+            "additionalProperties": {
+              "enum": [
+                "any",
+                "nonempty"
+              ],
+              "type": "string"
             },
             "description": "",
             "minProperties": 1,

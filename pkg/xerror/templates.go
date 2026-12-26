@@ -365,6 +365,16 @@ func TransformInputContractViolation() *Error {
 	)
 }
 
+// TransformInputExpectedNonEmpty creates a KindInvalidInput error when a transform input that
+// declared a nonempty expectation completed successfully with zero rows.
+func TransformInputExpectedNonEmpty() *Error {
+	return newStandalone(
+		KindInvalidInput,
+		"PIPELINE_TRANSFORM_INPUT_EMPTY",
+		"required transform input returned no rows",
+	)
+}
+
 // SinkInputContractViolation creates a KindInvalidInput error when an upstream result does
 // not satisfy the sink step input contract.
 func SinkInputContractViolation() *Error {

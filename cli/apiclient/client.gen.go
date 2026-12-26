@@ -3708,6 +3708,7 @@ const (
 	SourceResultShapeMismatch      PipelineRunFailureReasonCode = "source_result_shape_mismatch"
 	SourceSchemaReferenceInvalid   PipelineRunFailureReasonCode = "source_schema_reference_invalid"
 	TransformContractMismatch      PipelineRunFailureReasonCode = "transform_contract_mismatch"
+	TransformInputEmpty            PipelineRunFailureReasonCode = "transform_input_empty"
 	TransformRuntimeFailed         PipelineRunFailureReasonCode = "transform_runtime_failed"
 	WorkerOwnershipLost            PipelineRunFailureReasonCode = "worker_ownership_lost"
 )
@@ -3756,6 +3757,8 @@ func (e PipelineRunFailureReasonCode) Valid() bool {
 	case SourceSchemaReferenceInvalid:
 		return true
 	case TransformContractMismatch:
+		return true
+	case TransformInputEmpty:
 		return true
 	case TransformRuntimeFailed:
 		return true
@@ -4648,6 +4651,24 @@ func (e PipelineSyncStatus) Valid() bool {
 	case Drifted:
 		return true
 	case Synced:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PipelineTransformSpecInputExpectations.
+const (
+	Any      PipelineTransformSpecInputExpectations = "any"
+	Nonempty PipelineTransformSpecInputExpectations = "nonempty"
+)
+
+// Valid indicates whether the value is a known member of the PipelineTransformSpecInputExpectations enum.
+func (e PipelineTransformSpecInputExpectations) Valid() bool {
+	switch e {
+	case Any:
+		return true
+	case Nonempty:
 		return true
 	default:
 		return false
@@ -12585,15 +12606,19 @@ type PipelineTargetInspection struct {
 
 // PipelineTransformSpec defines model for PipelineTransformSpec.
 type PipelineTransformSpec struct {
-	InputContract     *PipelineSchemaContract                     `json:"input_contract,omitempty"`
-	InputContractRef  *PipelineODCSContractRef                    `json:"input_contract_ref,omitempty"`
-	InputContracts    *map[string]PipelineInputContractAttachment `json:"input_contracts,omitempty"`
-	Inputs            map[string]Slug                             `json:"inputs"`
-	OutputContract    *PipelineSchemaContract                     `json:"output_contract,omitempty"`
-	OutputContractRef *PipelineODCSContractRef                    `json:"output_contract_ref,omitempty"`
-	OutputKind        PipelineTransformSpecOutputKind             `json:"output_kind"`
-	Sql               string                                      `json:"sql"`
+	InputContract     *PipelineSchemaContract                            `json:"input_contract,omitempty"`
+	InputContractRef  *PipelineODCSContractRef                           `json:"input_contract_ref,omitempty"`
+	InputContracts    *map[string]PipelineInputContractAttachment        `json:"input_contracts,omitempty"`
+	InputExpectations *map[string]PipelineTransformSpecInputExpectations `json:"input_expectations,omitempty"`
+	Inputs            map[string]Slug                                    `json:"inputs"`
+	OutputContract    *PipelineSchemaContract                            `json:"output_contract,omitempty"`
+	OutputContractRef *PipelineODCSContractRef                           `json:"output_contract_ref,omitempty"`
+	OutputKind        PipelineTransformSpecOutputKind                    `json:"output_kind"`
+	Sql               string                                             `json:"sql"`
 }
+
+// PipelineTransformSpecInputExpectations defines model for PipelineTransformSpec.InputExpectations.
+type PipelineTransformSpecInputExpectations string
 
 // PipelineTransformSpecOutputKind defines model for PipelineTransformSpec.OutputKind.
 type PipelineTransformSpecOutputKind string

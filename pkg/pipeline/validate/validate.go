@@ -270,6 +270,9 @@ func validateSteps(steps []pipelinespec.Step) error {
 			if err := validateTransformInputAttachments(step.Transform); err != nil {
 				return xerror.Wrapf("step[%d] %q input_contracts: %w", i, step.Slug, err)
 			}
+			if err := validateTransformInputExpectations(step.Transform); err != nil {
+				return xerror.Wrapf("step[%d] %q input_expectations: %w", i, step.Slug, err)
+			}
 			if err := validateNamedTransformInputContractPrefixes(step.Transform); err != nil {
 				return xerror.Wrapf("step[%d] %q input_contract: %w", i, step.Slug, err)
 			}
@@ -2163,6 +2166,33 @@ func contractRepresentationToOutputKind(
 	default:
 		return model.TransformOutputKindUnknown
 	}
+}
+
+func validateTransformInputExpectations(transform *pipelinespec.TransformSpec) error {
+	if transform == nil || transform.InputExpectations == nil {
+		return nil
+	}
+	if len(transform.InputExpectations) == 0 {
+		return xerror.InvalidInput(xerror.Pipeline).Detail("input_expectations must contain at least one entry")
+	}
+	for _, input := range sortedTransformInputs(transform) {
+		expectation, exists := transform.InputExpectations[input.name]
+		if !exists {
+			continue
+		}
+		if !expectation.Valid() {
+			return xerror.InvalidInput(xerror.Pipeline).Detailf(
+				"input_expectations.%s must be any or nonempty",
+				input.name,
+			)
+		}
+	}
+	for name := range transform.InputExpectations {
+		if _, exists := transform.Inputs[name]; !exists {
+			return xerror.InvalidInput(xerror.Pipeline).Detailf("input_expectations.%s names an unknown transform input", name)
+		}
+	}
+	return nil
 }
 
 func validateTransformInputAttachments(transform *pipelinespec.TransformSpec) error {

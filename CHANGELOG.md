@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Allow transform inputs to declare an explicit `nonempty` expectation so a
+  successful zero-row lookup fails before joins and downstream sinks with the
+  distinct `transform_input_empty` reason code, while empty inputs remain valid
+  by default.
 - **Breaking change:** `braidplane data-source capabilities` removes
   `connectors[].support_level` from JSON and YAML. Use
   `connectors[].maturity.level` for Beta, Preview or Supported. Operator-installed

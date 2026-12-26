@@ -2265,6 +2265,7 @@ func TestResponseErrorMapsWorkerFailureCodes(t *testing.T) {
 		{code: "transform_output_bytes", wantErr: transformsql.ErrOutputBytesExceeded},
 		{code: "transform_depth", wantErr: transformsql.ErrDepthBudgetExceeded},
 		{code: "transform_interrupted", wantErr: transformsql.ErrExecutionBudgetInterrupted},
+		{code: "transform_input_empty", wantErr: transformsql.ErrInputExpectedNonEmpty},
 		{code: errorCodeRepositoryForbidden, wantErr: xerror.Forbidden(xerror.DataSource)},
 		{code: errorCodeRepositoryConflict, wantErr: xerror.AlreadyExists(xerror.RepoFile)},
 		{code: errorCodeRepositoryInvalid, wantErr: xerror.InvalidInput(xerror.RepoFile)},

@@ -17,6 +17,8 @@ const (
 	FailureReasonCodeSourceResultShapeMismatch // source_result_shape_mismatch
 	// FailureReasonCodeTransformRuntimeFailed means sql_v1 transform execution failed.
 	FailureReasonCodeTransformRuntimeFailed // transform_runtime_failed
+	// FailureReasonCodeTransformInputEmpty means a transform input with a nonempty expectation returned zero rows.
+	FailureReasonCodeTransformInputEmpty // transform_input_empty
 	// FailureReasonCodeTransformContractMismatch means transform output violated its runtime contract.
 	FailureReasonCodeTransformContractMismatch // transform_contract_mismatch
 	// FailureReasonCodeSinkContractMismatch means sink input violated its runtime contract before writing.
