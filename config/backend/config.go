@@ -349,6 +349,7 @@ func LoadExecutorWithArgs(path string, args []string) (*Config, error) {
 func LoadCommunityWithArgs(path string, args []string, executor bool) (*Config, error) {
 	cfg := defaults()
 	cfg.ExecutionLimits.MaxResultRows = 10_000
+	cfg.ExecutionLimits.TransformMaxIntermediateRows = 100_000
 	cfg.ExecutionLimits.TransformMaxOutputRows = 10_000
 	validate := (*Config).validate
 	if executor {

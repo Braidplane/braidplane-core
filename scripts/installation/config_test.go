@@ -63,7 +63,9 @@ prepare(root / 'bundle', root / 'release.json', 'app.customer.test', '192.168.1.
 			if cfg.Server.Port != 3001 {
 				t.Fatal("server must listen on port 3001")
 			}
-			if cfg.ExecutionLimits.MaxResultRows != 10_000 || cfg.ExecutionLimits.TransformMaxOutputRows != 10_000 {
+			limits := cfg.ExecutionLimits
+			if limits.MaxResultRows != 10_000 || limits.TransformMaxOutputRows != 10_000 ||
+				limits.TransformMaxIntermediateRows != 100_000 {
 				t.Fatal("expected Community row limits for both results and SQL transforms")
 			}
 		})

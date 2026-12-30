@@ -1352,22 +1352,29 @@ func TestCommunityRowLimits(t *testing.T) {
 	want := shared.ExecutionLimits
 	require.Equal(t, 1_000, want.MaxResultRows)
 	require.Equal(t, 1_000, want.TransformMaxOutputRows)
+	require.Equal(t, 10_000, want.TransformMaxIntermediateRows)
 
-	check := func(rows, output int, args ...string) {
+	check := func(rows, output, intermediate int, args ...string) {
 		t.Helper()
 		cfg, err := LoadCommunityWithArgs(path, args, false)
 		require.NoError(t, err)
 		want.MaxResultRows, want.TransformMaxOutputRows = rows, output
+		want.TransformMaxIntermediateRows = intermediate
 		require.Equal(t, want, cfg.ExecutionLimits)
 	}
-	check(10_000, 10_000)
-	const limits = "[execution_limits]\nmax_result_rows = 1000\ntransform_max_output_rows = 15000\n"
+	check(10_000, 10_000, 100_000)
+	const limits = "[execution_limits]\nmax_result_rows = 1000\ntransform_max_output_rows = 15000\ntransform_max_intermediate_rows = 10000\n"
 	require.NoError(t, os.WriteFile(path, []byte(base+limits), 0o600))
-	check(1_000, 15_000)
+	check(1_000, 15_000, 10_000)
 	t.Setenv("EXECUTION_LIMITS_MAX_RESULT_ROWS", "20000")
 	t.Setenv("EXECUTION_LIMITS_TRANSFORM_MAX_OUTPUT_ROWS", "500")
-	check(20_000, 500)
-	check(123, 456, "--execution-limits-max-result-rows=123", "--execution-limits-transform-max-output-rows=456")
+	t.Setenv("EXECUTION_LIMITS_TRANSFORM_MAX_INTERMEDIATE_ROWS", "150000")
+	check(20_000, 500, 150_000)
+	check(123, 456, 789,
+		"--execution-limits-max-result-rows=123",
+		"--execution-limits-transform-max-output-rows=456",
+		"--execution-limits-transform-max-intermediate-rows=789",
+	)
 	_, err = LoadCommunityWithArgs(path, []string{"--execution-limits-max-result-rows=0"}, false)
 	require.ErrorContains(t, err, "max_result_rows")
 }

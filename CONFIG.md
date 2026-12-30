@@ -686,7 +686,7 @@ anti-automation and account MFA.
 | HTTP Retry Backoff | `execution_limits.http_retry_backoff` | `EXECUTION_LIMITS_HTTP_RETRY_BACKOFF` | `--execution-limits-http-retry-backoff` | `250ms` | duration | Minimum wait between attempts; Retry-After can increase it. Waits above 60s or beyond the operation deadline stop retries |
 | Transform Timeout | `execution_limits.transform_timeout` | `EXECUTION_LIMITS_TRANSFORM_TIMEOUT` | `--execution-limits-transform-timeout` | `10s` | duration | Maximum SQL transform execution duration |
 | Transform Max Work | `execution_limits.transform_max_work` | `EXECUTION_LIMITS_TRANSFORM_MAX_WORK` | `--execution-limits-transform-max-work` | `1000000` | int64 | Cumulative work: join keys, index builds/lookups and candidate pairs |
-| Transform Max Intermediate Rows | `execution_limits.transform_max_intermediate_rows` | `EXECUTION_LIMITS_TRANSFORM_MAX_INTERMEDIATE_ROWS` | `--execution-limits-transform-max-intermediate-rows` | `10000` | int | Maximum cumulative rows materialized during one SQL transform |
+| Transform Max Intermediate Rows | `execution_limits.transform_max_intermediate_rows` | `EXECUTION_LIMITS_TRANSFORM_MAX_INTERMEDIATE_ROWS` | `--execution-limits-transform-max-intermediate-rows` | `100000` | int | Maximum cumulative rows materialized during one SQL transform |
 | Transform Max Intermediate Bytes | `execution_limits.transform_max_intermediate_bytes` | `EXECUTION_LIMITS_TRANSFORM_MAX_INTERMEDIATE_BYTES` | `--execution-limits-transform-max-intermediate-bytes` | `33554432` | int64 | Maximum cumulative estimated bytes materialized during one SQL transform |
 | Transform Max Output Rows | `execution_limits.transform_max_output_rows` | `EXECUTION_LIMITS_TRANSFORM_MAX_OUTPUT_ROWS` | `--execution-limits-transform-max-output-rows` | `10000` | int | Maximum rows returned by one SQL transform |
 | Transform Max Output Bytes | `execution_limits.transform_max_output_bytes` | `EXECUTION_LIMITS_TRANSFORM_MAX_OUTPUT_BYTES` | `--execution-limits-transform-max-output-bytes` | `10485760` | int64 | Maximum serialized bytes returned by one SQL transform |
@@ -698,16 +698,17 @@ Community now allows up to 10,000 rows per materialized result and per SQL
 transform output. Larger results can use more memory. Byte limits, timeouts,
 transform work limits and smaller saved-query quotas still apply.
 
-The SQL transform output limit is a ceiling. The separate
-`transform_max_intermediate_rows` budget counts rows across processing stages.
-A single input row can count several times, so a transform can hit that budget
-before it returns 10,000 rows.
+Community allows 100,000 intermediate rows per SQL transform. The runtime
+counts rows across processing stages. For example, a simple projection of
+10,000 rows uses 30,000 intermediate rows. Complex joins or wide rows can
+still hit the row or byte budget before the transform returns 10,000 rows.
 
 `max_result_rows` also limits schema items and Git branches returned in a listing.
 
 Existing file, environment and command-line settings take precedence. To keep
-the previous limits, set both `max_result_rows` and `transform_max_output_rows`
-to `1000` under `[execution_limits]` on the API, worker and executor.
+the previous limits, set `max_result_rows` and `transform_max_output_rows`
+to `1000` and `transform_max_intermediate_rows` to `10000` under
+`[execution_limits]` on the API, worker and executor.
 If your configuration already sets these values, remove them to use the new defaults.
 
 ### Streamed transfer policy and upgrades
