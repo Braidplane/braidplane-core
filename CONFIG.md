@@ -671,7 +671,7 @@ anti-automation and account MFA.
 |----------|------|-------------|------|---------|------|-------------|
 | Query Timeout | `execution_limits.query_timeout` | `EXECUTION_LIMITS_QUERY_TIMEOUT` | `--execution-limits-query-timeout` | `30s` | duration | Maximum saved or inline query execution duration |
 | Connector Timeout | `execution_limits.connector_timeout` | `EXECUTION_LIMITS_CONNECTOR_TIMEOUT` | `--execution-limits-connector-timeout` | `30s` | duration | Maximum connector operation duration |
-| Max Result Rows | `execution_limits.max_result_rows` | `EXECUTION_LIMITS_MAX_RESULT_ROWS` | `--execution-limits-max-result-rows` | `1000` | int | Maximum materialized rows or documents returned by one execution; does not cap streamed SQL files |
+| Max Result Rows | `execution_limits.max_result_rows` | `EXECUTION_LIMITS_MAX_RESULT_ROWS` | `--execution-limits-max-result-rows` | `10000` | int | Maximum materialized rows or documents returned by one execution; does not cap streamed SQL files |
 | Stream Max Rows | `execution_limits.stream_max_rows` | `EXECUTION_LIMITS_STREAM_MAX_ROWS` | `--execution-limits-stream-max-rows` | `0` | int | Maximum rows in a streamed SQL file; `0` means no row quota; negative values are rejected |
 | Max File Bytes | `execution_limits.max_file_bytes` | `EXECUTION_LIMITS_MAX_FILE_BYTES` | `--execution-limits-max-file-bytes` | `134217728` | int64 | Maximum bytes per native file; streaming uses ordinary execution deadlines and concurrency limits |
 | Max Response Bytes | `execution_limits.max_response_bytes` | `EXECUTION_LIMITS_MAX_RESPONSE_BYTES` | `--execution-limits-max-response-bytes` | `10485760` | int64 | Maximum normalized execution response payload size in bytes |
@@ -688,9 +688,27 @@ anti-automation and account MFA.
 | Transform Max Work | `execution_limits.transform_max_work` | `EXECUTION_LIMITS_TRANSFORM_MAX_WORK` | `--execution-limits-transform-max-work` | `1000000` | int64 | Cumulative work: join keys, index builds/lookups and candidate pairs |
 | Transform Max Intermediate Rows | `execution_limits.transform_max_intermediate_rows` | `EXECUTION_LIMITS_TRANSFORM_MAX_INTERMEDIATE_ROWS` | `--execution-limits-transform-max-intermediate-rows` | `10000` | int | Maximum cumulative rows materialized during one SQL transform |
 | Transform Max Intermediate Bytes | `execution_limits.transform_max_intermediate_bytes` | `EXECUTION_LIMITS_TRANSFORM_MAX_INTERMEDIATE_BYTES` | `--execution-limits-transform-max-intermediate-bytes` | `33554432` | int64 | Maximum cumulative estimated bytes materialized during one SQL transform |
-| Transform Max Output Rows | `execution_limits.transform_max_output_rows` | `EXECUTION_LIMITS_TRANSFORM_MAX_OUTPUT_ROWS` | `--execution-limits-transform-max-output-rows` | `1000` | int | Maximum rows returned by one SQL transform |
+| Transform Max Output Rows | `execution_limits.transform_max_output_rows` | `EXECUTION_LIMITS_TRANSFORM_MAX_OUTPUT_ROWS` | `--execution-limits-transform-max-output-rows` | `10000` | int | Maximum rows returned by one SQL transform |
 | Transform Max Output Bytes | `execution_limits.transform_max_output_bytes` | `EXECUTION_LIMITS_TRANSFORM_MAX_OUTPUT_BYTES` | `--execution-limits-transform-max-output-bytes` | `10485760` | int64 | Maximum serialized bytes returned by one SQL transform |
 | Transform Max Depth | `execution_limits.transform_max_depth` | `EXECUTION_LIMITS_TRANSFORM_MAX_DEPTH` | `--execution-limits-transform-max-depth` | `16` | int | Maximum nested SQL transform relation and expression depth |
+
+### Community row limits on upgrade
+
+Community now allows up to 10,000 rows per materialized result and per SQL
+transform output. Larger results can use more memory. Byte limits, timeouts,
+transform work limits and smaller saved-query quotas still apply.
+
+The SQL transform output limit is a ceiling. The separate
+`transform_max_intermediate_rows` budget counts rows across processing stages.
+A single input row can count several times, so a transform can hit that budget
+before it returns 10,000 rows.
+
+`max_result_rows` also limits schema items and Git branches returned in a listing.
+
+Existing file, environment and command-line settings take precedence. To keep
+the previous limits, set both `max_result_rows` and `transform_max_output_rows`
+to `1000` under `[execution_limits]` on the API, worker and executor.
+If your configuration already sets these values, remove them to use the new defaults.
 
 ### Streamed transfer policy and upgrades
 

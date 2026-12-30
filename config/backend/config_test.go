@@ -1341,3 +1341,33 @@ func TestWorkerRecoveryTimingValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestCommunityRowLimits(t *testing.T) {
+	setTestGitHubAppEnv(t)
+	path := filepath.Join(t.TempDir(), "config.toml")
+	const base = "[security]\nencryption_key_hex = \"" + testEncryptionKeyHex + "\"\n"
+	require.NoError(t, os.WriteFile(path, []byte(base), 0o600))
+	shared, err := LoadWithArgs(path, nil)
+	require.NoError(t, err)
+	want := shared.ExecutionLimits
+	require.Equal(t, 1_000, want.MaxResultRows)
+	require.Equal(t, 1_000, want.TransformMaxOutputRows)
+
+	check := func(rows, output int, args ...string) {
+		t.Helper()
+		cfg, err := LoadCommunityWithArgs(path, args, false)
+		require.NoError(t, err)
+		want.MaxResultRows, want.TransformMaxOutputRows = rows, output
+		require.Equal(t, want, cfg.ExecutionLimits)
+	}
+	check(10_000, 10_000)
+	const limits = "[execution_limits]\nmax_result_rows = 1000\ntransform_max_output_rows = 15000\n"
+	require.NoError(t, os.WriteFile(path, []byte(base+limits), 0o600))
+	check(1_000, 15_000)
+	t.Setenv("EXECUTION_LIMITS_MAX_RESULT_ROWS", "20000")
+	t.Setenv("EXECUTION_LIMITS_TRANSFORM_MAX_OUTPUT_ROWS", "500")
+	check(20_000, 500)
+	check(123, 456, "--execution-limits-max-result-rows=123", "--execution-limits-transform-max-output-rows=456")
+	_, err = LoadCommunityWithArgs(path, []string{"--execution-limits-max-result-rows=0"}, false)
+	require.ErrorContains(t, err, "max_result_rows")
+}
