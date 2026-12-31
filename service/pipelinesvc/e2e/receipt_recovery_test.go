@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -49,11 +50,16 @@ type recoveryPolicy struct {
 	verifying     chan struct{}
 	resume        chan struct{}
 	refuseAudit   atomic.Bool
+	restored      atomic.Pointer[string]
 }
 
 func (p *recoveryPolicy) Bind(context.Context, *run.ReplayCheckpoint) (postgresreceipt.Origin, map[slug.Slug]broker.ReceiptBinding, error) {
 	bindings := map[slug.Slug]broker.ReceiptBinding{}
 	for name, target := range p.targets {
+		if db := p.restored.Load(); db != nil {
+			target.Destination.Database = *db
+			target.Destination.Generation = "restored"
+		}
 		bindings[name] = broker.ReceiptBinding{Destination: target.Destination, ConcurrencyLimit: 3, QueueCapacity: 5, QueueTimeout: 5 * time.Second}
 	}
 	return p.origin, bindings, nil
@@ -130,11 +136,46 @@ func (noOrdinaryWrites) Execute(context.Context, *rt.SinkRuntimeInput) error {
 	return xerror.Unexpected()
 }
 
+type measuredReceiptStore struct {
+	run.RunStore
+	size int
+}
+
+func (s *measuredReceiptStore) SaveCheckpoint(ctx context.Context, org, project, env slug.Slug, name string, checkpoint run.ReplayCheckpoint) error {
+	if name == "original" {
+		encoded, err := json.Marshal(checkpoint)
+		if err != nil {
+			return xerror.Unexpected().With(err)
+		}
+		s.size = len(encoded)
+	}
+	return s.RunStore.SaveCheckpoint(ctx, org, project, env, name, checkpoint)
+}
+
+type lostReceiptReply struct{ crypto.AES256 }
+
+func (lostReceiptReply) Decrypt([]byte) ([]byte, error) { return nil, context.Canceled }
+
 func TestSelectiveReceiptRecovery(t *testing.T) {
+	for _, size := range []int{3, 10000} {
+		t.Run(fmt.Sprintf("rows-%d", size), func(t *testing.T) { qualifyReceiptRecovery(t, size) })
+	}
+}
+
+func qualifyReceiptRecovery(t *testing.T, size int) {
 	if testing.Short() {
 		t.Skip("requires disposable PostgreSQL")
 	}
 	core := e2edb.OpenIsolatedPostgresPool(t, "receipt recovery")
+	var rolesCreated bool
+	t.Cleanup(func() {
+		if rolesCreated {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_, err := core.Exec(ctx, "DROP ROLE recovery_writer, recovery_verifier")
+			require.NoError(t, err)
+		}
+	})
 	dest := tenantfixture.OpenDatabase(t)
 	ctx, cancel := context.WithTimeout(transportsecurity.WithPlaintext(t.Context()), time.Minute)
 	defer cancel()
@@ -152,17 +193,25 @@ func TestSelectiveReceiptRecovery(t *testing.T) {
  CREATE ROLE recovery_verifier LOGIN PASSWORD 'fixture-only';
  CREATE SCHEMA braidplane_receipts;
  CREATE TABLE braidplane_receipts.effects_v1(effect_key bytea PRIMARY KEY,evidence_digest bytea NOT NULL);
- CREATE TABLE public.details(id bigint NOT NULL,amount numeric);
- CREATE TABLE public.totals(id bigint NOT NULL,amount numeric);
+ CREATE TABLE public.payments(id bigint NOT NULL,amount numeric);
+ CREATE TABLE public.details(id bigint NOT NULL,amount numeric,attempt bigserial);
+ CREATE TABLE public.totals(id bigint NOT NULL,amount numeric,attempt bigserial);
+ INSERT INTO public.details VALUES (0,7.77,0);
+ INSERT INTO public.totals VALUES (0,7.77,0);
+ GRANT USAGE ON SEQUENCE details_attempt_seq,totals_attempt_seq TO recovery_writer;
+
  GRANT USAGE ON SCHEMA braidplane_receipts TO recovery_writer,recovery_verifier;
  GRANT SELECT ON braidplane_receipts.effects_v1 TO recovery_writer,recovery_verifier;
  GRANT INSERT ON braidplane_receipts.effects_v1,public.details,public.totals TO recovery_writer`)
 	require.NoError(t, err)
+	rolesCreated = true
+	_, err = dest.Exec(ctx, "INSERT INTO payments SELECT 1,i::numeric / 100 FROM generate_series(1,$1::int) i", size)
+	require.NoError(t, err)
 	txm := postgres.NewTransactionManager(core)
-	store := rt.NewRunStore(txm, core, clock.New(), testutil.FakeRunSucceededNotifier{}, pipelineruns.New())
+	store := &measuredReceiptStore{RunStore: rt.NewRunStore(txm, core, clock.New(), testutil.FakeRunSucceededNotifier{}, pipelineruns.New())}
 	cfg := dest.Config().ConnConfig
 	policy := &recoveryPolicy{
-		origin: postgresreceipt.Origin{Installation: "fixture", Root: "original", Organization: int64(f.Org[0]), Project: int64(f.Project[0]), Environment: int64(f.Environment[0]), Pipeline: int64(f.Specs[0]), Version: int64(f.Versions[0])}, store: store, targets: map[slug.Slug]broker.ReceiptTarget{},
+		origin: postgresreceipt.Origin{Installation: "fixture", Root: "original", Organization: int64(f.Org[0]), Project: int64(f.Project[0]), Environment: int64(f.Environment[0]), Pipeline: int64(f.Specs[0])}, store: store, targets: map[slug.Slug]broker.ReceiptTarget{},
 		config: pg.Config{Host: cfg.Host, Port: int(cfg.Port), Database: cfg.Database, Password: "fixture-only", SSLMode: "disable", AllowPrivateHosts: true},
 	}
 	digest := "sha256:" + strings.Repeat("a", 64)
@@ -186,7 +235,9 @@ func TestSelectiveReceiptRecovery(t *testing.T) {
 	policy.resume = make(chan struct{})
 	authority := &broker.ReceiptRecovery{ReceiptPolicy: policy, Broker: worker}
 	worker.SetReceiptAuthority(authority)
-	require.NoError(t, worker.Start(ctx, 3))
+	workerCtx, stopWorker := context.WithCancel(ctx)
+	defer stopWorker()
+	require.NoError(t, worker.Start(workerCtx, 3))
 	pipeline, err := spec.Load("daily.yaml", []byte(`metadata: {slug: pipeline-0, name: Daily}
 steps:
   - kind: query
@@ -227,6 +278,9 @@ steps:
 	require.NoError(t, err)
 	compiled, id, err := contractplan.Compile(contractplan.Input{Authored: raw, Source: contractplan.Source{Commit: strings.Repeat("a", 40), Path: "daily.yaml"}})
 	require.NoError(t, err)
+	authored, err := contractplan.Read(compiled, id)
+	require.NoError(t, err)
+	require.NoError(t, core.QueryRow(ctx, "INSERT INTO pipeline_versions(project_id,pipeline_slug,spec_jsonb,spec_hash) VALUES($1,'pipeline-0',$2,$3) RETURNING id", f.Project[0], raw, authored.AuthoredSpecHash).Scan(&policy.origin.Version))
 	plan := deploymentplan.Plan{Organization: org, Project: "project", Environment: "dev", TemplateDigest: id, CompiledDigest: id, CompiledPlan: compiled, Pipeline: pipeline}
 	for _, step := range pipeline.Steps {
 		plan.Targets = append(plan.Targets, deploymentplan.Target{Step: step.Slug, Role: step.Kind, Reference: "source", DataSource: "source", BindingRevision: "rev", ConfigDigest: digest})
@@ -234,10 +288,23 @@ steps:
 	encoded, planID, err := deploymentplan.Encode(plan)
 	require.NoError(t, err)
 	calls := 0
-	amount := "42.50"
-	source := recoverySource{&testutil.FakeQueryExecutor{ExecuteInlineFn: func(context.Context, slug.Slug, slug.Slug, map[string]any, map[string]any) (*result.ExecutionResult, error) {
+	source := recoverySource{&testutil.FakeQueryExecutor{ExecuteInlineFn: func(ctx context.Context, _, _ slug.Slug, _, _ map[string]any) (*result.ExecutionResult, error) {
 		calls++
-		return result.NewSQLResult("postgres", &result.SQLResult{ColumnNames: []string{"id", "amount"}, Rows: []map[string]any{{"id": 1, "amount": json.Number(amount)}}, RowCount: 1}, 0, nil), nil
+		rows, err := dest.Query(ctx, "SELECT id,amount::text FROM payments ORDER BY payments.amount")
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		data := make([]map[string]any, 0, size)
+		for rows.Next() {
+			var id int
+			var amount string
+			if err := rows.Scan(&id, &amount); err != nil {
+				return nil, err
+			}
+			data = append(data, map[string]any{"id": id, "amount": json.Number(amount)})
+		}
+		return result.NewSQLResult("postgres", &result.SQLResult{ColumnNames: []string{"id", "amount"}, Rows: data, RowCount: len(data)}, 0, nil), rows.Err()
 	}}}
 	runner := func(c crypto.AES256) *rt.Runner {
 		r, err := rt.NewRunner(source, clock.New(), store, receiptSources{}, noOrdinaryWrites{}, rt.WithReceiptRecovery(&broker.ReceiptRecovery{ReceiptPolicy: policy, Broker: makeBroker(c)}))
@@ -255,76 +322,136 @@ steps:
 	require.ErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
 	require.Equal(t, "failed", original.Metadata.Status)
 	require.Equal(t, []run.ReceiptStep{{Step: "details", State: "verification_available"}, {Step: "totals", State: "unvisited"}}, original.Timeline.ReceiptSteps)
-	amount = "999.99"
+	require.Positive(t, store.size)
+	require.LessOrEqual(t, store.size, run.MaxCheckpointBytes)
+	var serverVersion string
+	require.NoError(t, dest.QueryRow(ctx, "SHOW server_version").Scan(&serverVersion))
+	t.Logf("PostgreSQL %s, rows=%d, retained=%d/%d bytes", serverVersion, size, store.size, run.MaxCheckpointBytes)
+	checkReports(t, dest, size, false)
+	_, err = dest.Exec(ctx, "UPDATE payments SET amount=999.99")
+	require.NoError(t, err)
+	_, err = core.Exec(ctx, "UPDATE users SET verified_at=now() WHERE slug=$1", fmt.Sprintf("member-%d-0", f.Org[0]))
+	require.NoError(t, err)
+	stopWorker()
+	replacement := makeBroker(cipher)
+	replacement.SetReceiptAuthority(&broker.ReceiptRecovery{ReceiptPolicy: policy, Broker: replacement})
+	require.NoError(t, replacement.Start(ctx, 3))
+	post := receiptAction(t, source, core, org, fmt.Sprintf("member-%d-0", f.Org[0]), &broker.ReceiptRecovery{ReceiptPolicy: policy, Broker: makeBroker(cipher)})
+	_, err = core.Exec(ctx, "INSERT INTO permissions(resource,action) VALUES('pipelines','execute') ON CONFLICT DO NOTHING")
+	require.NoError(t, err)
+	grantExecute := func() {
+		_, err := core.Exec(ctx, `INSERT INTO role_permissions(role_id,permission_id) SELECT r.id,p.id FROM roles r CROSS JOIN permissions p WHERE r.organization_id=$1 AND r.slug='member' AND p.resource='pipelines' AND p.action='execute'`, f.Org[0])
+		require.NoError(t, err)
+	}
+	grantExecute()
+	clone := restoreReports(t, core, dest)
+	var restoredID string
+	require.NoError(t, clone.QueryRow(ctx, "SELECT oid::text FROM pg_database WHERE datname=current_database()").Scan(&restoredID))
+	require.NotEqual(t, policy.targets["details"].Destination.Database, restoredID)
+	policy.restored.Store(&restoredID)
+	restored := post("original", 200)
+	require.Equal(t, "failed", string(restored.Metadata.Status))
+	require.Zero(t, policy.reads.Load())
+	require.EqualValues(t, 1, policy.writes.Load())
+	checkReports(t, dest, size, false)
+	checkReports(t, clone, size, false)
+	policy.restored.Store(nil)
+	_, err = core.Exec(ctx, `DELETE FROM role_permissions WHERE role_id=(SELECT id FROM roles WHERE organization_id=$1 AND slug='member')`, f.Org[0])
+	require.NoError(t, err)
+	post("original", 403)
+	require.Zero(t, policy.reads.Load())
+	require.EqualValues(t, 1, policy.writes.Load())
+	grantExecute()
+	from := "original"
+	expectedReads := 1
 	r := runner(cipher)
 	recoverRun := func(from, to string) (*rt.RunOutcome, error) {
 		return r.Recover(ctx, rt.ReplayRequest{OrgSlug: org, ProjectSlug: "project", EnvironmentSlug: "dev", SourceRunSlug: from, ReplayRunSlug: to, InputMode: rt.ReplayInputModePinned, PipelineVersionID: version})
 	}
-	policy.refuseAudit.Store(true)
-	_, err = recoverRun("original", "unavailable-audit")
-	require.Error(t, err)
-	require.Zero(t, policy.reads.Load())
-	policy.refuseAudit.Store(false)
-	policy.interrupt.Store(true)
-	type attempt struct {
-		out *rt.RunOutcome
-		err error
+	if size == 3 {
+		policy.refuseAudit.Store(true)
+		_, err = recoverRun("original", "unavailable-audit")
+		require.Error(t, err)
+		require.Zero(t, policy.reads.Load())
+		policy.refuseAudit.Store(false)
+		policy.interrupt.Store(true)
+		type attempt struct {
+			out *rt.RunOutcome
+			err error
+		}
+		finished := make(chan attempt, 1)
+		go func() { out, e := recoverRun("original", "interrupted"); finished <- attempt{out, e} }()
+		select {
+		case <-policy.verifying:
+		case early := <-finished:
+			t.Fatalf("verification did not start: %v", early.err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		_, err = recoverRun("original", "contender")
+		require.Error(t, err)
+		require.EqualValues(t, 1, policy.reads.Load())
+		stale := *policy.first.Load()
+		require.Error(t, txm.RunInTx(ctx, func(ctx context.Context, db postgres.DBTX) error { return authority.Check(ctx, db, stale, true) }))
+		stale.Generation++
+		stale.Organization = "another-tenant"
+		require.Error(t, txm.RunInTx(ctx, func(ctx context.Context, db postgres.DBTX) error { return authority.Check(ctx, db, stale, false) }))
+		close(policy.resume)
+		completed := <-finished
+		interrupted, err := completed.out, completed.err
+		require.Error(t, err)
+		require.NotNil(t, interrupted)
+		require.True(t, policy.denied.Load(), "%v", err)
+		require.EqualValues(t, 1, policy.writes.Load())
+		policy.denied.Store(false)
+		_, err = recoverRun("interrupted", "interrupted-again")
+		require.Error(t, err)
+		require.True(t, policy.denied.Load())
+		policy.denied.Store(false)
+		policy.interrupt.Store(false)
+		// Losing evidence for a recorded success must block every pending sibling.
+		_, err = dest.Exec(ctx, "REVOKE SELECT ON braidplane_receipts.effects_v1 FROM recovery_verifier")
+		require.NoError(t, err)
+		blocked, err := recoverRun("interrupted-again", "blocked")
+		require.Error(t, err)
+		require.EqualValues(t, 1, policy.writes.Load())
+		require.Equal(t, []run.ReceiptStep{{Step: "details", State: "blocked", Refusal: "unconfirmed"}, {Step: "totals", State: "unvisited"}}, blocked.Timeline.ReceiptSteps)
+		_, err = dest.Exec(ctx, "GRANT SELECT ON braidplane_receipts.effects_v1 TO recovery_verifier")
+		require.NoError(t, err)
+		from = "blocked"
+		expectedReads = 4
+	} else {
+		close(policy.resume)
 	}
-	finished := make(chan attempt, 1)
-	go func() { out, e := recoverRun("original", "interrupted"); finished <- attempt{out, e} }()
-	select {
-	case <-policy.verifying:
-	case early := <-finished:
-		t.Fatalf("verification did not start: %v", early.err)
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
+	checkReports(t, dest, size, false)
+	recovered := post(from, 200)
+	require.Equal(t, "succeeded", string(recovered.Metadata.Status))
+	require.Equal(t, authored.AuthoredSpecHash, recovered.Metadata.PipelineVersionSpecHash)
+	require.NotNil(t, recovered.PostgresRecovery)
+	require.Len(t, *recovered.PostgresRecovery, 2)
+	for _, step := range *recovered.PostgresRecovery {
+		require.Equal(t, "confirmed", string(step.State))
 	}
-	_, err = recoverRun("original", "contender")
-	require.Error(t, err)
-	require.EqualValues(t, 1, policy.reads.Load())
-	stale := *policy.first.Load()
-	require.Error(t, txm.RunInTx(ctx, func(ctx context.Context, db postgres.DBTX) error { return authority.Check(ctx, db, stale, true) }))
-	stale.Generation++
-	stale.Organization = "another-tenant"
-	require.Error(t, txm.RunInTx(ctx, func(ctx context.Context, db postgres.DBTX) error { return authority.Check(ctx, db, stale, false) }))
-	close(policy.resume)
-	completed := <-finished
-	interrupted, err := completed.out, completed.err
-	require.Error(t, err)
-	require.NotNil(t, interrupted)
-	require.True(t, policy.denied.Load(), "%v", err)
-	require.EqualValues(t, 1, policy.writes.Load())
-	policy.denied.Store(false)
-	_, err = recoverRun("interrupted", "interrupted-again")
-	require.Error(t, err)
-	require.True(t, policy.denied.Load())
-	policy.denied.Store(false)
-	policy.interrupt.Store(false)
-	// Losing evidence for a recorded success must block every pending sibling.
-	_, err = dest.Exec(ctx, "REVOKE SELECT ON braidplane_receipts.effects_v1 FROM recovery_verifier")
-	require.NoError(t, err)
-	blocked, err := recoverRun("interrupted-again", "blocked")
-	require.Error(t, err)
-	require.EqualValues(t, 1, policy.writes.Load())
-	require.Equal(t, []run.ReceiptStep{{Step: "details", State: "blocked", Refusal: "unconfirmed"}, {Step: "totals", State: "unvisited"}}, blocked.Timeline.ReceiptSteps)
-	_, err = dest.Exec(ctx, "GRANT SELECT ON braidplane_receipts.effects_v1 TO recovery_verifier")
-	require.NoError(t, err)
-	recovered, err := recoverRun("blocked", "recovered")
-	require.NoError(t, err)
-	require.Equal(t, "succeeded", recovered.Metadata.Status)
-	require.Equal(t, []run.ReceiptStep{{Step: "details", State: "confirmed"}, {Step: "totals", State: "confirmed"}}, recovered.Timeline.ReceiptSteps)
-	require.Equal(t, "original", *recovered.Metadata.ReplayOfRunSlug)
 	require.Equal(t, 1, calls)
 	require.EqualValues(t, 2, policy.writes.Load())
-	require.EqualValues(t, 4, policy.reads.Load())
+	require.EqualValues(t, expectedReads, policy.reads.Load())
+	decisions := map[string]string{}
+	for _, snapshot := range recovered.Timeline.Snapshots {
+		if decision := snapshot.Input.SinkReplayDecision; decision != nil {
+			decisions[snapshot.Step] = *decision
+		}
+	}
+	require.Equal(t, map[string]string{"details": "skip_ledger_succeeded", "totals": "execute_first_attempt"}, decisions)
+	duplicate := post("original", 200)
+	require.Equal(t, "failed", string(duplicate.Metadata.Status))
+	var dispatched []string
+	require.NoError(t, core.QueryRow(ctx, "SELECT array_agg(step ORDER BY step) FROM recovery_audit WHERE action='dispatched'").Scan(&dispatched))
+	require.Equal(t, []string{"details", "totals"}, dispatched)
 	var count int
-	var total string
-	require.NoError(t, dest.QueryRow(ctx, "SELECT (SELECT count(*) FROM details),amount::text FROM totals").Scan(&count, &total))
-	require.Equal(t, 1, count)
-	require.Equal(t, "42.50", total)
+	checkReports(t, dest, size, true)
 	require.NoError(t, dest.QueryRow(ctx, "SELECT count(*) FROM braidplane_receipts.effects_v1").Scan(&count))
 	require.Equal(t, 2, count)
-	require.NoError(t, core.QueryRow(ctx, "SELECT count(*) FROM pipeline_incremental_checkpoints WHERE observed_run_slug IN ('original','interrupted','interrupted-again','blocked','recovered')").Scan(&count))
+	require.NoError(t, core.QueryRow(ctx, "SELECT count(*) FROM pipeline_incremental_checkpoints WHERE pipeline_version_id=$1", version).Scan(&count))
 	require.Zero(t, count)
 	retained, err := store.Get(ctx, org, "project", "dev", "original")
 	require.NoError(t, err)
@@ -333,9 +460,12 @@ steps:
 	require.Equal(t, original.Timeline.Failure.Step, retained.Failure.Step)
 	_, err = core.Exec(ctx, "DELETE FROM pipeline_checkpoint WHERE run_slug='original'")
 	require.NoError(t, err)
-	_, err = recoverRun("blocked", "expired")
+	post("original", 404)
+	_, err = recoverRun(from, "expired")
 	require.ErrorIs(t, err, run.ErrReplayCheckpointNotFound)
 	require.Contains(t, xerror.PublicDetail(err), "expired")
-	require.EqualValues(t, 4, policy.reads.Load())
+	checkReports(t, dest, size, true)
+	require.Equal(t, 1, calls)
+	require.EqualValues(t, expectedReads, policy.reads.Load())
 	require.EqualValues(t, 2, policy.writes.Load())
 }

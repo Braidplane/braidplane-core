@@ -170,7 +170,7 @@ the destination checks above.
 
 Give a second operator the original run ID and environment, without the
 first operator’s diagnosis. Use the synthetic `TestSelectiveReceiptRecovery`
-fixture in `service/executionbroker/e2e`. Ask them to predict the destination
+three-row case in `service/pipelinesvc/e2e`. Ask them to predict the destination
 contents before allowing recovery. Record their first decision, elapsed
 time, hints needed and any missing evidence before sharing the answer below.
 When MCP reports `diagnostics_truncated`, open the full run before deciding.
@@ -194,7 +194,8 @@ An omitted step tells you nothing about its delivery.
    If a receipt differs, stop and reconcile the destination. If the original
    checkpoint expired, reconcile every effect before considering a new run.
    Starting over reads current data and can repeat earlier writes.
-5. After restoring access, check that recovery verifies and skips the one
-   existing detail and writes only the missing total. Independently query
-   the fixture tables. Expect one detail and a total of `42.50`, even though
-   the source now says `999.99`. The original attempt stays failed.
+5. After restoring access, check that recovery verifies and skips the existing
+   detail report and writes only the missing total. For batch 1, expect
+   three details (`0.01`, `0.02`, `0.03`) and a total of `0.06`, even though
+   each source row now says `999.99`. Batch 0 retains its original detail
+   and total of `7.77`. The original attempt stays failed.
