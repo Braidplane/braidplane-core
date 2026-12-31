@@ -771,7 +771,14 @@ type pipelineRuntimeResolver interface {
 	pipelineruntime.EnvironmentSecretResolver
 }
 
+// WithReceiptRecovery installs an explicit trusted policy. Without it the
+// runner rejects receipt plans. Deployment admission remains independent.
+func WithReceiptRecovery(policy pipelineruntime.ReceiptRecovery) ServiceOption {
+	return func(o *serviceOptions) { o.receipts = policy }
+}
+
 type serviceOptions struct {
+	receipts              pipelineruntime.ReceiptRecovery
 	maxQueryResponseBytes int64
 	artifact              *ftpArtifactRuntime
 	transformLimits       transformsql.Limits
@@ -4796,6 +4803,7 @@ func New(
 	}
 	runnerOptions := []pipelineruntime.RunnerOption{
 		pipelineruntime.WithEnvironmentSecretResolver(runtimeResolver),
+		pipelineruntime.WithReceiptRecovery(resolvedOptions.receipts),
 		pipelineruntime.WithTransformLimits(resolvedOptions.transformLimits),
 		pipelineruntime.WithQueryResponseLimit(resolvedOptions.maxQueryResponseBytes),
 	}

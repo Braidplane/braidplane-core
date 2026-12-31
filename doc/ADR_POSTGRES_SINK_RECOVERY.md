@@ -386,3 +386,65 @@ The disposable broker test uses an explicit synthetic policy and independent
 PostgreSQL databases for Core and the destination. Production credential and
 policy composition, operator guidance and public-action qualification remain
 prerequisites for activation.
+
+## Local qualification for #1189
+
+The fixture extends Core `424ab1cb091b23df50aa664dccad4f9af30f3be5`
+with the service option and tests in this change. Run the commands at the
+revision containing this record. The local ARM64 run used PostgreSQL 18.6,
+pinned by [the fixture catalog](../pkg/testutil/containerfixture/fixture.go)
+to `sha256:edb0c08dc33befd0262ab3b5cf1c4f3f8cfd8b09e88c05b45adee29d6761ddb6`.
+Use disposable Docker fixtures with no external database settings.
+
+```sh
+bash scripts/go-toolchain.sh test -race -v -count=1 ./service/pipelinesvc/e2e -run '^TestSelectiveReceiptRecovery$'
+bash scripts/go-toolchain.sh test -race -count=1 ./service/executionbroker/e2e -run '^TestPostgresReceiptAcrossWorkers$'
+```
+
+The runner reads a synthetic payments table once. The broker executes the
+detail insert and receipt transaction, then the submitting client loses the
+encrypted reply. A separate connection checks every detail and observes
+zero new totals. The fixture changes all source amounts to 999.99, replaces
+the executor poller and uses the registered HTTP recovery route in process.
+The test supplies a session principal, fixture admission, a query adapter and
+a trusted binding policy. The handler uses database-backed authorization.
+An event test producer persists required events directly. Both the request
+and terminal security audit events must identify the operator, original run,
+new attempt, executed version and pinned inputs.
+
+| New details | Original grouped total | Pre-dispatch JSON bytes | Limit in bytes |
+|---:|---:|---:|---:|
+| 3 | 0.06 | 11,291 | 10,485,760 |
+| 10,000 | 500,050.00 | 390,578 | 10,485,760 |
+
+These sizes cover this two-column fixture, including its plans and retained
+outputs. Wider rows or more intermediate outputs can exhaust the budget.
+The test serializes the checkpoint at the store boundary. It checks the
+original rows as a multiset and the exact sum independently of Core.
+Each report spends one dispatch grant. PostgreSQL sequences count attempted
+rows even on rollback. The previous batch remains at 7.77 in both tables.
+
+- The public action refuses a database copy with a different identity and
+  generation before verification. Removing execute permission returns 403.
+  Repeating recovery after success cannot write again. Removing the retained
+  checkpoint exercises the missing-input path and returns 404.
+- The three-row case also races a second runner against verification, denies
+  audit and interrupts recovery between verification and dispatch. Revoking
+  receipt SELECT keeps the total pending. After restoring access, the public
+  action can recover the failed recovery using the original identity.
+- The broker suite separately interrupts a PostgreSQL COMMIT reply, forces a
+  rollback, checks a conflicting receipt, races duplicate writers and holds
+  a late commit past the first verifier timeout. A missing receipt gives no
+  permission to insert.
+
+The fixture drops its databases and roles and stops its workers. The tests
+exercise local correctness only. A database copy models changed history.
+They do not certify physical failover, the production credential policy,
+real session login, a timed human handoff or throughput. Public deployment
+of receipt plans remains disabled.
+
+The same local race-enabled regression pass covered result capture
+(`TestTerminalCapture`, `TestPostgresPreviewBroker`), S3 worker loss
+(`TestWorkerLossNativeCrashRehearsal`) and ordinary PostgreSQL execution
+(`TestConnector_Execute`, `TestConnector_ExecuteNativeInputWriteCounts`,
+`TestPostgresRetainedSQLStream`).
