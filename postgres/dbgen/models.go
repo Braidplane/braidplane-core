@@ -1622,6 +1622,11 @@ type PipelineSinkEffect struct {
 	CreatedAt            pgtype.Timestamptz
 	UpdatedAt            pgtype.Timestamptz
 	OwnerRunSlug         pgtype.Text
+	ReceiptClaim         pgtype.UUID
+	ReceiptTarget        pgtype.Text
+	ReceiptDigest        pgtype.Text
+	ReceiptGeneration    int64
+	ReceiptSpent         bool
 }
 
 type PipelineSpec struct {

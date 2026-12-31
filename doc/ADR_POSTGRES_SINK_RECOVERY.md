@@ -347,3 +347,39 @@ the worker authority and a single-use grant. The recovery service must still
 bind those checks to durable ownership, permissions, approved destination
 history and audit, and conditionally record confirmation after verification.
 Destination qualification and the owner checklist remain prerequisites.
+
+## Implementation record for #1187
+
+The existing recover action can now use a receipt policy when explicitly
+installed on the runner and trusted executor. Deployment of opted-in plans
+remains disabled. There is no public setting to turn this on.
+
+Migration 90 extends the sink ledger. An initial run reserves every sink
+together before the first write. Each reservation has an immutable claim ID,
+effect key, target and evidence digest. A missing row is never interpreted
+as pending. Earlier ledger rows remain on their existing paths.
+
+The runner requires the original retained checkpoint even when recovering a
+later attempt. It keeps the original replay identity, reuses all upstream
+outputs and leaves incremental checkpoints alone. The HTTP permission check,
+run admission and environment confirmation are repeated at provider boundaries.
+The policy must independently resolve current owner and destination facts,
+authorize each operation and persist required audit records in the same Core
+transaction as the transition. A policy failure blocks dispatch.
+
+A short transaction locks the root checkpoint and the complete claim set.
+Only a durably failed previous owner can be replaced. A running, successful
+or missing owner blocks takeover. Worker loss still requires the existing
+queue fence. A takeover increments the generation and closes any old write
+grant. It cannot authorize another insert for an in-progress claim.
+
+Verification checks both in-progress and successful effects before returning
+a dispatcher. Each matching receipt is confirmed independently under the
+current generation. If any verification fails, the attempt stops before new
+writes. Only a pending reservation can become a first write. The worker spends
+its grant before destination DML. Empty no-op inputs remain unwritten.
+
+The disposable broker test uses an explicit synthetic policy and independent
+PostgreSQL databases for Core and the destination. Production credential and
+policy composition, operator guidance and public-action qualification remain
+prerequisites for activation.

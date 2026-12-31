@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/eventtest"
 	"github.com/Braidplane/braidplane-core/pkg/must"
@@ -29,7 +30,7 @@ func (s recoveryProtectedStore) ProjectEnvironmentProtection(_ context.Context, 
 
 func TestRecoverRunPinsVersionScopeAndRequiresAuditBeforeDispatch(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"success", "backfill", "worker-loss", "worker-loss-later-attempt", "unfenced-worker-loss", "platform-failure", "running-worker-loss", "audit-unavailable", "terminal-audit-unavailable", "protected", "version-mismatch", "wrong-scope"} {
+	for _, mode := range []string{"success", "receipt", "backfill", "worker-loss", "worker-loss-later-attempt", "unfenced-worker-loss", "platform-failure", "running-worker-loss", "audit-unavailable", "terminal-audit-unavailable", "protected", "version-mismatch", "wrong-scope"} {
 		t.Run(mode, func(t *testing.T) {
 			at := time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC)
 			actor := model.UserEventActor(must.Slug("alice"))
@@ -48,6 +49,10 @@ func TestRecoverRunPinsVersionScopeAndRequiresAuditBeforeDispatch(t *testing.T) 
 			}
 			fromStep := "read"
 			store := recoveryProtectedStore{runtimeBoundaryPipelineStore: &runtimeBoundaryPipelineStore{version: &pipelinesrepo.PipelineVersion{ID: versionID, SpecHash: "pinned-hash", SpecJSONB: []byte(`{"metadata":{"slug":"export","name":"Export"},"steps":[]}`)}}, protected: mode == "protected"}
+			if mode == "receipt" {
+				store.version.SpecJSONB = []byte(`{"metadata":{"slug":"export","name":"Export"},"steps":[{"kind":"query","slug":"read","query":{"data_source_ref":"db","operation_type":"sql","operation_ref":"read"}},{"kind":"sink","slug":"write","sink":{"input":"read","data_source_ref":"db","operation_type":"sql","postgres_receipt":"insert_v1","operation_inline":{"schema":"reports","table":"details"},"input_contract":{"name":"rows","representation":"rows","fields":[{"name":"id","type":"integer","required":true}]},"idempotency_class":"deduplicated_by_ledger"}}]}`)
+			}
+			revoked := false
 			svc := &service{
 				proofLinks: newTestProofLinks(), admission: testAdmissionService(), pipelineStore: store,
 				txm: &recordingPipelineGitTxManager{}, executionClock: fixedClock{at: at}, eventProducer: eventtest.NewProducer(events),
@@ -94,8 +99,15 @@ func TestRecoverRunPinsVersionScopeAndRequiresAuditBeforeDispatch(t *testing.T) 
 					row.Timeline = mustJSON(t, timeline)
 					return row, nil
 				}},
-				runtime: &fakePipelineRuntime{recoverFn: func(_ context.Context, req pipelineruntime.ReplayRequest) (*pipelineruntime.RunOutcome, error) {
+				runtime: &fakePipelineRuntime{recoverFn: func(ctx context.Context, req pipelineruntime.ReplayRequest) (*pipelineruntime.RunOutcome, error) {
 					called = true
+					if mode == "receipt" {
+						require.True(t, providercall.HasCheck(ctx))
+						require.NoError(t, providercall.Check(ctx))
+						revoked = true
+						require.ErrorIs(t, providercall.Check(ctx), xerror.ReplayUnsafe())
+						return nil, xerror.ReplayUnsafe()
+					}
 					require.Len(t, events.calls, 1, "audit intent must precede dispatch")
 					require.Equal(t, slug.Slug("acme"), req.OrgSlug)
 					require.Equal(t, slug.Slug("ops"), req.ProjectSlug)
@@ -117,7 +129,18 @@ func TestRecoverRunPinsVersionScopeAndRequiresAuditBeforeDispatch(t *testing.T) 
 					return &pipelineruntime.RunOutcome{Metadata: pipelineruntime.RunOutcomeMetadata{PipelineVersionID: 42, PipelineSlug: "export", ProjectSlug: "ops", EnvironmentSlug: "dev", RunSlug: req.ReplayRunSlug, Status: "succeeded", Source: req.Source, ReplayOfRunSlug: &effectIdentity, ReplayFromStep: &fromStep}}, nil
 				}},
 			}
-			run, err := svc.RecoverRun(t.Context(), "acme", "ops", "dev", "original", nil, actor, testRunSource(actor))
+			ctx := WithRecoveryPermission(t.Context(), func(context.Context) error {
+				if revoked {
+					return xerror.ReplayUnsafe()
+				}
+				return nil
+			})
+			run, err := svc.RecoverRun(ctx, "acme", "ops", "dev", "original", nil, actor, testRunSource(actor))
+			if mode == "receipt" {
+				require.ErrorIs(t, err, xerror.ReplayUnsafe())
+				require.True(t, called)
+				return
+			}
 			if mode == "terminal-audit-unavailable" {
 				require.ErrorContains(t, err, "terminal audit unavailable")
 				require.True(t, called)

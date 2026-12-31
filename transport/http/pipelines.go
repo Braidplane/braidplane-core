@@ -1705,7 +1705,22 @@ func (s *server) RecoverPipelineRun(c fiber.Ctx, orgParam api.SlugParam, project
 		return err
 	}
 	actor := s.eventActor(c)
-	run, recoverErr := s.pipelinesService.RecoverRun(c.Context(), org, project, environment, runSlug, confirmation, actor, pipelineRunSourceSummary(c, actor, nil))
+	principal := s.pipelineValidationHistoryPrincipal(c)
+	input := s.routeAuthorizationInput(c, authorization.Input{
+		OrgSlug: &org, Action: model.Execute, Resource: model.ResourcePipelines,
+		Target: routeAuthorizationTarget(c, model.ResourcePipelines), UserSlug: principal.UserSlug, APIKeySlug: principal.APIKeySlug, APIKeyRoleSlug: principal.APIKeyRoleSlug,
+	})
+	ctx := pipelinesvc.WithRecoveryPermission(c.Context(), func(ctx context.Context) error {
+		_, allowed, err := s.checkOperation(ctx, input)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return authorization.ErrQueuedAuthorityLost
+		}
+		return s.admissionService.CheckWriteAccess(ctx, org)
+	})
+	run, recoverErr := s.pipelinesService.RecoverRun(ctx, org, project, environment, runSlug, confirmation, actor, pipelineRunSourceSummary(c, actor, nil))
 	if recoverErr != nil {
 		// A persisted failed recovery is observable through its run record.
 		if run == nil || run.Metadata.Status != "failed" {

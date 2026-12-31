@@ -1425,9 +1425,9 @@ inserted AS (
     WHERE $4::text = '' OR EXISTS (SELECT 1 FROM running_owner)
     ON CONFLICT (project_environment_id, run_slug, sink_step_slug, idempotency_key)
     DO UPDATE SET updated_at = pse.updated_at
-    RETURNING pse.id, pse.project_environment_id, pse.run_slug, pse.sink_step_slug, pse.idempotency_key, pse.idempotency_class, pse.replay_method, pse.replay_decision, pse.state, pse.diagnostic_code, pse.diagnostic_summary, pse.started_at, pse.succeeded_at, pse.created_at, pse.updated_at, pse.owner_run_slug, (xmax = 0) AS claimed
+    RETURNING pse.id, pse.project_environment_id, pse.run_slug, pse.sink_step_slug, pse.idempotency_key, pse.idempotency_class, pse.replay_method, pse.replay_decision, pse.state, pse.diagnostic_code, pse.diagnostic_summary, pse.started_at, pse.succeeded_at, pse.created_at, pse.updated_at, pse.owner_run_slug, pse.receipt_claim, pse.receipt_target, pse.receipt_digest, pse.receipt_generation, pse.receipt_spent, (xmax = 0) AS claimed
 )
-SELECT id, project_environment_id, run_slug, sink_step_slug, idempotency_key, idempotency_class, replay_method, replay_decision, state, diagnostic_code, diagnostic_summary, started_at, succeeded_at, created_at, updated_at, owner_run_slug, claimed FROM inserted
+SELECT id, project_environment_id, run_slug, sink_step_slug, idempotency_key, idempotency_class, replay_method, replay_decision, state, diagnostic_code, diagnostic_summary, started_at, succeeded_at, created_at, updated_at, owner_run_slug, receipt_claim, receipt_target, receipt_digest, receipt_generation, receipt_spent, claimed FROM inserted
 `
 
 type BeginPipelineSinkEffectParams struct {
@@ -1462,6 +1462,11 @@ type BeginPipelineSinkEffectRow struct {
 	CreatedAt            pgtype.Timestamptz
 	UpdatedAt            pgtype.Timestamptz
 	OwnerRunSlug         pgtype.Text
+	ReceiptClaim         pgtype.UUID
+	ReceiptTarget        pgtype.Text
+	ReceiptDigest        pgtype.Text
+	ReceiptGeneration    int64
+	ReceiptSpent         bool
 	Claimed              bool
 }
 
@@ -1498,6 +1503,11 @@ func (q *Queries) BeginPipelineSinkEffect(ctx context.Context, arg BeginPipeline
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.OwnerRunSlug,
+		&i.ReceiptClaim,
+		&i.ReceiptTarget,
+		&i.ReceiptDigest,
+		&i.ReceiptGeneration,
+		&i.ReceiptSpent,
 		&i.Claimed,
 	)
 	return i, err
@@ -21153,6 +21163,53 @@ func (q *Queries) GetUserPermissionsInOrganization(ctx context.Context, arg GetU
 	return items, nil
 }
 
+const guardReceiptStep = `-- name: GuardReceiptStep :one
+SELECT se.id, se.state, se.receipt_spent
+FROM pipeline_sink_effects se
+JOIN project_environments pe ON pe.id=se.project_environment_id
+JOIN organizations o ON o.id=pe.organization_id
+JOIN environments e ON e.id=pe.environment_id AND e.organization_id=o.id
+JOIN pipeline_runs owner ON owner.project_environment_id=pe.id AND owner.run_slug=se.owner_run_slug
+JOIN pipeline_checkpoint pc ON pc.project_environment_id=pe.id AND pc.run_slug=se.run_slug
+WHERE o.slug=$1 AND pe.deleted_at IS NULL AND e.deleted_at IS NULL AND owner.status='running'
+ AND pc.deployment_resolution_digest=owner.deployment_resolution_digest
+ AND se.receipt_claim=$2::uuid AND se.receipt_generation=$3
+ AND se.sink_step_slug=$4 AND se.idempotency_key=$5
+ AND se.receipt_target=$6::text AND se.receipt_digest=$7::text
+FOR SHARE OF owner, pc FOR UPDATE OF se
+`
+
+type GuardReceiptStepParams struct {
+	OrgSlug    slug.Slug
+	Claim      pgtype.UUID
+	Generation int64
+	Step       string
+	EffectKey  string
+	Target     string
+	Digest     string
+}
+
+type GuardReceiptStepRow struct {
+	ID           int
+	State        string
+	ReceiptSpent bool
+}
+
+func (q *Queries) GuardReceiptStep(ctx context.Context, arg GuardReceiptStepParams) (GuardReceiptStepRow, error) {
+	row := q.db.QueryRow(ctx, guardReceiptStep,
+		arg.OrgSlug,
+		arg.Claim,
+		arg.Generation,
+		arg.Step,
+		arg.EffectKey,
+		arg.Target,
+		arg.Digest,
+	)
+	var i GuardReceiptStepRow
+	err := row.Scan(&i.ID, &i.State, &i.ReceiptSpent)
+	return i, err
+}
+
 const hardDeleteAccount = `-- name: HardDeleteAccount :execrows
 WITH executions AS (
     DELETE FROM execution_requests WHERE initiating_user_id = $1 RETURNING id
@@ -33125,6 +33182,130 @@ func (q *Queries) LockProtectedBindingEnvironmentsForDataSourceRef(ctx context.C
 	return items, nil
 }
 
+const lockReceiptRoot = `-- name: LockReceiptRoot :one
+SELECT pc.project_environment_id::bigint AS scope_id, pe.organization_id, p.id AS project_id, e.id AS environment_id, ps.id AS pipeline_id
+FROM pipeline_checkpoint pc
+JOIN project_environments pe ON pe.id=pc.project_environment_id
+JOIN projects p ON p.id=pe.project_id
+JOIN organizations o ON o.id=p.organization_id
+JOIN environments e ON e.id=pe.environment_id AND e.organization_id=o.id
+JOIN pipeline_runs root ON root.project_environment_id=pe.id AND root.run_slug=pc.run_slug
+JOIN pipeline_specs ps ON ps.project_id=p.id AND ps.slug=root.pipeline_slug
+JOIN pipeline_runs attempt ON attempt.project_environment_id=pe.id AND attempt.run_slug=$1::text
+WHERE o.slug=$2 AND p.slug=$3 AND e.slug=$4
+ AND pe.deleted_at IS NULL AND e.deleted_at IS NULL AND ps.deleted_at IS NULL
+ AND pc.run_slug=$5 AND root.replay_of_run_slug IS NULL
+ AND root.pipeline_version_id=$6::bigint AND root.pipeline_slug=$7
+ AND root.deployment_resolution_digest=$8::text
+ AND pc.deployment_resolution_digest=root.deployment_resolution_digest
+ AND attempt.pipeline_version_id=root.pipeline_version_id AND attempt.pipeline_slug=root.pipeline_slug
+ AND attempt.deployment_resolution_digest=root.deployment_resolution_digest AND attempt.status='running'
+ AND (attempt.id=root.id OR (root.status='failed' AND attempt.replay_of_run_slug=root.run_slug))
+FOR UPDATE OF pc FOR SHARE OF root, attempt
+`
+
+type LockReceiptRootParams struct {
+	Attempt         string
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	RootRun         string
+	VersionID       int64
+	PipelineSlug    string
+	PlanDigest      string
+}
+
+type LockReceiptRootRow struct {
+	ScopeID        int64
+	OrganizationID int32
+	ProjectID      int
+	EnvironmentID  int
+	PipelineID     int
+}
+
+// The root checkpoint serializes planning only. Never wait for a provider in this transaction.
+func (q *Queries) LockReceiptRoot(ctx context.Context, arg LockReceiptRootParams) (LockReceiptRootRow, error) {
+	row := q.db.QueryRow(ctx, lockReceiptRoot,
+		arg.Attempt,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.RootRun,
+		arg.VersionID,
+		arg.PipelineSlug,
+		arg.PlanDigest,
+	)
+	var i LockReceiptRootRow
+	err := row.Scan(
+		&i.ScopeID,
+		&i.OrganizationID,
+		&i.ProjectID,
+		&i.EnvironmentID,
+		&i.PipelineID,
+	)
+	return i, err
+}
+
+const lockReceiptSteps = `-- name: LockReceiptSteps :many
+SELECT se.sink_step_slug, se.state, se.receipt_claim, se.receipt_generation, se.idempotency_key,
+ se.receipt_target, se.receipt_digest, se.owner_run_slug, previous.status AS previous_status, se.receipt_spent
+FROM pipeline_sink_effects se
+JOIN project_environments pe ON pe.id=se.project_environment_id
+LEFT JOIN pipeline_runs previous ON previous.project_environment_id=pe.id AND previous.run_slug=se.owner_run_slug
+WHERE pe.organization_id=$1 AND pe.id=$2::bigint AND se.run_slug=$3
+ORDER BY se.sink_step_slug FOR UPDATE OF se
+`
+
+type LockReceiptStepsParams struct {
+	OrganizationID int32
+	ScopeID        int64
+	RootRun        string
+}
+
+type LockReceiptStepsRow struct {
+	SinkStepSlug      string
+	State             string
+	ReceiptClaim      pgtype.UUID
+	ReceiptGeneration int64
+	IdempotencyKey    string
+	ReceiptTarget     pgtype.Text
+	ReceiptDigest     pgtype.Text
+	OwnerRunSlug      pgtype.Text
+	PreviousStatus    pgtype.Text
+	ReceiptSpent      bool
+}
+
+func (q *Queries) LockReceiptSteps(ctx context.Context, arg LockReceiptStepsParams) ([]LockReceiptStepsRow, error) {
+	rows, err := q.db.Query(ctx, lockReceiptSteps, arg.OrganizationID, arg.ScopeID, arg.RootRun)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockReceiptStepsRow
+	for rows.Next() {
+		var i LockReceiptStepsRow
+		if err := rows.Scan(
+			&i.SinkStepSlug,
+			&i.State,
+			&i.ReceiptClaim,
+			&i.ReceiptGeneration,
+			&i.IdempotencyKey,
+			&i.ReceiptTarget,
+			&i.ReceiptDigest,
+			&i.OwnerRunSlug,
+			&i.PreviousStatus,
+			&i.ReceiptSpent,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockReviewedCompiledDeploymentCredential = `-- name: LockReviewedCompiledDeploymentCredential :one
 SELECT c.id
 FROM credentials c
@@ -34538,8 +34719,8 @@ WHERE pse.project_environment_id = pe.id
     AND pse.run_slug = $7
     AND pse.sink_step_slug = $8
     AND pse.idempotency_key = $9
-    AND pse.state = 'in_progress'
-RETURNING pse.id, pse.project_environment_id, pse.run_slug, pse.sink_step_slug, pse.idempotency_key, pse.idempotency_class, pse.replay_method, pse.replay_decision, pse.state, pse.diagnostic_code, pse.diagnostic_summary, pse.started_at, pse.succeeded_at, pse.created_at, pse.updated_at, pse.owner_run_slug
+    AND pse.receipt_claim IS NULL AND pse.state = 'in_progress'
+RETURNING pse.id, pse.project_environment_id, pse.run_slug, pse.sink_step_slug, pse.idempotency_key, pse.idempotency_class, pse.replay_method, pse.replay_decision, pse.state, pse.diagnostic_code, pse.diagnostic_summary, pse.started_at, pse.succeeded_at, pse.created_at, pse.updated_at, pse.owner_run_slug, pse.receipt_claim, pse.receipt_target, pse.receipt_digest, pse.receipt_generation, pse.receipt_spent
 `
 
 type MarkPipelineSinkEffectSucceededParams struct {
@@ -34584,6 +34765,11 @@ func (q *Queries) MarkPipelineSinkEffectSucceeded(ctx context.Context, arg MarkP
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.OwnerRunSlug,
+		&i.ReceiptClaim,
+		&i.ReceiptTarget,
+		&i.ReceiptDigest,
+		&i.ReceiptGeneration,
+		&i.ReceiptSpent,
 	)
 	return i, err
 }
@@ -37331,7 +37517,7 @@ WHERE pse.project_environment_id = running_owner.project_environment_id
     AND pse.run_slug = $3
     AND pse.sink_step_slug = $4
     AND pse.idempotency_key = $5
-    AND pse.state = 'in_progress'
+    AND pse.receipt_claim IS NULL AND pse.state = 'in_progress'
 `
 
 type ReleaseUndispatchedPipelineSinkEffectParams struct {
@@ -37801,6 +37987,43 @@ func (q *Queries) ReserveProjectGitCleanupCredential(ctx context.Context, arg Re
 		arg.JobID,
 		arg.Attempt,
 		arg.AttemptedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const reserveReceiptStep = `-- name: ReserveReceiptStep :execrows
+INSERT INTO pipeline_sink_effects(project_environment_id,run_slug,sink_step_slug,idempotency_key,
+ idempotency_class,replay_method,replay_decision,state,owner_run_slug,receipt_claim,receipt_target,receipt_digest,receipt_generation)
+SELECT pe.id,$1::text,$2,$3,'deduplicated_by_ledger',
+ 'postgres_receipt','pending','pending',$1,$4::uuid,$5::text,$6::text,1
+FROM project_environments pe WHERE pe.id=$7::bigint AND pe.organization_id=$8
+ON CONFLICT DO NOTHING
+`
+
+type ReserveReceiptStepParams struct {
+	RootRun        pgtype.Text
+	Step           string
+	EffectKey      string
+	Claim          pgtype.UUID
+	Target         string
+	Digest         string
+	ScopeID        int64
+	OrganizationID int32
+}
+
+func (q *Queries) ReserveReceiptStep(ctx context.Context, arg ReserveReceiptStepParams) (int64, error) {
+	result, err := q.db.Exec(ctx, reserveReceiptStep,
+		arg.RootRun,
+		arg.Step,
+		arg.EffectKey,
+		arg.Claim,
+		arg.Target,
+		arg.Digest,
+		arg.ScopeID,
+		arg.OrganizationID,
 	)
 	if err != nil {
 		return 0, err
@@ -40706,6 +40929,78 @@ func (q *Queries) SupersedeOpenDriftImpactReports(ctx context.Context, arg Super
 		arg.ProjectSlug,
 	)
 	return err
+}
+
+const takeReceiptOwnership = `-- name: TakeReceiptOwnership :execrows
+UPDATE pipeline_sink_effects se SET owner_run_slug=$1::text, receipt_generation=receipt_generation+1,
+ receipt_spent=receipt_spent OR se.state<>'pending', updated_at=clock_timestamp()
+FROM project_environments pe
+WHERE pe.id=se.project_environment_id AND pe.organization_id=$2 AND pe.id=$3::bigint
+ AND se.run_slug=$4 AND se.owner_run_slug=$5::text
+ AND se.receipt_generation=$6 AND se.receipt_claim IS NOT NULL
+`
+
+type TakeReceiptOwnershipParams struct {
+	Attempt        string
+	OrganizationID int32
+	ScopeID        int64
+	RootRun        string
+	Previous       string
+	Generation     int64
+}
+
+func (q *Queries) TakeReceiptOwnership(ctx context.Context, arg TakeReceiptOwnershipParams) (int64, error) {
+	result, err := q.db.Exec(ctx, takeReceiptOwnership,
+		arg.Attempt,
+		arg.OrganizationID,
+		arg.ScopeID,
+		arg.RootRun,
+		arg.Previous,
+		arg.Generation,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const transitionReceiptStep = `-- name: TransitionReceiptStep :execrows
+UPDATE pipeline_sink_effects se
+SET state=$1, receipt_spent=receipt_spent OR $2::boolean,
+    replay_decision=$3, updated_at=clock_timestamp(),
+    succeeded_at=CASE WHEN $1::text='succeeded' THEN COALESCE(succeeded_at,clock_timestamp()) ELSE NULL END
+FROM project_environments pe JOIN organizations o ON o.id=pe.organization_id
+WHERE pe.id=se.project_environment_id AND o.slug=$4
+ AND se.id=$5 AND se.receipt_claim=$6::uuid AND se.receipt_generation=$7
+ AND se.state=$8
+`
+
+type TransitionReceiptStepParams struct {
+	NextState     string
+	Consume       bool
+	Decision      string
+	OrgSlug       slug.Slug
+	EffectID      int
+	Claim         pgtype.UUID
+	Generation    int64
+	ExpectedState string
+}
+
+func (q *Queries) TransitionReceiptStep(ctx context.Context, arg TransitionReceiptStepParams) (int64, error) {
+	result, err := q.db.Exec(ctx, transitionReceiptStep,
+		arg.NextState,
+		arg.Consume,
+		arg.Decision,
+		arg.OrgSlug,
+		arg.EffectID,
+		arg.Claim,
+		arg.Generation,
+		arg.ExpectedState,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateAPIKey = `-- name: UpdateAPIKey :exec

@@ -21,3 +21,13 @@ func TestReceiptRunBlockedBeforeExecutor(t *testing.T) {
 	_, err = r.Replay(t.Context(), ReplayRequest{SourceRunSlug: "original", OrgSlug: "org", InputMode: ReplayInputModePinned})
 	require.ErrorIs(t, err, postgresreceipt.ErrDisabled)
 }
+
+func TestReceiptPreflightRejectsUnsafeSibling(t *testing.T) {
+	template := "insert_v1"
+	c := &run.ReplayCheckpoint{Pipeline: &spec.Pipeline{Steps: []spec.Step{
+		{Kind: "sink", Slug: "unsafe", Sink: &spec.SinkSpec{PostgresReceipt: &template, Input: &spec.StepInput{FromStep: "read"}, IdempotencyClass: spec.SinkIdempotencyClassUnsafe}},
+	}}}
+	dispatcher, err := new(Runner).prepareReceipts(t.Context(), c, "attempt")
+	require.ErrorIs(t, err, ErrReplayUnsafe)
+	require.Nil(t, dispatcher)
+}
