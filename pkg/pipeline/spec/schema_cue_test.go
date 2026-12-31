@@ -664,3 +664,11 @@ func TestPipelineSpecDecimalDeclaration(t *testing.T) {
 		}
 	}
 }
+
+func TestReceiptTemplateSchema(t *testing.T) {
+	const raw = `{"metadata":{"slug":"daily","name":"Daily"},"steps":[{"kind":"query","slug":"read","query":{"data_source_ref":"db","operation_type":"sql","operation_ref":"read"}},{"kind":"sink","slug":"write","sink":{"input":"read","data_source_ref":"db","operation_type":"sql","postgres_receipt":"insert_v1","operation_inline":{"schema":"reports","table":"details"},"input_contract":{"name":"rows","representation":"rows","fields":[{"name":"id","type":"integer","required":true}]},"idempotency_class":"deduplicated_by_ledger"}}]}`
+	output, err := runCUEVetForPipelineSpec(t, raw)
+	require.NoError(t, err, output)
+	_, err = runCUEVetForPipelineSpec(t, strings.Replace(raw, `"table":"details"`, `"table":"details","sql":"SELECT 1"`, 1))
+	require.Error(t, err)
+}

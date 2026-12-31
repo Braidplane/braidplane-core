@@ -4546,6 +4546,24 @@ func (e PipelineSinkSpecOperationType) Valid() bool {
 	}
 }
 
+// Defines values for PipelineSinkSpecPostgresReceipt.
+const (
+	GroupedSumV1 PipelineSinkSpecPostgresReceipt = "grouped_sum_v1"
+	InsertV1     PipelineSinkSpecPostgresReceipt = "insert_v1"
+)
+
+// Valid indicates whether the value is a known member of the PipelineSinkSpecPostgresReceipt enum.
+func (e PipelineSinkSpecPostgresReceipt) Valid() bool {
+	switch e {
+	case GroupedSumV1:
+		return true
+	case InsertV1:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PipelineSinkStepKind.
 const (
 	PipelineSinkStepKindSink PipelineSinkStepKind = "sink"
@@ -12492,6 +12510,7 @@ type PipelineSinkSpec struct {
 	OperationInline  *map[string]interface{}           `json:"operation_inline,omitempty"`
 	OperationRef     *Slug                             `json:"operation_ref,omitempty"`
 	OperationType    PipelineSinkSpecOperationType     `json:"operation_type"`
+	PostgresReceipt  *PipelineSinkSpecPostgresReceipt  `json:"postgres_receipt,omitempty"`
 }
 
 // PipelineSinkSpecEmptyInputPolicy defines model for PipelineSinkSpec.EmptyInputPolicy.
@@ -12502,6 +12521,9 @@ type PipelineSinkSpecIdempotencyClass string
 
 // PipelineSinkSpecOperationType defines model for PipelineSinkSpec.OperationType.
 type PipelineSinkSpecOperationType string
+
+// PipelineSinkSpecPostgresReceipt defines model for PipelineSinkSpec.PostgresReceipt.
+type PipelineSinkSpecPostgresReceipt string
 
 // PipelineSinkStep defines model for PipelineSinkStep.
 type PipelineSinkStep struct {

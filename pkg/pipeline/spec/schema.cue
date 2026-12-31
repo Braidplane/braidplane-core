@@ -443,6 +443,18 @@ import (
 				body:   "{{input}}" | (({[#RecordField]: "{{input}}"}) & struct.MinFields(1) & struct.MaxFields(1))
 			})
 		}
+		postgres_receipt?: "insert_v1" | "grouped_sum_v1"
+		if postgres_receipt != _|_ {
+			operation_type: "sql"
+			idempotency_class: "deduplicated_by_ledger"
+			artifact_delivery?: false
+			operation_inline: close({
+				schema: string & =~"^[a-z_][a-z0-9_]{0,62}$"
+				table: string & =~"^[a-z_][a-z0-9_]{0,62}$"
+			}) & struct.MaxFields(2)
+			input_contract: {representation: "rows"}
+			config?: struct.MaxFields(0)
+		}
 		empty_input_policy?: "skip" | "reject"
 		idempotency_class: "naturally_idempotent" | "idempotent_with_key" | "deduplicated_by_ledger" | "unsafe"
 		if operation_type != "http" {

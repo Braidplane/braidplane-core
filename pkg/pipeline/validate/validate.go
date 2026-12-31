@@ -15,6 +15,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/model"
 	pipelinegraph "github.com/Braidplane/braidplane-core/pkg/pipeline/graph"
 	"github.com/Braidplane/braidplane-core/pkg/pipeline/payload"
+	"github.com/Braidplane/braidplane-core/pkg/pipeline/postgresreceipt"
 	pipelineruntime "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	transformsql "github.com/Braidplane/braidplane-core/pkg/pipeline/transform/sql"
@@ -55,6 +56,9 @@ func validate(p *pipelinespec.Pipeline, requireConnected bool) error {
 		return xerror.Wrapf("validate pipeline: %w", err)
 	}
 	if err := pipelineruntime.ValidatePipelineExecution(p); err != nil {
+		return err
+	}
+	if _, err := postgresreceipt.Compile(p); err != nil {
 		return err
 	}
 	if err := validateArtifactRoles(p.Steps); err != nil {

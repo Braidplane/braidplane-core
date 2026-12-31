@@ -12,6 +12,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/pipeline/postgresreceipt"
 	pipelineruntimevars "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	pipelinevalidate "github.com/Braidplane/braidplane-core/pkg/pipeline/validate"
@@ -128,6 +129,9 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 		if err != nil {
 			return nil, err
 		}
+		if postgresreceipt.Enabled(pipeline) {
+			return nil, postgresreceipt.ErrDisabled
+		}
 		if pipeline.UsesArtifactHandoff() {
 			return nil, errArtifactHandoffDisabled
 		}
@@ -199,6 +203,9 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 	portable, err := compiled.RuntimePipeline()
 	if err != nil {
 		return nil, err
+	}
+	if postgresreceipt.Enabled(portable) {
+		return nil, postgresreceipt.ErrDisabled
 	}
 	if portable.UsesArtifactHandoff() {
 		if delegated && !reviewingPlan {

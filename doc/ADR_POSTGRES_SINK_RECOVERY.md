@@ -252,3 +252,76 @@ The proposed ordinary-sink protocol has not passed these gates.
   failure window. Manual success flags and retries based on absence bypass
   the evidence requirement. Revisit negative proof only with a separate
   protocol for late writers, lost history and destination fencing.
+
+## Implementation record for #1185
+
+The compiler now reserves two receipt templates. Deployment, execution and
+replay remain disabled. No writer, verifier, new credential or automatic
+reconciliation is installed. Omit `postgres_receipt` for current pipelines.
+
+This synthetic sink illustrates the internal contract for a query or transform
+that returns currency followed by amount.
+
+```yaml
+kind: sink
+slug: totals
+sink:
+  input: comparison
+  data_source_ref: reports
+  operation_type: sql
+  postgres_receipt: grouped_sum_v1
+  operation_inline: {schema: settlement, table: totals}
+  idempotency_class: deduplicated_by_ledger
+  input_contract:
+    name: amounts
+    representation: rows
+    fields:
+      - {name: currency, type: string, required: true}
+      - {name: amount, type: decimal, precision: 38, scale: 2, required: true}
+```
+
+- `insert_v1` inserts each row in contract order. `grouped_sum_v1` groups by
+  all preceding columns and sums the last decimal column under its original
+  name. PostgreSQL SUM ignores nulls and returns null for an all-null group.
+  The owner must provide compatible target types and nullability.
+- The only positional argument is the complete JSONB array of rows. The
+  compiler quotes restricted identifiers and freezes the exact statement
+  in `receipt_operations`. There is no authored SQL fallback, saved sink,
+  additional parameter, config or optional field. Each field must be present.
+  V1 accepts text, booleans, signed 64-bit integers and exact decimals at the
+  declared scale. A nullable field can hold an explicit null.
+- All sinks must opt in. Incremental sources, run inputs, artifact handoffs
+  and environment secret references are excluded. The initial caller must
+  supply a fully retained, unredacted checkpoint, immutable installation and
+  tenant IDs, original version and root, and trusted PostgreSQL identities
+  for each step. Missing inputs or a checkpoint over 10 MiB block preparation.
+  The result-capture policy and limits are independent.
+- Checkpoint envelope v2 stores the original scope and three SHA-256 values
+  per step. The key identifies the effect. The target binds the physical
+  data source, binding revision, configuration digest, database, relation and
+  generation. Evidence binds both hashes, the deployment digest (including
+  the compiled plan), original version, template, SQL and typed rows. The
+  fixed vector in `pkg/pipeline/postgresreceipt/identity_test.go` defines v1.
+  Recompute against authorized original scope and current owner facts before
+  lookup. Legacy envelopes have no pins and cannot be verified.
+
+### Destination owner checklist before activation
+
+1. Provision a separate logged table in the same database under a dedicated
+   owner. Reserve `braidplane_receipts.effects_v1` with `effect_key bytea
+   PRIMARY KEY` and `evidence_digest bytea NOT NULL`, each exactly 32 bytes.
+   Decode the hexadecimal pins before binding. Core performs no runtime DDL.
+2. Deny public access. Give both roles database CONNECT and receipt schema
+   USAGE. Grant the isolated writer receipt SELECT and INSERT plus business
+   schema USAGE and INSERT on the approved columns. Grant the verifier only
+   receipt SELECT. Neither role may own the objects, inherit broader grants,
+   create objects in the search path or be reachable through authored SQL.
+3. Before enabling a binding, verify the primary, object identities, owner,
+   effective grants, logged tables, trusted constraints and absence of external
+   effects as described above. Recheck under the transaction lock in #1186.
+   The compiler cannot attest to a live database.
+4. Back up and restore rows and receipts together. Keep unresolved evidence
+   indefinitely and resolved evidence through the last usable backup, delayed
+   attempt and recovery window. Fence old workers and writers after a restore.
+   Change generation on uncertain continuity and quarantine prior effects.
+   Never fall back to an insert on a missing or mismatched receipt.

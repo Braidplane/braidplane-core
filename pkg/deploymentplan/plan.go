@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -125,6 +126,13 @@ func Read(raw []byte, expected string) (*Plan, error) {
 		original := portable.Steps[i]
 		if original.Slug != step.Slug || original.Kind != step.Kind || (original.Query == nil) != (step.Query == nil) || (original.Sink == nil) != (step.Sink == nil) {
 			return nil, ErrInvalid
+		}
+		if step.Sink != nil && (original.Sink.PostgresReceipt != nil || step.Sink.PostgresReceipt != nil) {
+			bound := *original.Sink
+			bound.DataSourceSlug = step.Sink.DataSourceSlug
+			if !reflect.DeepEqual(&bound, step.Sink) {
+				return nil, ErrInvalid
+			}
 		}
 		for _, role := range []string{"query", "sink"} {
 			var source, reference slug.Slug

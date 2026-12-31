@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/jsonvalue"
 	"github.com/Braidplane/braidplane-core/pkg/odcs"
 	"github.com/Braidplane/braidplane-core/pkg/pipeline/payload"
+	"github.com/Braidplane/braidplane-core/pkg/pipeline/postgresreceipt"
 	pipelineruntime "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	pipelinevalidate "github.com/Braidplane/braidplane-core/pkg/pipeline/validate"
@@ -79,6 +81,7 @@ type Source struct {
 }
 
 type Plan struct {
+	ReceiptOperations  map[slug.Slug]string    `json:"receipt_operations,omitempty"`
 	Source             Source                  `json:"source"`
 	FormatVersion      int                     `json:"format_version"`
 	CompilerID         string                  `json:"compiler_id"`
@@ -109,6 +112,10 @@ func Compile(input Input) ([]byte, string, error) {
 	p := Plan{
 		Source: input.Source, FormatVersion: FormatVersion, CompilerID: CompilerID, StructuralPolicyID: StructuralPolicyID,
 		Authored: authored, AuthoredSpecHash: authoredHash, Operations: slices.Clone(input.Operations), Pins: slices.Clone(input.Pins),
+	}
+	p.ReceiptOperations, err = postgresreceipt.Compile(pipeline)
+	if err != nil {
+		return nil, "", err
 	}
 	for i := range p.Operations {
 		content, err := canonical(p.Operations[i].Content)
@@ -201,6 +208,10 @@ func Read(raw []byte, expectedDigest string) (*Plan, error) {
 	pipeline, authoredHash, err := authoredIdentity(p.Authored)
 	if err != nil || authoredHash != p.AuthoredSpecHash {
 		return nil, ErrInvalid.With(err)
+	}
+	receipts, err := postgresreceipt.Compile(pipeline)
+	if err != nil || !maps.Equal(receipts, p.ReceiptOperations) || len(receipts) > 0 && p.FormatVersion != FormatVersion {
+		return nil, ErrInvalid
 	}
 	if err := validateOperations(pipeline, p.Operations); err != nil {
 		return nil, err
