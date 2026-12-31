@@ -139,6 +139,7 @@ type operationAdmission interface {
 // Broker owns persisted request submission and the shared request processor.
 // factory is required only in compositions that process execution requests.
 type Broker struct {
+	receipts         ReceiptAuthority
 	registry         *connector.Registry
 	admission        operationAdmission
 	audit            eventrecorder.Recorder
@@ -354,6 +355,7 @@ func (b *Broker) ExecuteConnector(
 }
 
 type encryptedResponse struct {
+	Receipt                   *receiptResponse               `json:"postgres_receipt,omitempty"`
 	ResultReceipt             string                         `json:"result_receipt,omitempty"`
 	ResultReused              bool                           `json:"result_reused,omitempty"`
 	PostgresPreview           *pgsource.CaptureSource        `json:"postgres_preview,omitempty"`
@@ -1171,7 +1173,7 @@ func (b *Broker) submitAndWait(
 	waitCtx, cancelWait := context.WithTimeout(ctx, b.requestTimeout)
 	defer cancelWait()
 	connectorRequest, isConnectorRequest := payload.(queriessvc.ConnectorExecutionRequest)
-	requiresSinkAcknowledgement := isConnectorRequest && connectorRequest.SinkExecution &&
+	requiresSinkAcknowledgement := kind == kindReceiptWrite || isConnectorRequest && connectorRequest.SinkExecution &&
 		(isPipelineQueryRequest(kind) || (kind == kindQuery && connectorRequest.DataSourceType == model.DataSourceTypeSnowflake))
 	mayWrite := requiresSinkAcknowledgement || executionMayHaveExternalSideEffects(kind)
 
@@ -1187,7 +1189,7 @@ func (b *Broker) submitAndWait(
 		return encryptedResponse{}, xerror.Wrapf("encrypt execution request: %w", err)
 	}
 	admission := requestAdmission{}
-	if isQueryRequest(kind) || isS3PreparationRequest(kind) || isFTPArtifactKind(kind) || kind == kindPostgresPreview {
+	if isQueryRequest(kind) || isS3PreparationRequest(kind) || isFTPArtifactKind(kind) || kind == kindPostgresPreview || kind == kindReceiptWrite || kind == kindReceiptVerify {
 		if err := json.Unmarshal(plaintext, &admission); err != nil {
 			recordBrokerOutcome(kind, "error", startedAt)
 			return encryptedResponse{}, xerror.Wrapf("decode execution admission: %w", err)
@@ -1389,7 +1391,7 @@ func (b *Broker) submitAndWait(
 		}
 	}
 	if err != nil {
-		if isDelegatedProjectGitCleanup(kind) && commitAttempted {
+		if (kind == kindReceiptWrite || isDelegatedProjectGitCleanup(kind)) && commitAttempted {
 			recordBrokerOutcome(kind, "ambiguous", startedAt)
 			return encryptedResponse{}, writegate.ErrAcknowledgementUncertain
 		}
@@ -1541,7 +1543,7 @@ func executionMayHaveExternalSideEffects(kind string) bool {
 		return false
 	}
 	switch kind {
-	case "connection_test", kindSchema, kindPostgresPreview,
+	case "connection_test", kindSchema, kindPostgresPreview, kindReceiptVerify,
 		kindDelegatedProposalRefresh, "transform", kindGitSource, kindDelegatedProjectGitSource, kindReviewedBackendSnapshot, kindGitBranchList, kindDelegatedGitBranchList, kindPrepareS3Write,
 		kindDelegatedPipelineGitHubRead, kindDelegatedPipelineGitLabRead, kindDelegatedPipelineBigQuery, kindDelegatedPipelineS3Preparation, kindFTPArtifactPrepare, kindFTPArtifactRead:
 		return false
@@ -1685,6 +1687,12 @@ func responseErrorCause(response encryptedResponse) error {
 		return repostore.ErrGitCleanupConflict
 	case artifactReadUnavailable, artifactReadChanged, artifactReadTransient, artifactBindingRefused, artifactPublishUncertain:
 		return FTPArtifactError(response.ErrorCode)
+	case receiptConflict:
+		return pgsource.ErrReceiptConflict
+	case receiptUnavailable:
+		return pgsource.ErrReceiptUnavailable
+	case receiptRollback:
+		return pgsource.ErrReceiptRollback
 	case "sink_effect_unknown":
 		return writegate.ErrOutcomeUnknown
 	case errorCodeSinkAcknowledgementUncertain:
@@ -1901,6 +1909,8 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 		}
 
 		switch request.Kind {
+		case kindReceiptWrite, kindReceiptVerify:
+			response, succeeded = b.processReceipt(execCtx, request, plaintext)
 		case kindPostgresPreview:
 			response, succeeded = b.processPostgresPreview(execCtx, request, plaintext)
 		case kindFTPArtifactPrepare, kindFTPArtifactPublish, kindFTPArtifactRead:
@@ -2356,7 +2366,7 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 		OrganizationSlug slug.Slug `json:"organization_slug"`
 		DataSourceSlug   slug.Slug `json:"data_source_slug"`
 	}
-	if isQueryRequest(request.Kind) || isS3PreparationRequest(request.Kind) || request.Kind == kindConnectionTest || isSchemaRequest(request.Kind) || isFTPArtifactKind(request.Kind) || request.Kind == kindPostgresPreview {
+	if isQueryRequest(request.Kind) || isS3PreparationRequest(request.Kind) || request.Kind == kindConnectionTest || isSchemaRequest(request.Kind) || isFTPArtifactKind(request.Kind) || request.Kind == kindPostgresPreview || request.Kind == kindReceiptWrite || request.Kind == kindReceiptVerify {
 		if err := json.Unmarshal(plaintext, &identity); err != nil {
 			return b.finish(ctx, id, claimToken, encryptedResponse{ErrorCode: errorCodeInvalidRequest}, false)
 		}

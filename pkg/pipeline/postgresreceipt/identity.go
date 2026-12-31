@@ -52,8 +52,7 @@ func valid(s string) bool      { return s != "" && utf8.ValidString(s) && !strin
 // Identify hashes exactly one positional rows argument. V1 accepts no named bindings.
 func Identify(origin Origin, dest Destination, plan, binding, config string, step spec.Step, input *payload.Payload) (Pin, error) {
 	if !valid(origin.Installation) || !valid(origin.Root) || origin.Organization <= 0 || origin.Project <= 0 || origin.Environment <= 0 || origin.Pipeline <= 0 || origin.Version <= 0 ||
-		dest.Provider != model.DataSourceTypePostgres || !valid(dest.Database) || !valid(dest.Relation) || !valid(dest.Generation) ||
-		!valid(plan) || !valid(binding) || !valid(config) || step.Sink == nil || step.Slug == "" || input == nil || input.Representation != model.ContractRepresentationRows || input.RowCount != len(input.Rows) {
+		!valid(plan) || step.Sink == nil || step.Slug == "" || input == nil || input.Representation != model.ContractRepresentationRows || input.RowCount != len(input.Rows) {
 		return Pin{}, ErrInvalid
 	}
 	sql, err := statement(step.Sink)
@@ -66,9 +65,10 @@ func Identify(origin Origin, dest Destination, plan, binding, config string, ste
 		key.fields(strconv.FormatInt(id, 10))
 	}
 	key.fields(origin.Root, step.Slug.String())
-	target := tuple{sha256.New()}
-	target.fields("braidplane/postgres/target/v1", binding, config, dest.Database, dest.Relation, dest.Generation, step.Sink.DataSourceSlug.String())
-	pin := Pin{Key: key.digest(), Target: target.digest()}
+	pin := Pin{Key: key.digest(), Target: dest.Target(binding, config, step.Sink.DataSourceSlug.String())}
+	if pin.Target == "" {
+		return Pin{}, ErrInvalid
+	}
 	evidence := tuple{sha256.New()}
 	evidence.fields("braidplane/postgres/evidence/v1", pin.Key, pin.Target, strconv.FormatInt(origin.Version, 10), plan, *step.Sink.PostgresReceipt, sql, "rows/v1")
 	fields := step.Sink.InputContract.Fields
@@ -159,4 +159,14 @@ func (t tuple) cell(f payload.ContractField, v any) bool {
 		return false
 	}
 	return true
+}
+
+// Target lets a verifier check the resolved endpoint without any business inputs.
+func (dest Destination) Target(binding, config, source string) string {
+	if dest.Provider != model.DataSourceTypePostgres || !valid(dest.Database) || !valid(dest.Relation) || !valid(dest.Generation) || !valid(binding) || !valid(config) || !valid(source) {
+		return ""
+	}
+	target := tuple{sha256.New()}
+	target.fields("braidplane/postgres/target/v1", binding, config, dest.Database, dest.Relation, dest.Generation, source)
+	return target.digest()
 }
