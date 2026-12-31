@@ -95,7 +95,11 @@ type ReceiptAuthority interface {
 func (b *Broker) SetReceiptAuthority(a ReceiptAuthority) { b.receipts = a }
 
 func (p receiptRequest) valid(kind, org string) bool {
-	if p.Kind != kind || kind != kindReceiptWrite && kind != kindReceiptVerify || p.Organization.String() != org || p.ClaimID == uuid.Nil || p.Nonce == uuid.Nil || p.Generation <= 0 || p.ConcurrencyLimit < 1 || p.QueueCapacity < 1 || p.QueueTimeout <= 0 {
+	return p.Kind == kind && (kind == kindReceiptWrite || kind == kindReceiptVerify) && p.Organization.String() == org && p.Nonce != uuid.Nil && p.ReceiptClaim.valid()
+}
+
+func (p ReceiptClaim) valid() bool {
+	if p.ClaimID == uuid.Nil || p.Generation <= 0 || p.ConcurrencyLimit < 1 || p.QueueCapacity < 1 || p.QueueTimeout <= 0 {
 		return false
 	}
 	for _, name := range []slug.Slug{p.Organization, p.Source, p.Step} {

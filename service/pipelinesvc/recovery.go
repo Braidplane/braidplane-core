@@ -3,7 +3,9 @@ package pipelinesvc
 import (
 	"context"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/pipeline/postgresreceipt"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -12,6 +14,13 @@ import (
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
 	"github.com/Braidplane/braidplane-core/service/protectedenv"
 )
+
+type recoveryPermissionKey struct{}
+
+// WithRecoveryPermission carries the HTTP route's live authorization check without retaining the request.
+func WithRecoveryPermission(ctx context.Context, check func(context.Context) error) context.Context {
+	return context.WithValue(ctx, recoveryPermissionKey{}, check)
+}
 
 // VerifyRunRecoveryCandidate checks whether the retained failure merits operator review.
 func VerifyRunRecoveryCandidate(run *PipelineRunDetail) (workerLoss bool, err error) {
@@ -99,6 +108,30 @@ func (s *service) RecoverRun(ctx context.Context, orgSlug, projectSlug, environm
 	})
 	if err != nil {
 		return nil, err
+	}
+	if postgresreceipt.Enabled(pipeline) {
+		check, _ := ctx.Value(recoveryPermissionKey{}).(func(context.Context) error)
+		if check == nil {
+			return nil, xerror.ReplayUnsafe()
+		}
+		recheck := func(ctx context.Context) error {
+			if err := check(ctx); err != nil {
+				return err
+			}
+			if err := s.admission.CheckRunAccess(ctx, orgSlug); err != nil {
+				return err
+			}
+			current, err := s.pipelineStore.ProjectEnvironmentProtection(ctx, orgSlug, projectSlug, environmentSlug)
+			if err != nil {
+				return err
+			}
+			return protectedenv.Confirm(current, confirmation)
+		}
+		if providercall.HasCheck(ctx) {
+			ctx = providercall.WithAdditionalCheck(ctx, recheck)
+		} else {
+			ctx = providercall.WithCheck(ctx, recheck)
+		}
 	}
 	var outcome *pipelineruntime.RunOutcome
 	runErr := s.admission.WithPipelineExecution(ctx, orgSlug, false, func(ctx context.Context) error {

@@ -7635,7 +7635,7 @@ WHERE pse.project_environment_id = running_owner.project_environment_id
     AND pse.run_slug = sqlc.arg('replay_identity')
     AND pse.sink_step_slug = sqlc.arg('sink_step_slug')
     AND pse.idempotency_key = sqlc.arg('idempotency_key')
-    AND pse.state = 'in_progress';
+    AND pse.receipt_claim IS NULL AND pse.state = 'in_progress';
 
 -- name: MarkPipelineSinkEffectSucceeded :one
 UPDATE pipeline_sink_effects pse
@@ -7660,7 +7660,7 @@ WHERE pse.project_environment_id = pe.id
     AND pse.run_slug = sqlc.arg('replay_identity')
     AND pse.sink_step_slug = sqlc.arg('sink_step_slug')
     AND pse.idempotency_key = sqlc.arg('idempotency_key')
-    AND pse.state = 'in_progress'
+    AND pse.receipt_claim IS NULL AND pse.state = 'in_progress'
 RETURNING pse.*;
 
 -- =====================
@@ -17600,3 +17600,75 @@ WHERE c.organization_id=sqlc.arg('organization_id') AND c.project_id=sqlc.arg('p
  AND c.project_environment_id=sqlc.arg('attachment') AND c.pipeline_slug=sqlc.arg('producer')
  AND p.deleted_at IS NULL AND v.spec_hash<>''
  AND NOT EXISTS (SELECT FROM reporting_output_withdrawals w WHERE w.output_id=o.id);
+
+-- name: LockReceiptRoot :one
+-- The root checkpoint serializes planning only. Never wait for a provider in this transaction.
+SELECT pc.project_environment_id::bigint AS scope_id, pe.organization_id, p.id AS project_id, e.id AS environment_id, ps.id AS pipeline_id
+FROM pipeline_checkpoint pc
+JOIN project_environments pe ON pe.id=pc.project_environment_id
+JOIN projects p ON p.id=pe.project_id
+JOIN organizations o ON o.id=p.organization_id
+JOIN environments e ON e.id=pe.environment_id AND e.organization_id=o.id
+JOIN pipeline_runs root ON root.project_environment_id=pe.id AND root.run_slug=pc.run_slug
+JOIN pipeline_specs ps ON ps.project_id=p.id AND ps.slug=root.pipeline_slug
+JOIN pipeline_runs attempt ON attempt.project_environment_id=pe.id AND attempt.run_slug=sqlc.arg('attempt')::text
+WHERE o.slug=sqlc.arg('org_slug') AND p.slug=sqlc.arg('project_slug') AND e.slug=sqlc.arg('environment_slug')
+ AND pe.deleted_at IS NULL AND e.deleted_at IS NULL AND ps.deleted_at IS NULL
+ AND pc.run_slug=sqlc.arg('root_run') AND root.replay_of_run_slug IS NULL
+ AND root.pipeline_version_id=sqlc.arg('version_id')::bigint AND root.pipeline_slug=sqlc.arg('pipeline_slug')
+ AND root.deployment_resolution_digest=sqlc.arg('plan_digest')::text
+ AND pc.deployment_resolution_digest=root.deployment_resolution_digest
+ AND attempt.pipeline_version_id=root.pipeline_version_id AND attempt.pipeline_slug=root.pipeline_slug
+ AND attempt.deployment_resolution_digest=root.deployment_resolution_digest AND attempt.status='running'
+ AND (attempt.id=root.id OR (root.status='failed' AND attempt.replay_of_run_slug=root.run_slug))
+FOR UPDATE OF pc FOR SHARE OF root, attempt;
+
+-- name: ReserveReceiptStep :execrows
+INSERT INTO pipeline_sink_effects(project_environment_id,run_slug,sink_step_slug,idempotency_key,
+ idempotency_class,replay_method,replay_decision,state,owner_run_slug,receipt_claim,receipt_target,receipt_digest,receipt_generation)
+SELECT pe.id,sqlc.arg('root_run')::text,sqlc.arg('step'),sqlc.arg('effect_key'),'deduplicated_by_ledger',
+ 'postgres_receipt','pending','pending',sqlc.arg('root_run'),sqlc.arg('claim')::uuid,sqlc.arg('target')::text,sqlc.arg('digest')::text,1
+FROM project_environments pe WHERE pe.id=sqlc.arg('scope_id')::bigint AND pe.organization_id=sqlc.arg('organization_id')
+ON CONFLICT DO NOTHING;
+
+-- name: LockReceiptSteps :many
+SELECT se.sink_step_slug, se.state, se.receipt_claim, se.receipt_generation, se.idempotency_key,
+ se.receipt_target, se.receipt_digest, se.owner_run_slug, previous.status AS previous_status, se.receipt_spent
+FROM pipeline_sink_effects se
+JOIN project_environments pe ON pe.id=se.project_environment_id
+LEFT JOIN pipeline_runs previous ON previous.project_environment_id=pe.id AND previous.run_slug=se.owner_run_slug
+WHERE pe.organization_id=sqlc.arg('organization_id') AND pe.id=sqlc.arg('scope_id')::bigint AND se.run_slug=sqlc.arg('root_run')
+ORDER BY se.sink_step_slug FOR UPDATE OF se;
+
+-- name: TakeReceiptOwnership :execrows
+UPDATE pipeline_sink_effects se SET owner_run_slug=sqlc.arg('attempt')::text, receipt_generation=receipt_generation+1,
+ receipt_spent=receipt_spent OR se.state<>'pending', updated_at=clock_timestamp()
+FROM project_environments pe
+WHERE pe.id=se.project_environment_id AND pe.organization_id=sqlc.arg('organization_id') AND pe.id=sqlc.arg('scope_id')::bigint
+ AND se.run_slug=sqlc.arg('root_run') AND se.owner_run_slug=sqlc.arg('previous')::text
+ AND se.receipt_generation=sqlc.arg('generation') AND se.receipt_claim IS NOT NULL;
+
+-- name: GuardReceiptStep :one
+SELECT se.id, se.state, se.receipt_spent
+FROM pipeline_sink_effects se
+JOIN project_environments pe ON pe.id=se.project_environment_id
+JOIN organizations o ON o.id=pe.organization_id
+JOIN environments e ON e.id=pe.environment_id AND e.organization_id=o.id
+JOIN pipeline_runs owner ON owner.project_environment_id=pe.id AND owner.run_slug=se.owner_run_slug
+JOIN pipeline_checkpoint pc ON pc.project_environment_id=pe.id AND pc.run_slug=se.run_slug
+WHERE o.slug=sqlc.arg('org_slug') AND pe.deleted_at IS NULL AND e.deleted_at IS NULL AND owner.status='running'
+ AND pc.deployment_resolution_digest=owner.deployment_resolution_digest
+ AND se.receipt_claim=sqlc.arg('claim')::uuid AND se.receipt_generation=sqlc.arg('generation')
+ AND se.sink_step_slug=sqlc.arg('step') AND se.idempotency_key=sqlc.arg('effect_key')
+ AND se.receipt_target=sqlc.arg('target')::text AND se.receipt_digest=sqlc.arg('digest')::text
+FOR SHARE OF owner, pc FOR UPDATE OF se;
+
+-- name: TransitionReceiptStep :execrows
+UPDATE pipeline_sink_effects se
+SET state=sqlc.arg('next_state'), receipt_spent=receipt_spent OR sqlc.arg('consume')::boolean,
+    replay_decision=sqlc.arg('decision'), updated_at=clock_timestamp(),
+    succeeded_at=CASE WHEN sqlc.arg('next_state')::text='succeeded' THEN COALESCE(succeeded_at,clock_timestamp()) ELSE NULL END
+FROM project_environments pe JOIN organizations o ON o.id=pe.organization_id
+WHERE pe.id=se.project_environment_id AND o.slug=sqlc.arg('org_slug')
+ AND se.id=sqlc.arg('effect_id') AND se.receipt_claim=sqlc.arg('claim')::uuid AND se.receipt_generation=sqlc.arg('generation')
+ AND se.state=sqlc.arg('expected_state');

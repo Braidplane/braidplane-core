@@ -16,6 +16,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/clock"
 	"github.com/Braidplane/braidplane-core/pkg/connector/filestream"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
@@ -246,6 +247,7 @@ func WithTransformExecutor(executor TransformExecutor, limits transformsql.Limit
 
 // Runner executes a minimal pipeline by delegating query steps to the existing query service.
 type Runner struct {
+	receiptRecovery           ReceiptRecovery
 	maxQueryResponseBytes     int64
 	transformLimits           transformsql.Limits
 	executor                  queryExecutor
@@ -821,6 +823,7 @@ func validateQueryOutputContractMatchesSchema(
 
 // RunRequest contains inputs that affect run metadata generation.
 type RunRequest struct {
+	receiptCheckpoint          *pipelinerun.ReplayCheckpoint
 	capture                    *captureSource
 	ArtifactReader             ArtifactReader
 	ArtifactProducer           bool
@@ -954,6 +957,7 @@ type RunOutcomeMetadata struct {
 
 // ReplayRequest describes how to replay a previous run from a checkpoint.
 type ReplayRequest struct {
+	recovering        bool
 	Source            pipelinerun.RunSourceSummary
 	OrgSlug           slug.Slug
 	ProjectSlug       slug.Slug
@@ -1125,7 +1129,8 @@ func (r *Runner) Replay(
 		return nil, ErrReplayRunNotFound.WithPublicDetail("Retained repair inputs are unavailable or incomplete. Reconcile provider effects before starting a new evaluation, which reads sources again.")
 	}
 
-	if checkpoint.PostgresReceipts != nil || postgresreceipt.Enabled(checkpoint.Pipeline) {
+	receiptMode := checkpoint.PostgresReceipts != nil || postgresreceipt.Enabled(checkpoint.Pipeline)
+	if receiptMode && (!req.recovering || r.receiptRecovery == nil || checkpoint.PostgresReceipts == nil || !postgresreceipt.Enabled(checkpoint.Pipeline)) {
 		return nil, postgresreceipt.ErrDisabled
 	}
 	if checkpoint.Pipeline.UsesArtifactHandoff() {
@@ -1227,6 +1232,14 @@ func (r *Runner) Replay(
 	if timeline.SinkReplayIdentity != "" {
 		effectIdentity = timeline.SinkReplayIdentity
 	}
+	var receiptCheckpoint *pipelinerun.ReplayCheckpoint
+	if receiptMode {
+		checkpoint, err = r.receiptRoot(ctx, req, checkpoint, timeline, effectIdentity)
+		if err != nil {
+			return nil, err
+		}
+		receiptCheckpoint = checkpoint
+	}
 	windows := cloneIncrementalSourceWindows(checkpoint.IncrementalSourceWindows)
 	// These events and their cursor commits were persisted in the original terminal transaction.
 	for _, event := range timeline.Events {
@@ -1247,7 +1260,7 @@ func (r *Runner) Replay(
 		CompiledPlan: checkpoint.CompiledPlan, CompiledPlanDigest: checkpoint.CompiledPlanDigest,
 		DeploymentPlan: checkpoint.DeploymentPlan, DeploymentResolutionDigest: checkpoint.DeploymentResolutionDigest,
 		PipelineVersionID: req.PipelineVersionID, ReplayOfRunSlug: &effectIdentity,
-		ReplayFromStep: &replayFromStep, executionContext: timeline.ExecutionContext, pinnedResults: cloneStepResults(checkpoint.Results),
+		receiptCheckpoint: receiptCheckpoint, ReplayFromStep: &replayFromStep, executionContext: timeline.ExecutionContext, pinnedResults: cloneStepResults(checkpoint.Results),
 		Incremental: pipelinerun.IncrementalRunOptions{
 			SourceWindows:      windows,
 			BackfillSeriesSlug: req.BackfillSeriesSlug,
@@ -1262,6 +1275,7 @@ func (r *Runner) Replay(
 
 // Recover returns the service-facing outcome of a pinned sink recovery.
 func (r *Runner) Recover(ctx context.Context, req ReplayRequest) (*RunOutcome, error) {
+	req.recovering = true
 	result, runErr := r.Replay(ctx, req)
 	if result == nil {
 		return nil, runErr
@@ -1352,7 +1366,16 @@ func (r *Runner) Run(
 	if req.Pipeline == nil {
 		return nil, ErrNilPipeline
 	}
-	if postgresreceipt.Enabled(req.Pipeline) {
+	receiptMode := postgresreceipt.Enabled(req.Pipeline)
+	if receiptMode {
+		if deployment == nil || r.receiptRecovery == nil || req.capture != nil || req.EventInput != nil || len(req.RuntimeInput) > 0 ||
+			(req.ReplayOfRunSlug != nil) != (req.receiptCheckpoint != nil) || !providercall.HasCheck(ctx) || req.Source.RetryOfRunSlug != nil {
+			return nil, postgresreceipt.ErrDisabled
+		}
+		if err := providercall.Check(ctx); err != nil {
+			return nil, err
+		}
+	} else if req.receiptCheckpoint != nil {
 		return nil, postgresreceipt.ErrDisabled
 	}
 	if req.Pipeline.UsesArtifactHandoff() {
@@ -1447,6 +1470,10 @@ func (r *Runner) Run(
 	normalizedGraph, err := pipelinegraph.Normalize(workingPipeline)
 	if err != nil {
 		return nil, xerror.Wrapf("normalize pipeline graph: %w", err)
+	}
+	orderedSteps := normalizedGraph.TopologicalSteps()
+	if receiptMode && req.receiptCheckpoint == nil && !receiptInputsFirst(orderedSteps) {
+		return nil, postgresreceipt.ErrInvalid.WithPublicDetail("PostgreSQL receipt plans require every source and transform before the first sink.")
 	}
 	originalGraph, err := pipelinegraph.Normalize(originalPipeline)
 	if err != nil {
@@ -1752,7 +1779,25 @@ func (r *Runner) Run(
 	var failedStep *slug.Slug
 	var lastCompletedOutputStep slug.Slug
 	retainedInputs := make(map[slug.Slug]bool)
+	var receiptDispatcher SinkRuntime
+	receiptSaved := false
 	saveCheckpoint := func(ctx context.Context, sink *pipelinespec.SinkSpec) error {
+		if receiptSaved {
+			return nil
+		}
+		if req.receiptCheckpoint != nil {
+			saved := *req.receiptCheckpoint
+			saved.RunSlug = timeline.RunSlug
+			encoded, err := json.Marshal(saved)
+			if err != nil || len(encoded) > pipelinerun.MaxCheckpointBytes {
+				return postgresreceipt.ErrInvalid
+			}
+			if err := r.store.SaveCheckpoint(ctx, req.OrgSlug, req.ProjectSlug, req.EnvironmentSlug, timeline.RunSlug, saved); err != nil {
+				return err
+			}
+			receiptSaved = true
+			return nil
+		}
 		// A capture source can only resume from the private committed batch.
 		if req.capture != nil {
 			return nil
@@ -1770,6 +1815,12 @@ func (r *Runner) Run(
 			}
 		}
 		// Event payloads are never retained; secret-bearing runs cannot retain exact repair inputs.
+		if receiptMode && !beforeSink {
+			return nil
+		}
+		if receiptMode && !secretRedactor.Empty() {
+			return postgresreceipt.ErrInvalid
+		}
 		if len(completedResults) == 0 || req.EventInput != nil || (beforeSink && !secretRedactor.Empty()) {
 			return unavailable
 		}
@@ -1787,6 +1838,12 @@ func (r *Runner) Run(
 				checkpoint.IncrementalSourceWindows[source] = window
 			}
 		}
+		if receiptMode {
+			if err := r.receiptRecovery.Pin(ctx, &checkpoint); err != nil {
+				return err
+			}
+			unavailable = postgresreceipt.ErrInvalid
+		}
 		encoded, err := json.Marshal(checkpoint)
 		if err != nil {
 			if beforeSink {
@@ -1802,6 +1859,10 @@ func (r *Runner) Run(
 		if err := r.store.SaveCheckpoint(ctx, req.OrgSlug, req.ProjectSlug, req.EnvironmentSlug, timeline.RunSlug, checkpoint); err != nil {
 			return err
 		}
+		if receiptMode {
+			req.receiptCheckpoint = &checkpoint
+			receiptSaved = true
+		}
 		if secretRedactor.Empty() {
 			clear(retainedInputs)
 			for step, output := range checkpoint.Results {
@@ -1810,7 +1871,7 @@ func (r *Runner) Run(
 		}
 		return nil
 	}
-	for stepIndex, step := range normalizedGraph.TopologicalSteps() {
+	for stepIndex, step := range orderedSteps {
 		if stepIndex > 0 {
 			if err := journal.persist(ctx); err != nil {
 				return nil, err
@@ -2357,7 +2418,22 @@ func (r *Runner) Run(
 							execErr = checkCaptureDispatch(ctx)
 						}
 						if execErr == nil {
-							execErr = r.sinkRuntime.Execute(ctx, sinkRuntimeInput)
+							if receiptMode {
+								if !receiptSaved || req.receiptCheckpoint == nil {
+									return nil, postgresreceipt.ErrInvalid
+								}
+								if receiptDispatcher == nil {
+									receiptDispatcher, execErr = r.prepareReceipts(ctx, req.receiptCheckpoint, timeline.RunSlug)
+								}
+								if execErr == nil && receiptDispatcher == nil {
+									execErr = ErrReplayUnsafe
+								}
+								if execErr == nil {
+									execErr = receiptDispatcher.Execute(ctx, sinkRuntimeInput)
+								}
+							} else {
+								execErr = r.sinkRuntime.Execute(ctx, sinkRuntimeInput)
+							}
 						}
 						if execErr != nil {
 							if xerror.Is(execErr, errSinkReplayBlocked) || xerror.Is(execErr, errSinkConfigurationInvalid) {
