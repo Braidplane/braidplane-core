@@ -325,3 +325,25 @@ sink:
    attempt and recovery window. Fence old workers and writers after a restore.
    Change generation on uncertain continuity and quarantine prior effects.
    Never fall back to an insert on a missing or mismatched receipt.
+
+## Implementation record for #1186
+
+The execution broker has separate first-write and verification requests.
+Both carry the original claim, generation, pins and a fresh request nonce.
+Only the writer resolves retained rows and recompiles the restricted template.
+The verifier uses a separate role, a read-only transaction and a fixed lookup.
+Neither request carries SQL or credentials. A reply for another request cannot
+confirm a write or prove it was never dispatched.
+
+Both operations lock the same effect at READ COMMITTED, then read the full key
+in a new statement. The connector caps the transaction at 10 seconds, lock
+waits at 2 seconds and statements at 8 seconds, subject to the caller's earlier
+deadline. The writer spends its grant in Core before issuing the insert.
+A rollback does not restore that grant. A missing receipt leaves verification
+unresolved. A lost commit reply requires a separate check.
+
+Production execution remains disabled. The disposable PostgreSQL test supplies
+the worker authority and a single-use grant. The recovery service must still
+bind those checks to durable ownership, permissions, approved destination
+history and audit, and conditionally record confirmation after verification.
+Destination qualification and the owner checklist remain prerequisites.

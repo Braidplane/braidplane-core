@@ -19,6 +19,9 @@ pipeline source/sink roles. See the [capability matrix](../DATA_SOURCES.md#capab
 and [payload compatibility matrix](../DATA_SOURCES.md#pipeline-payload-compatibility-matrix)
 for the canonical cross-connector contract.
 
+For ordinary SQL sinks, a lost commit reply still requires investigation.
+Do not retry a write solely because its acknowledgement is missing.
+
 ## Required config fields
 
 | Field | Required | Type | Default | Notes |
