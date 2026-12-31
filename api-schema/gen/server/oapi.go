@@ -4602,6 +4602,24 @@ func (e PipelineSinkSpecOperationType) Valid() bool {
 	}
 }
 
+// Defines values for PipelineSinkSpecPostgresReceipt.
+const (
+	GroupedSumV1 PipelineSinkSpecPostgresReceipt = "grouped_sum_v1"
+	InsertV1     PipelineSinkSpecPostgresReceipt = "insert_v1"
+)
+
+// Valid indicates whether the value is a known member of the PipelineSinkSpecPostgresReceipt enum.
+func (e PipelineSinkSpecPostgresReceipt) Valid() bool {
+	switch e {
+	case GroupedSumV1:
+		return true
+	case InsertV1:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PipelineSinkStepKind.
 const (
 	PipelineSinkStepKindSink PipelineSinkStepKind = "sink"
@@ -17211,6 +17229,9 @@ type PipelineSinkSpec struct {
 	//
 	// Example: sql
 	OperationType PipelineSinkSpecOperationType `json:"operation_type"`
+
+	// PostgresReceipt Reserved PostgreSQL receipt template. Requires a rows contract and only schema and table in operation_inline. Execution is disabled.
+	PostgresReceipt *PipelineSinkSpecPostgresReceipt `json:"postgres_receipt,omitempty"`
 }
 
 // PipelineSinkSpecEmptyInputPolicy Explicit policy for zero-row input. skip records a no-op without dispatch; reject fails before dispatch. Omission retains connector behavior (SQL skips empty rows). Does not override input-contract validation.
@@ -17225,6 +17246,9 @@ type PipelineSinkSpecIdempotencyClass string
 //
 // Example: sql
 type PipelineSinkSpecOperationType string
+
+// PipelineSinkSpecPostgresReceipt Reserved PostgreSQL receipt template. Requires a rows contract and only schema and table in operation_inline. Execution is disabled.
+type PipelineSinkSpecPostgresReceipt string
 
 // PipelineSinkStep defines model for PipelineSinkStep.
 type PipelineSinkStep struct {

@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/Braidplane/braidplane-core/pkg/pipeline/postgresreceipt"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	pipelineruntime "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
@@ -21,9 +22,13 @@ type repository struct {
 	db postgres.DBTX
 }
 
-const checkpointPipelineFormatVersion = 1
+const (
+	checkpointPipelineFormatVersion = 1
+	receiptCheckpointFormatVersion  = 2
+)
 
 type checkpointPipelineEnvelope struct {
+	Receipts      *pipelinerun.PostgresReceipts     `json:"postgres_receipts,omitempty"`
 	FormatVersion int                               `json:"format_version"`
 	Pipeline      json.RawMessage                   `json:"pipeline"`
 	LiteralValues []pipelineruntime.LiteralLocation `json:"literal_values,omitempty"`
@@ -68,7 +73,7 @@ func (r *repository) SaveCheckpoint(
 	runSlug string,
 	checkpoint pipelinerun.ReplayCheckpoint,
 ) error {
-	pipelineJSON, err := marshalCheckpointPipeline(checkpoint.Pipeline)
+	pipelineJSON, err := marshalCheckpointPipeline(checkpoint.Pipeline, checkpoint.PostgresReceipts)
 	if err != nil {
 		return xerror.Unexpected().With(err)
 	}
@@ -125,7 +130,7 @@ func (r *repository) GetCheckpoint(
 		return nil, xerror.Unexpected().With(err)
 	}
 
-	pipeline, err := unmarshalCheckpointPipeline(row.PipelineSpec)
+	pipeline, receipts, err := unmarshalCheckpointPipeline(row.PipelineSpec)
 	if err != nil {
 		return nil, xerror.Unexpected().With(err)
 	}
@@ -148,6 +153,7 @@ func (r *repository) GetCheckpoint(
 	}
 
 	return &pipelinerun.ReplayCheckpoint{
+		PostgresReceipts:           receipts,
 		RunSlug:                    row.RunSlug,
 		OrgSlug:                    orgSlug,
 		ProjectSlug:                projectSlug,
@@ -163,34 +169,50 @@ func (r *repository) GetCheckpoint(
 	}, nil
 }
 
-func marshalCheckpointPipeline(pipeline *pipelinespec.Pipeline) ([]byte, error) {
+func marshalCheckpointPipeline(pipeline *pipelinespec.Pipeline, receipts *pipelinerun.PostgresReceipts) ([]byte, error) {
+	version := checkpointPipelineFormatVersion
+	if postgresreceipt.Enabled(pipeline) != (receipts != nil) {
+		return nil, postgresreceipt.ErrInvalid
+	}
+	if receipts != nil {
+		version = receiptCheckpointFormatVersion
+	}
 	raw, err := json.Marshal(pipeline)
 	if err != nil {
 		return nil, err
 	}
 	return json.Marshal(checkpointPipelineEnvelope{
-		FormatVersion: checkpointPipelineFormatVersion,
+		FormatVersion: version,
+		Receipts:      receipts,
 		Pipeline:      raw,
 		LiteralValues: pipelineruntime.LiteralLocations(pipeline),
 	})
 }
 
-func unmarshalCheckpointPipeline(raw []byte) (*pipelinespec.Pipeline, error) {
+func unmarshalCheckpointPipeline(raw []byte) (*pipelinespec.Pipeline, *pipelinerun.PostgresReceipts, error) {
 	var envelope checkpointPipelineEnvelope
 	if err := json.Unmarshal(raw, &envelope); err != nil || envelope.Pipeline == nil {
-		return pipelinespec.Load("pipeline.json", raw)
+		legacy, err := pipelinespec.Load("pipeline.json", raw)
+		if err == nil && postgresreceipt.Enabled(legacy) {
+			return nil, nil, postgresreceipt.ErrInvalid
+		}
+		return legacy, nil, err
 	}
-	if envelope.FormatVersion != checkpointPipelineFormatVersion {
-		return nil, xerror.Unexpected().Detail("unsupported checkpoint pipeline format")
+	if envelope.FormatVersion != checkpointPipelineFormatVersion && envelope.FormatVersion != receiptCheckpointFormatVersion {
+		return nil, nil, xerror.Unexpected().Detail("unsupported checkpoint pipeline format")
 	}
 	pipeline, err := pipelinespec.Load("pipeline.json", envelope.Pipeline)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	if (envelope.FormatVersion == receiptCheckpointFormatVersion) != (envelope.Receipts != nil) || postgresreceipt.Enabled(pipeline) != (envelope.Receipts != nil) {
+		return nil, nil, postgresreceipt.ErrInvalid
+	}
+
 	if !pipelineruntime.RestoreLiteralLocations(pipeline, envelope.LiteralValues) {
-		return nil, xerror.Unexpected().Detail("restore checkpoint literal values")
+		return nil, nil, xerror.Unexpected().Detail("restore checkpoint literal values")
 	}
-	return pipeline, nil
+	return pipeline, envelope.Receipts, nil
 }
 
 func (r *repository) ObserveWorker(ctx context.Context, org, project, environment slug.Slug, run string, at time.Time) error {

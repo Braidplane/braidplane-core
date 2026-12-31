@@ -1240,6 +1240,7 @@ func canonicalizeStep(step pipelinespec.Step) pipelinespec.Step {
 	}
 	if step.Sink != nil {
 		canonical.Sink = &pipelinespec.SinkSpec{
+			PostgresReceipt:  step.Sink.PostgresReceipt,
 			EmptyInputPolicy: step.Sink.EmptyInputPolicy,
 			InputContract:    cloneSchemaContract(step.Sink.InputContract),
 			InputContractRef: cloneODCSContractRef(step.Sink.InputContractRef),

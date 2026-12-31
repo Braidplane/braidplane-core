@@ -15945,6 +15945,14 @@
                     "sql"
                   ],
                   "type": "string"
+                },
+                "postgres_receipt": {
+                  "description": "Reserved PostgreSQL receipt template. Requires a rows contract and only schema and table in operation_inline. Execution is disabled.",
+                  "enum": [
+                    "insert_v1",
+                    "grouped_sum_v1"
+                  ],
+                  "type": "string"
                 }
               },
               "required": [
@@ -31760,6 +31768,14 @@
                     "sql"
                   ],
                   "type": "string"
+                },
+                "postgres_receipt": {
+                  "description": "Reserved PostgreSQL receipt template. Requires a rows contract and only schema and table in operation_inline. Execution is disabled.",
+                  "enum": [
+                    "insert_v1",
+                    "grouped_sum_v1"
+                  ],
+                  "type": "string"
                 }
               },
               "required": [
@@ -33389,6 +33405,14 @@
                     "sql"
                   ],
                   "type": "string"
+                },
+                "postgres_receipt": {
+                  "description": "Reserved PostgreSQL receipt template. Requires a rows contract and only schema and table in operation_inline. Execution is disabled.",
+                  "enum": [
+                    "insert_v1",
+                    "grouped_sum_v1"
+                  ],
+                  "type": "string"
                 }
               },
               "required": [
@@ -34600,6 +34624,14 @@
                   ],
                   "examples": [
                     "sql"
+                  ],
+                  "type": "string"
+                },
+                "postgres_receipt": {
+                  "description": "Reserved PostgreSQL receipt template. Requires a rows contract and only schema and table in operation_inline. Execution is disabled.",
+                  "enum": [
+                    "insert_v1",
+                    "grouped_sum_v1"
                   ],
                   "type": "string"
                 }
@@ -46545,6 +46577,14 @@
                     "sql"
                   ],
                   "type": "string"
+                },
+                "postgres_receipt": {
+                  "description": "Reserved PostgreSQL receipt template. Requires a rows contract and only schema and table in operation_inline. Execution is disabled.",
+                  "enum": [
+                    "insert_v1",
+                    "grouped_sum_v1"
+                  ],
+                  "type": "string"
                 }
               },
               "required": [
@@ -48130,6 +48170,14 @@
                     "sql"
                   ],
                   "type": "string"
+                },
+                "postgres_receipt": {
+                  "description": "Reserved PostgreSQL receipt template. Requires a rows contract and only schema and table in operation_inline. Execution is disabled.",
+                  "enum": [
+                    "insert_v1",
+                    "grouped_sum_v1"
+                  ],
+                  "type": "string"
                 }
               },
               "required": [
@@ -49397,6 +49445,14 @@
                   ],
                   "examples": [
                     "sql"
+                  ],
+                  "type": "string"
+                },
+                "postgres_receipt": {
+                  "description": "Reserved PostgreSQL receipt template. Requires a rows contract and only schema and table in operation_inline. Execution is disabled.",
+                  "enum": [
+                    "insert_v1",
+                    "grouped_sum_v1"
                   ],
                   "type": "string"
                 }
@@ -51222,6 +51278,14 @@
                   ],
                   "examples": [
                     "sql"
+                  ],
+                  "type": "string"
+                },
+                "postgres_receipt": {
+                  "description": "Reserved PostgreSQL receipt template. Requires a rows contract and only schema and table in operation_inline. Execution is disabled.",
+                  "enum": [
+                    "insert_v1",
+                    "grouped_sum_v1"
                   ],
                   "type": "string"
                 }
@@ -55745,6 +55809,14 @@
                     "sql"
                   ],
                   "type": "string"
+                },
+                "postgres_receipt": {
+                  "description": "Reserved PostgreSQL receipt template. Requires a rows contract and only schema and table in operation_inline. Execution is disabled.",
+                  "enum": [
+                    "insert_v1",
+                    "grouped_sum_v1"
+                  ],
+                  "type": "string"
                 }
               },
               "required": [
@@ -57251,6 +57323,14 @@
                   ],
                   "examples": [
                     "sql"
+                  ],
+                  "type": "string"
+                },
+                "postgres_receipt": {
+                  "description": "Reserved PostgreSQL receipt template. Requires a rows contract and only schema and table in operation_inline. Execution is disabled.",
+                  "enum": [
+                    "insert_v1",
+                    "grouped_sum_v1"
                   ],
                   "type": "string"
                 }

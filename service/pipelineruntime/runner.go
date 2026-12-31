@@ -28,6 +28,7 @@ import (
 	filepayload "github.com/Braidplane/braidplane-core/pkg/payload/file"
 	pipelinegraph "github.com/Braidplane/braidplane-core/pkg/pipeline/graph"
 	"github.com/Braidplane/braidplane-core/pkg/pipeline/payload"
+	"github.com/Braidplane/braidplane-core/pkg/pipeline/postgresreceipt"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	pipelineruntimevars "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
@@ -1124,6 +1125,9 @@ func (r *Runner) Replay(
 		return nil, ErrReplayRunNotFound.WithPublicDetail("Retained repair inputs are unavailable or incomplete. Reconcile provider effects before starting a new evaluation, which reads sources again.")
 	}
 
+	if checkpoint.PostgresReceipts != nil || postgresreceipt.Enabled(checkpoint.Pipeline) {
+		return nil, postgresreceipt.ErrDisabled
+	}
 	if checkpoint.Pipeline.UsesArtifactHandoff() {
 		return nil, ErrReplayUnsafe.WithPublicDetail("Artifact pipelines do not support generic recovery.")
 	}
@@ -1347,6 +1351,9 @@ func (r *Runner) Run(
 	}
 	if req.Pipeline == nil {
 		return nil, ErrNilPipeline
+	}
+	if postgresreceipt.Enabled(req.Pipeline) {
+		return nil, postgresreceipt.ErrDisabled
 	}
 	if req.Pipeline.UsesArtifactHandoff() {
 		for _, step := range req.Pipeline.Steps {
@@ -1789,7 +1796,7 @@ func (r *Runner) Run(
 			return xerror.Unexpected().With(err)
 		}
 		// Bound the complete retained artifact, including plans and all intermediate outputs.
-		if beforeSink && len(encoded) > 10*1024*1024 {
+		if beforeSink && len(encoded) > pipelinerun.MaxCheckpointBytes {
 			return unavailable
 		}
 		if err := r.store.SaveCheckpoint(ctx, req.OrgSlug, req.ProjectSlug, req.EnvironmentSlug, timeline.RunSlug, checkpoint); err != nil {

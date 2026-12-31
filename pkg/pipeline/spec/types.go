@@ -90,6 +90,7 @@ func (input *StepInput) UnmarshalYAML(value *yaml.Node) error {
 // SinkSpec configures pipeline output delivery for kind=sink steps.
 // DataSourceSlug identifies the logical ref in authored specs and the bound source in executable copies.
 type SinkSpec struct {
+	PostgresReceipt  *string              `json:"postgres_receipt,omitempty" yaml:"postgres_receipt,omitempty"`
 	ArtifactDelivery bool                 `json:"artifact_delivery,omitempty" yaml:"artifact_delivery,omitempty"`
 	EmptyInputPolicy string               `json:"empty_input_policy,omitempty" yaml:"empty_input_policy,omitempty" validate:"omitempty,oneof=skip reject"`
 	Input            *StepInput           `json:"input,omitempty"            yaml:"input,omitempty"            validate:"omitempty"`

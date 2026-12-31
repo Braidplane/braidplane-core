@@ -24946,6 +24946,10 @@ components:
           type: object
           description: Backend-specific sink options. FTP and Git file sinks accept path, format, delimiter, has_header, overwrite, sheet, and range. S3 sinks accept key, bucket, format, delimiter, has_header, overwrite, sheet, range, content_type, and metadata.
           additionalProperties: true
+        postgres_receipt:
+          type: string
+          enum: [insert_v1, grouped_sum_v1]
+          description: Reserved PostgreSQL receipt template. Requires a rows contract and only schema and table in operation_inline. Execution is disabled.
         empty_input_policy:
           type: string
           description: Explicit policy for zero-row input. skip records a no-op without dispatch; reject fails before dispatch. Omission retains connector behavior (SQL skips empty rows). Does not override input-contract validation.

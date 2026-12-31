@@ -15340,6 +15340,14 @@
               "s3"
             ],
             "type": "string"
+          },
+          "postgres_receipt": {
+            "description": "",
+            "enum": [
+              "insert_v1",
+              "grouped_sum_v1"
+            ],
+            "type": "string"
           }
         },
         "required": [
