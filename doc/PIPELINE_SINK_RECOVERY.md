@@ -171,7 +171,10 @@ the destination checks above.
 Give a second operator the original run ID and environment, without the
 first operator’s diagnosis. Use the synthetic `TestSelectiveReceiptRecovery`
 fixture in `service/executionbroker/e2e`. Ask them to predict the destination
-contents before allowing recovery.
+contents before allowing recovery. Record their first decision, elapsed
+time, hints needed and any missing evidence before sharing the answer below.
+When MCP reports `diagnostics_truncated`, open the full run before deciding.
+An omitted step tells you nothing about its delivery.
 
 1. Open **Attempts & recovery** or read the run record. Record the executed
    version and original effect identity. The optional `postgres_recovery`

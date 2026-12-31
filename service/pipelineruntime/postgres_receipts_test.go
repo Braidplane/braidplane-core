@@ -67,3 +67,10 @@ func TestSiblingVerificationRefusalDoesNotRelabelPendingWrite(t *testing.T) {
 	require.Contains(t, hint, "differs")
 	require.Equal(t, "unvisited", report[0].State)
 }
+
+func TestReceiptValidationFailureBeforeInputConstruction(t *testing.T) {
+	report := []run.ReceiptStep{{Step: "write", State: "blocked"}}
+	hint := recordReceiptOutcome(report, "write", nil, ErrReplayUnsafe)
+	require.Equal(t, "blocked", report[0].State)
+	require.Contains(t, hint, "Safe delivery could not be established")
+}
