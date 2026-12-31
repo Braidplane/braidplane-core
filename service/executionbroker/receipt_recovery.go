@@ -97,7 +97,7 @@ func (r *ReceiptRecovery) plan(ctx context.Context, c *run.ReplayCheckpoint, att
 	}
 	if err := c.CheckPostgresReceipts(origin, destinationsFor(bindings)); err != nil {
 		for i := range report {
-			report[i].Refusal = "drift"
+			report[i].Refusal = "plan"
 		}
 		return nil, err
 	}
@@ -198,6 +198,7 @@ func (r *ReceiptRecovery) plan(ctx context.Context, c *run.ReplayCheckpoint, att
 		if err == nil {
 			step.State = "confirmed"
 		} else {
+			step.State = "blocked"
 			step.Refusal = "unconfirmed"
 			if xerror.Is(err, pg.ErrReceiptConflict) {
 				step.Refusal = "drift"

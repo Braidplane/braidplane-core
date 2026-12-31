@@ -70,6 +70,7 @@ func TestPostgresRecoveryDescribesWritesBeforeExecute(t *testing.T) {
 		{Step: "details", State: "verification_available", Guidance: "Verification available. Check the original write."},
 		{Step: "totals", State: "unvisited", Guidance: "Unvisited. Send retained rows only after verification."},
 	}}
+	run.Timeline.Snapshots = []api.PipelineRunStepSnapshot{{Step: "details", Kind: new(api.PipelineStepKindSink), Input: api.PipelineRunStepInputSnapshot{SinkDeliveryOutcome: new(api.PipelineRunStepInputSnapshotSinkDeliveryOutcomeUnknown)}}}
 	for _, execute := range []bool{false, true} {
 		permissions := DefaultOrganizationPermissions()
 		if execute {
@@ -78,7 +79,7 @@ func TestPostgresRecoveryDescribesWritesBeforeExecute(t *testing.T) {
 		var output bytes.Buffer
 		require.NoError(t, PipelineRunDetailPageContent("acme", "ops", "dev", run, nil, false, "", runlineage.View{}, permissions, RunCompletionInspection{}).Render(WithEntityPageURL(t.Context(), "/?section=attempts"), &output))
 		html := output.String()
-		for _, want := range []string{`aria-labelledby="run-sink-delivery-heading"`, "Verification only reads receipts", "details", "totals", "Check the original write.", "Send retained rows only after verification."} {
+		for _, want := range []string{`aria-labelledby="run-sink-delivery-heading"`, "Verification only reads receipts", "Unknown delivery", "details", "totals", "Check the original write.", "Send retained rows only after verification."} {
 			require.Contains(t, html, want)
 		}
 		require.Equal(t, execute, strings.Contains(html, "Verify and resume pending writes"))

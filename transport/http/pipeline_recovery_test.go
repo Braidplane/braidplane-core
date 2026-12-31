@@ -112,7 +112,7 @@ func TestSinkRecoveryHintUsesVisibleRunEvidence(t *testing.T) {
 
 func TestReceiptEvidenceUsesSameSafeGuidanceForDelegatedReads(t *testing.T) {
 	detail := &pipelinesvc.PipelineRunDetail{Timeline: pipelinerun.RunTimeline{
-		ReceiptSteps: []pipelinerun.ReceiptStep{{Step: "details", State: "verification_available"}, {Step: "totals", State: "unvisited"}, {Step: "empty", State: "no_op"}, {Step: "catalog", State: "confirmed"}, {Step: "rejected", State: "blocked", Refusal: "drift"}, {Step: "restricted", State: "blocked", Refusal: "denied"}, {Step: "future", State: "private-state", Refusal: "private-error"}, {Step: "preflight", State: "failed"}},
+		ReceiptSteps: []pipelinerun.ReceiptStep{{Step: "details", State: "verification_available"}, {Step: "totals", State: "unvisited"}, {Step: "empty", State: "no_op"}, {Step: "catalog", State: "confirmed"}, {Step: "rejected", State: "blocked", Refusal: "drift"}, {Step: "restricted", State: "blocked", Refusal: "denied"}, {Step: "future", State: "private-state", Refusal: "private-error"}, {Step: "preflight", State: "failed"}, {Step: "private-invalid slug", State: "confirmed"}},
 		Snapshots:    []pipelinerun.StepSnapshot{{Step: "details", Input: pipelinerun.StepInputSnapshot{SinkDeliveryOutcome: "unknown", DataSourceSlug: "private-source", OperationRef: "private-op", ParameterKeys: []string{"private-key"}}}},
 	}}
 	full := toAPIPipelineRunRecord(detail)
@@ -122,6 +122,9 @@ func TestReceiptEvidenceUsesSameSafeGuidanceForDelegatedReads(t *testing.T) {
 		raw, err := json.Marshal(record)
 		require.NoError(t, err)
 		require.NotContains(t, string(raw), "private-")
+		require.Equal(t, new(true), record.DiagnosticsTruncated)
+		require.NotContains(t, string(raw), `"refusal"`)
+		require.NotContains(t, string(raw), `"drift"`)
 		require.Len(t, *record.PostgresRecovery, 8)
 		for i, want := range []string{"Verification available", "Unvisited", "No-op", "Confirmed", "differs", "Access denied", "Blocked", "Failed before dispatch"} {
 			require.Contains(t, (*record.PostgresRecovery)[i].Guidance, want)

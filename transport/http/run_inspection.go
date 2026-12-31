@@ -116,6 +116,7 @@ func attachReceiptSteps(record *api.PipelineRunRecord, steps []pipelinerun.Recei
 	hints := make(map[string]string, len(steps))
 	for _, step := range steps {
 		if _, err := slug.New(step.Step.String()); err != nil {
+			record.DiagnosticsTruncated = new(true)
 			continue
 		}
 		state := api.PostgresRecoveryStepState(step.State)

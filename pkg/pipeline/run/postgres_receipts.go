@@ -106,6 +106,8 @@ type ReceiptStep struct {
 
 func (s ReceiptStep) Guidance() string {
 	switch s.Refusal {
+	case "plan":
+		return "Blocked. The full plan could not be verified. Check original inputs, version and destination bindings for missing or changed evidence."
 	case "drift":
 		return "Blocked. Write evidence differs from the original run. Reconcile the original destination before retrying."
 	case "denied":

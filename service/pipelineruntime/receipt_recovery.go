@@ -112,9 +112,11 @@ func receiptInputsFirst(steps []spec.Step) bool {
 
 func recordReceiptOutcome(report []run.ReceiptStep, step slug.Slug, input *SinkRuntimeInput, err error) string {
 	// Preflight can refuse a different sibling before this step executes.
-	for _, evidence := range report {
-		if evidence.Refusal != "" {
-			return evidence.Guidance()
+	if err != nil && (input == nil || input.DeliveryOutcome == "") {
+		for _, evidence := range report {
+			if evidence.Refusal != "" {
+				return evidence.Guidance()
+			}
 		}
 	}
 	var typed *xerror.Error
@@ -124,6 +126,7 @@ func recordReceiptOutcome(report []run.ReceiptStep, step slug.Slug, input *SinkR
 		if s.Step != step {
 			continue
 		}
+		s.Refusal = ""
 		switch sinkDeliveryOutcome(input) {
 		case "confirmed", "no_op":
 			s.State = input.DeliveryOutcome
