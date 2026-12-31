@@ -109,3 +109,23 @@ func TestSinkRecoveryHintUsesVisibleRunEvidence(t *testing.T) {
 	require.Nil(t, delegated.Timeline.Snapshots[1].Input.SinkRecoveryHint)
 	require.Equal(t, full.Snapshots[2].Input.SinkRecoveryHint, delegated.Timeline.Snapshots[2].Input.SinkRecoveryHint)
 }
+
+func TestReceiptEvidenceUsesSameSafeGuidanceForDelegatedReads(t *testing.T) {
+	detail := &pipelinesvc.PipelineRunDetail{Timeline: pipelinerun.RunTimeline{
+		ReceiptSteps: []pipelinerun.ReceiptStep{{Step: "details", State: "verification_available"}, {Step: "totals", State: "unvisited"}, {Step: "empty", State: "no_op"}, {Step: "catalog", State: "confirmed"}, {Step: "rejected", State: "blocked", Refusal: "drift"}, {Step: "restricted", State: "blocked", Refusal: "denied"}, {Step: "future", State: "private-state", Refusal: "private-error"}, {Step: "preflight", State: "failed"}},
+		Snapshots:    []pipelinerun.StepSnapshot{{Step: "details", Input: pipelinerun.StepInputSnapshot{SinkDeliveryOutcome: "unknown", DataSourceSlug: "private-source", OperationRef: "private-op", ParameterKeys: []string{"private-key"}}}},
+	}}
+	full := toAPIPipelineRunRecord(detail)
+	delegated := delegatedRunRecord(detail, api.PipelineRunMetadata{}, "acme")
+	require.Equal(t, full.PostgresRecovery, delegated.PostgresRecovery)
+	for _, record := range []api.PipelineRunRecord{full, delegated} {
+		raw, err := json.Marshal(record)
+		require.NoError(t, err)
+		require.NotContains(t, string(raw), "private-")
+		require.Len(t, *record.PostgresRecovery, 8)
+		for i, want := range []string{"Verification available", "Unvisited", "No-op", "Confirmed", "differs", "Access denied", "Blocked", "Failed before dispatch"} {
+			require.Contains(t, (*record.PostgresRecovery)[i].Guidance, want)
+		}
+		require.Equal(t, (*record.PostgresRecovery)[0].Guidance, *record.Timeline.Snapshots[0].Input.SinkRecoveryHint)
+	}
+}

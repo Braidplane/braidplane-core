@@ -5134,6 +5134,36 @@ func (e PostgresConfigSslMode) Valid() bool {
 	}
 }
 
+// Defines values for PostgresRecoveryStepState.
+const (
+	PostgresRecoveryStepStateBlocked               PostgresRecoveryStepState = "blocked"
+	PostgresRecoveryStepStateConfirmed             PostgresRecoveryStepState = "confirmed"
+	PostgresRecoveryStepStateFailed                PostgresRecoveryStepState = "failed"
+	PostgresRecoveryStepStateNoOp                  PostgresRecoveryStepState = "no_op"
+	PostgresRecoveryStepStateUnvisited             PostgresRecoveryStepState = "unvisited"
+	PostgresRecoveryStepStateVerificationAvailable PostgresRecoveryStepState = "verification_available"
+)
+
+// Valid indicates whether the value is a known member of the PostgresRecoveryStepState enum.
+func (e PostgresRecoveryStepState) Valid() bool {
+	switch e {
+	case PostgresRecoveryStepStateBlocked:
+		return true
+	case PostgresRecoveryStepStateConfirmed:
+		return true
+	case PostgresRecoveryStepStateFailed:
+		return true
+	case PostgresRecoveryStepStateNoOp:
+		return true
+	case PostgresRecoveryStepStateUnvisited:
+		return true
+	case PostgresRecoveryStepStateVerificationAvailable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostgresStatementType.
 const (
 	PostgresStatementTypePostgres PostgresStatementType = "postgres"
@@ -12105,6 +12135,7 @@ type PipelineRunRecord struct {
 	DiagnosticsTruncated   *bool                             `json:"diagnostics_truncated,omitempty"`
 	IncrementalDiagnostics PipelineRunIncrementalDiagnostics `json:"incremental_diagnostics"`
 	Metadata               PipelineRunMetadata               `json:"metadata"`
+	PostgresRecovery       *[]PostgresRecoveryStep           `json:"postgres_recovery,omitempty"`
 	ProofLink              *ProofLifecycleLink               `json:"proof_link"`
 	Timeline               PipelineRunTimeline               `json:"timeline"`
 }
@@ -13002,6 +13033,16 @@ type PostgresCredentials struct {
 	Password string `json:"password"`
 	Username string `json:"username"`
 }
+
+// PostgresRecoveryStep defines model for PostgresRecoveryStep.
+type PostgresRecoveryStep struct {
+	Guidance string                    `json:"guidance"`
+	State    PostgresRecoveryStepState `json:"state"`
+	Step     Slug                      `json:"step"`
+}
+
+// PostgresRecoveryStepState defines model for PostgresRecoveryStep.State.
+type PostgresRecoveryStepState string
 
 // PostgresStatement defines model for PostgresStatement.
 type PostgresStatement struct {

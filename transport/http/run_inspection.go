@@ -82,6 +82,7 @@ func delegatedRunRecord(run *pipelinesvc.PipelineRunDetail, status api.PipelineR
 			ResolutionDigest: composition.ResolutionDigest,
 		})
 	}
+	attachReceiptSteps(&result, run.Timeline.ReceiptSteps)
 	return result
 }
 
@@ -104,4 +105,36 @@ func toAPIRunComposition(value *pipelinesvc.RunCompositionInspection) *api.Pipel
 		result.Targets = append(result.Targets, api.PipelineTargetInspection{Step: target.Step.String(), Role: target.Role, Reference: target.Reference.String(), DataSourceSlug: target.DataSource.String(), BindingRevision: target.BindingRevision})
 	}
 	return result
+}
+
+// Rebuild public copy from allowlisted evidence even for delegated reads.
+func attachReceiptSteps(record *api.PipelineRunRecord, steps []pipelinerun.ReceiptStep) {
+	if len(steps) == 0 {
+		return
+	}
+	report := make([]api.PostgresRecoveryStep, 0, len(steps))
+	hints := make(map[string]string, len(steps))
+	for _, step := range steps {
+		if _, err := slug.New(step.Step.String()); err != nil {
+			continue
+		}
+		state := api.PostgresRecoveryStepState(step.State)
+		if !state.Valid() || step.Refusal != "" {
+			state = api.PostgresRecoveryStepStateBlocked
+			step.State = string(state)
+		}
+		hint := step.Guidance()
+		hints[step.Step.String()] = hint
+		report = append(report, api.PostgresRecoveryStep{Step: step.Step.String(), State: state, Guidance: hint})
+	}
+	record.PostgresRecovery = &report
+	for i := range record.Timeline.Snapshots {
+		snapshot := &record.Timeline.Snapshots[i]
+		if hint, ok := hints[snapshot.Step]; ok {
+			snapshot.Input.SinkRecoveryHint = &hint
+			snapshot.Input.DataSourceSlug = nil
+			snapshot.Input.OperationRef = nil
+			snapshot.Input.ParameterKeys = []string{}
+		}
+	}
 }

@@ -13891,6 +13891,12 @@
           "metadata": {
             "$ref": "#/components/schemas/PipelineRunMetadata"
           },
+          "postgres_recovery": {
+            "items": {
+              "$ref": "#/components/schemas/PostgresRecoveryStep"
+            },
+            "type": "array"
+          },
           "proof_link": {
             "allOf": [
               {
@@ -17070,6 +17076,36 @@
         "required": [
           "username",
           "password"
+        ],
+        "type": "object"
+      },
+      "PostgresRecoveryStep": {
+        "additionalProperties": false,
+        "description": "",
+        "properties": {
+          "guidance": {
+            "description": "",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "confirmed",
+              "verification_available",
+              "blocked",
+              "unvisited",
+              "no_op",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "step": {
+            "$ref": "#/components/schemas/Slug"
+          }
+        },
+        "required": [
+          "step",
+          "state",
+          "guidance"
         ],
         "type": "object"
       },

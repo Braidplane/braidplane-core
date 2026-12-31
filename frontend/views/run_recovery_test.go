@@ -64,3 +64,24 @@ func TestLaterSuccessfulAttemptDoesNotReplaceSelectedFailure(t *testing.T) {
 		require.Contains(t, out.String(), expected)
 	}
 }
+
+func TestPostgresRecoveryDescribesWritesBeforeExecute(t *testing.T) {
+	run := api.PipelineRunRecord{Metadata: api.PipelineRunMetadata{RunSlug: "original", Status: "failed", PipelineVersionSpecHash: "version-one"}, Timeline: api.PipelineRunTimeline{Failure: &api.PipelineRunFailureContext{Side: "sink"}}, PostgresRecovery: &[]api.PostgresRecoveryStep{
+		{Step: "details", State: "verification_available", Guidance: "Verification available. Check the original write."},
+		{Step: "totals", State: "unvisited", Guidance: "Unvisited. Send retained rows only after verification."},
+	}}
+	for _, execute := range []bool{false, true} {
+		permissions := DefaultOrganizationPermissions()
+		if execute {
+			permissions = NewOrganizationPermissions("pipelines:execute")
+		}
+		var output bytes.Buffer
+		require.NoError(t, PipelineRunDetailPageContent("acme", "ops", "dev", run, nil, false, "", runlineage.View{}, permissions, RunCompletionInspection{}).Render(WithEntityPageURL(t.Context(), "/?section=attempts"), &output))
+		html := output.String()
+		for _, want := range []string{`aria-labelledby="run-sink-delivery-heading"`, "Verification only reads receipts", "details", "totals", "Check the original write.", "Send retained rows only after verification."} {
+			require.Contains(t, html, want)
+		}
+		require.Equal(t, execute, strings.Contains(html, "Verify and resume pending writes"))
+		require.NotContains(t, html, "Recover sink delivery")
+	}
+}

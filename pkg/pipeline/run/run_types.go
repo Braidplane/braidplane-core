@@ -110,6 +110,7 @@ type RunResult struct {
 
 // RunTimeline contains a structured event stream and sanitized step snapshots.
 type RunTimeline struct {
+	ReceiptSteps []ReceiptStep `json:"receipt_steps,omitempty"`
 	// WorkerLossBlocker records a known refusal before the worker can lose its claim.
 	// Recovery always checks the pinned pipeline again.
 	WorkerLossBlocker          *IncrementalReplaySafety          `json:"worker_loss_blocker,omitempty"`

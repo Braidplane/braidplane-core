@@ -3,20 +3,23 @@ package pipelineruntime
 import (
 	"context"
 
+	pg "github.com/Braidplane/braidplane-core/connector/sql/postgres"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/pipeline/postgresreceipt"
 	"github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	"github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
 // ReceiptRecovery must verify all prior claims before returning a dispatcher.
 // The runner still owns ordering, input checks, fail-fast and terminal history.
 type ReceiptRecovery interface {
 	Pin(context.Context, *run.ReplayCheckpoint) error
-	Start(context.Context, *run.ReplayCheckpoint) (SinkRuntime, error)
-	Prepare(context.Context, *run.ReplayCheckpoint, string) (SinkRuntime, error)
+	Start(context.Context, *run.ReplayCheckpoint, []run.ReceiptStep) (SinkRuntime, error)
+	Prepare(context.Context, *run.ReplayCheckpoint, string, []run.ReceiptStep) (SinkRuntime, error)
 }
 
 func WithReceiptRecovery(recovery ReceiptRecovery) RunnerOption {
@@ -40,6 +43,9 @@ func (r *Runner) receiptRoot(ctx context.Context, req ReplayRequest, c *run.Repl
 	}
 	if root != c.RunSlug {
 		original, err := r.store.GetCheckpoint(ctx, req.OrgSlug, req.ProjectSlug, req.EnvironmentSlug, root)
+		if xerror.Is(err, run.ErrReplayCheckpointNotFound) {
+			return nil, ErrReplayRunNotFound.With(err).WithPublicDetail("Original repair inputs are unavailable or expired. Reconcile destination writes before starting a new run, which reads sources again.")
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -60,7 +66,7 @@ func (r *Runner) receiptRoot(ctx context.Context, req ReplayRequest, c *run.Repl
 	return c, nil
 }
 
-func (r *Runner) prepareReceipts(ctx context.Context, c *run.ReplayCheckpoint, attempt string) (SinkRuntime, error) {
+func (r *Runner) prepareReceipts(ctx context.Context, c *run.ReplayCheckpoint, attempt string, report []run.ReceiptStep) (SinkRuntime, error) {
 	if err := providercall.Check(ctx); err != nil {
 		return nil, err
 	}
@@ -86,9 +92,9 @@ func (r *Runner) prepareReceipts(ctx context.Context, c *run.ReplayCheckpoint, a
 		}
 	}
 	if attempt == c.RunSlug {
-		return r.receiptRecovery.Start(ctx, c)
+		return r.receiptRecovery.Start(ctx, c, report)
 	}
-	return r.receiptRecovery.Prepare(ctx, c, attempt)
+	return r.receiptRecovery.Prepare(ctx, c, attempt, report)
 }
 
 // Preserve fail-fast ordering. The first claim needs the complete checkpoint.
@@ -102,4 +108,41 @@ func receiptInputsFirst(steps []spec.Step) bool {
 		}
 	}
 	return true
+}
+
+func recordReceiptOutcome(report []run.ReceiptStep, step slug.Slug, input *SinkRuntimeInput, err error) string {
+	// Preflight can refuse a different sibling before this step executes.
+	for _, evidence := range report {
+		if evidence.Refusal != "" {
+			return evidence.Guidance()
+		}
+	}
+	var typed *xerror.Error
+	denied := xerror.As(err, &typed) && typed.Kind() == xerror.KindForbidden
+	for i := range report {
+		s := &report[i]
+		if s.Step != step {
+			continue
+		}
+		switch sinkDeliveryOutcome(input) {
+		case "confirmed", "no_op":
+			s.State = input.DeliveryOutcome
+		case "unknown":
+			s.State = "verification_available"
+		default:
+			if s.State == "unvisited" {
+				s.State = "failed"
+			}
+		}
+		if xerror.Is(err, pg.ErrReceiptConflict) {
+			s.Refusal = "drift"
+			s.State = "blocked"
+		}
+		if denied {
+			s.Refusal = "denied"
+			s.State = "blocked"
+		}
+		return s.Guidance()
+	}
+	return (run.ReceiptStep{}).Guidance()
 }

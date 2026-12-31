@@ -71,18 +71,18 @@ func destinationsFor(bindings map[slug.Slug]ReceiptBinding) map[slug.Slug]postgr
 
 // Start reserves the complete initial plan in one transaction. Recovery never
 // creates missing reservations, even for apparently unvisited steps.
-func (r *ReceiptRecovery) Start(ctx context.Context, c *run.ReplayCheckpoint) (pipelineruntime.SinkRuntime, error) {
+func (r *ReceiptRecovery) Start(ctx context.Context, c *run.ReplayCheckpoint, report []run.ReceiptStep) (pipelineruntime.SinkRuntime, error) {
 	if c == nil {
 		return nil, xerror.ReplayUnsafe()
 	}
-	return r.plan(ctx, c, c.RunSlug, true)
+	return r.plan(ctx, c, c.RunSlug, true, report)
 }
 
-func (r *ReceiptRecovery) Prepare(ctx context.Context, c *run.ReplayCheckpoint, attempt string) (pipelineruntime.SinkRuntime, error) {
-	return r.plan(ctx, c, attempt, false)
+func (r *ReceiptRecovery) Prepare(ctx context.Context, c *run.ReplayCheckpoint, attempt string, report []run.ReceiptStep) (pipelineruntime.SinkRuntime, error) {
+	return r.plan(ctx, c, attempt, false, report)
 }
 
-func (r *ReceiptRecovery) plan(ctx context.Context, c *run.ReplayCheckpoint, attempt string, initial bool) (pipelineruntime.SinkRuntime, error) {
+func (r *ReceiptRecovery) plan(ctx context.Context, c *run.ReplayCheckpoint, attempt string, initial bool, report []run.ReceiptStep) (pipelineruntime.SinkRuntime, error) {
 	if r == nil || r.Broker == nil || r.ReceiptPolicy == nil || c == nil || c.Pipeline == nil || c.PostgresReceipts == nil ||
 		c.RunSlug != c.PostgresReceipts.Origin.Root || attempt == "" || (attempt == c.RunSlug) != initial ||
 		!providercall.HasCheck(ctx) {
@@ -96,6 +96,9 @@ func (r *ReceiptRecovery) plan(ctx context.Context, c *run.ReplayCheckpoint, att
 		return nil, err
 	}
 	if err := c.CheckPostgresReceipts(origin, destinationsFor(bindings)); err != nil {
+		for i := range report {
+			report[i].Refusal = "drift"
+		}
 		return nil, err
 	}
 	a := &receiptAttempt{recovery: r, attempt: attempt, root: c.RunSlug, claims: map[slug.Slug]ReceiptClaim{}, states: map[slug.Slug]string{}}
@@ -170,18 +173,38 @@ func (r *ReceiptRecovery) plan(ctx context.Context, c *run.ReplayCheckpoint, att
 	// Persist each positive verification independently. Any unresolved sibling
 	// prevents the caller from receiving a dispatcher.
 	var blocked error
-	for _, step := range c.Pipeline.Steps {
-		state := a.states[step.Slug]
-		if step.Sink == nil || state == "pending" {
+	byStep := make(map[slug.Slug]*run.ReceiptStep, len(report))
+	for i := range report {
+		byStep[report[i].Step] = &report[i]
+	}
+	for _, planned := range c.Pipeline.Steps {
+		if planned.Sink == nil {
 			continue
 		}
-		p := a.claims[step.Slug]
+		step := byStep[planned.Slug]
+		if step == nil {
+			return nil, xerror.ReplayUnsafe()
+		}
+		state := a.states[planned.Slug]
+		if state == "pending" {
+			step.State = "unvisited"
+			continue
+		}
+		p := a.claims[planned.Slug]
 		err = r.Broker.VerifyPostgresReceipt(ctx, p)
 		if err == nil {
 			err = a.transition(ctx, p, "succeeded", "verified")
 		}
-		if err != nil && blocked == nil {
-			blocked = err
+		if err == nil {
+			step.State = "confirmed"
+		} else {
+			step.Refusal = "unconfirmed"
+			if xerror.Is(err, pg.ErrReceiptConflict) {
+				step.Refusal = "drift"
+			}
+			if blocked == nil {
+				blocked = err
+			}
 		}
 	}
 	if blocked != nil {
