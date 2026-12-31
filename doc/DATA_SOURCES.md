@@ -713,7 +713,7 @@ events, logs, and UI expose runtime input key names only, never their values.
 
 Query execution, pipeline source steps, and pipeline sink steps all inherit the
 same runtime safety limits from `[execution_limits]` in `config.toml`. Defaults
-cap execution at 30 seconds, normalized results at 1,000 rows and 10 MB, and
+cap execution at 30 seconds, normalized results at 10,000 rows and 10 MiB, and
 connector execution at four active operations per organization/data source.
 Broker-backed API/worker execution coordinates that concurrency limit across
 the deployment.

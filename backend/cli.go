@@ -21,12 +21,7 @@ func RunCLI(args []string, stdout, stderr io.Writer) error {
 	if configPath == "" {
 		configPath = "config.toml"
 	}
-	var cfg *backendconfig.Config
-	if mode == ModeExecutor {
-		cfg, err = backendconfig.LoadExecutorWithArgs(configPath, configArgs)
-	} else {
-		cfg, err = backendconfig.LoadWithArgs(configPath, configArgs)
-	}
+	cfg, err := backendconfig.LoadCommunityWithArgs(configPath, configArgs, mode == ModeExecutor)
 	if err != nil {
 		return xerror.Wrapf("failed to load config: %w", err)
 	}

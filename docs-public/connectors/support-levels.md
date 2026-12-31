@@ -91,7 +91,7 @@ operation fields and payload constraints.
 
 ### Runtime and delivery limits
 
-Default shared limits are 30 seconds, 1,000 normalized rows, 10 MB result size
+Community defaults are 30 seconds, 10,000 normalized rows, 10 MiB result size
 and four active operations per organization/data source. Effective deployment,
 query and provider limits can be lower. HTTP request/response caps and
 connector-specific limits apply independently; exceeding a limit is a failure,

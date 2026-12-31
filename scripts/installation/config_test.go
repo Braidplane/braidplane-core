@@ -52,23 +52,21 @@ prepare(root / 'bundle', root / 'release.json', 'app.customer.test', '192.168.1.
 			config := filepath.Join(bundle, "config.toml")
 			if role == "executor" {
 				t.Setenv("ENCRYPTION_KEY_HEX", "")
-				executor, loadErr := backend.LoadExecutorWithArgs(filepath.Join(bundle, "executor.toml"), nil)
-				err = loadErr
-				if err == nil && executor.Server.Port != 3001 {
-					t.Fatal("executor must listen on port 3001")
-				}
-			} else {
-				runtime, loadErr := backend.LoadWithArgs(config, nil)
-				err = loadErr
-				if err == nil && runtime.Server.Port != 3001 {
-					t.Fatal("API must listen on port 3001")
-				}
-				if err == nil {
-					_, err = frontend.LoadWithArgs(config, nil)
-				}
+				config = filepath.Join(bundle, "executor.toml")
+			} else if _, err := frontend.LoadWithArgs(config, nil); err != nil {
+				t.Fatal(err)
 			}
+			cfg, err := backend.LoadCommunityWithArgs(config, nil, role == "executor")
 			if err != nil {
 				t.Fatal(err)
+			}
+			if cfg.Server.Port != 3001 {
+				t.Fatal("server must listen on port 3001")
+			}
+			limits := cfg.ExecutionLimits
+			if limits.MaxResultRows != 10_000 || limits.TransformMaxOutputRows != 10_000 ||
+				limits.TransformMaxIntermediateRows != 100_000 {
+				t.Fatal("expected Community row limits for both results and SQL transforms")
 			}
 		})
 	}

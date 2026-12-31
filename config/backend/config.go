@@ -328,40 +328,43 @@ type LoggingConfig struct {
 
 // Load reads and parses backend configuration.
 func Load(path string) (*Config, error) {
-	return load(path, func(path string, cfg *Config) error {
-		return config.LoadInto(path, cfg)
-	})
+	cfg := defaults()
+	return finishLoad(cfg, config.LoadInto(path, cfg), (*Config).validate)
 }
 
 // LoadWithArgs reads backend configuration using an isolated set of shared config flags.
 func LoadWithArgs(path string, args []string) (*Config, error) {
-	return load(path, func(path string, cfg *Config) error {
-		return config.LoadIntoWithArgs(path, cfg, args)
-	})
+	return loadWithArgs(defaults(), path, args, (*Config).validate)
 }
 
 // LoadExecutorWithArgs loads only the configuration required by the dedicated
 // execution worker. It deliberately does not require application encryption,
 // auth, SMTP, session, or control-plane configuration.
 func LoadExecutorWithArgs(path string, args []string) (*Config, error) {
-	return loadWithValidator(path, func(path string, cfg *Config) error {
-		return config.LoadIntoWithArgs(path, cfg, args)
-	}, (*Config).validateExecutor)
+	return loadWithArgs(defaults(), path, args, (*Config).validateExecutor)
 }
 
-// load applies shared config sources, derived values, and backend validation.
-func load(path string, loadInto func(string, *Config) error) (*Config, error) {
-	return loadWithValidator(path, loadInto, (*Config).validate)
-}
-
-func loadWithValidator(
-	path string,
-	loadInto func(string, *Config) error,
-	validator func(*Config) error,
-) (*Config, error) {
+// LoadCommunityWithArgs applies Community defaults before operator overrides.
+// Other distributions keep the shared defaults.
+func LoadCommunityWithArgs(path string, args []string, executor bool) (*Config, error) {
 	cfg := defaults()
-	if err := loadInto(path, cfg); err != nil {
-		return nil, err
+	cfg.ExecutionLimits.MaxResultRows = 10_000
+	cfg.ExecutionLimits.TransformMaxIntermediateRows = 100_000
+	cfg.ExecutionLimits.TransformMaxOutputRows = 10_000
+	validate := (*Config).validate
+	if executor {
+		validate = (*Config).validateExecutor
+	}
+	return loadWithArgs(cfg, path, args, validate)
+}
+
+func loadWithArgs(cfg *Config, path string, args []string, validate func(*Config) error) (*Config, error) {
+	return finishLoad(cfg, config.LoadIntoWithArgs(path, cfg, args), validate)
+}
+
+func finishLoad(cfg *Config, loadErr error, validator func(*Config) error) (*Config, error) {
+	if loadErr != nil {
+		return nil, loadErr
 	}
 
 	cfg.applyDerivedURLs()
