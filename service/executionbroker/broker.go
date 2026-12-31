@@ -1574,6 +1574,9 @@ func (b *Broker) readResponse(
 			return encryptedResponse{}, true, xerror.ExecutionConcurrencyLimitExceeded().
 				Detail("execution concurrency queue wait timed out")
 		}
+		if request.Kind == kindReceiptWrite {
+			return encryptedResponse{}, true, writegate.ErrAcknowledgementUncertain
+		}
 		return encryptedResponse{}, true, context.Canceled
 	case requestrepo.StateAmbiguous:
 		return encryptedResponse{}, true, uncertainExecution(request.Kind, requiresSinkAcknowledgement)

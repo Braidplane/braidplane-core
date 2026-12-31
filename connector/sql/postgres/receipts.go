@@ -138,10 +138,10 @@ func receiptObjects(ctx context.Context, tx *sql.Tx, d Receipt, writer bool) boo
 }
 
 func (op *receiptInsert) insert(ctx context.Context, tx *sql.Tx, d Receipt, key, digest []byte) error {
-	// Both names passed the template's restricted identifier grammar. Hold
-	// the relation through commit so a concurrent rename cannot redirect DML.
+	// Planning the fixed insert without ANALYZE takes RowExclusiveLock
+	// without executing it. LOCK TABLE would require table-wide grants.
 	name := `"` + op.schema + `"."` + op.table + `"`
-	if _, err := tx.ExecContext(ctx, "LOCK TABLE ONLY "+name+" IN ROW EXCLUSIVE MODE"); err != nil {
+	if _, err := tx.ExecContext(ctx, "EXPLAIN "+op.statement, nil); err != nil {
 		return writegate.MarkUndispatched(ErrReceiptUnavailable)
 	}
 	var oid string

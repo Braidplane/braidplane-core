@@ -42,8 +42,10 @@ type receiptFixture struct {
 	claims     map[uuid.UUID]broker.ReceiptClaim
 }
 
-func (f *receiptFixture) Check(_ context.Context, _ postgres.DBTX, p broker.ReceiptClaim, _ bool) error {
-	if f.claims[p.ClaimID] != p {
+func (f *receiptFixture) Check(ctx context.Context, db postgres.DBTX, p broker.ReceiptClaim, write bool) error {
+	var allowed bool
+	err := db.QueryRow(ctx, `SELECT s.is_active AND (NOT $3 OR NOT s.read_only) FROM data_sources s JOIN organizations o ON o.id=s.organization_id WHERE o.slug=$1 AND s.slug=$2`, p.Organization.String(), p.Source.String(), write).Scan(&allowed)
+	if err != nil || !allowed || f.claims[p.ClaimID] != p {
 		return postgresreceipt.ErrInvalid
 	}
 	return nil
@@ -108,6 +110,16 @@ func (c *lostCommitConn) Read(data []byte) (int, error) {
 // Lose the worker's encrypted reply after its destination transaction commits.
 type lostReceiptReply struct{ crypto.AES256 }
 
+type cancelAfterCommit struct {
+	crypto.AES256
+	cancel context.CancelFunc
+}
+
+func (c cancelAfterCommit) Decrypt(data []byte) ([]byte, error) {
+	c.cancel()
+	return c.AES256.Decrypt(data)
+}
+
 func (lostReceiptReply) Decrypt([]byte) ([]byte, error) { return nil, context.Canceled }
 
 func TestPostgresReceiptAcrossWorkers(t *testing.T) {
@@ -139,7 +151,8 @@ func TestPostgresReceiptAcrossWorkers(t *testing.T) {
  CREATE TABLE public.details(id bigint NOT NULL, amount numeric);
  GRANT USAGE ON SCHEMA braidplane_receipts TO effect_writer,effect_verifier;
  GRANT SELECT ON braidplane_receipts.effects_v1 TO effect_writer,effect_verifier;
- GRANT INSERT ON braidplane_receipts.effects_v1,public.details TO effect_writer`)
+ GRANT INSERT ON braidplane_receipts.effects_v1 TO effect_writer;
+ GRANT INSERT(id, amount) ON public.details TO effect_writer`)
 	cfg := pool.Config().ConnConfig
 	f := &receiptFixture{
 		config: pg.Config{Host: cfg.Host, Port: int(cfg.Port), Database: cfg.Database, Password: "fixture-only", SSLMode: "disable", AllowPrivateHosts: true},
@@ -190,7 +203,14 @@ func TestPostgresReceiptAcrossWorkers(t *testing.T) {
 	}
 	first, rollback, race, delayed, conflict := makeClaim(1), makeClaim(2), makeClaim(3), makeClaim(4), makeClaim(5)
 	lostCommit, empty, rejected, drift := makeClaim(6), makeClaim(0), makeClaim(-1), makeClaim(7)
+	cancelled := makeClaim(10)
 	grouped := makeClaim(8)
+	queued := makeClaim(9)
+	queued.ConcurrencyLimit = 1
+	queued.QueueTimeout = 400 * time.Millisecond
+	f.claims[queued.ClaimID] = queued
+	delayed.ConcurrencyLimit = 1
+	f.claims[delayed.ClaimID] = delayed
 	f.dropCommit = lostCommit.ClaimID
 	f.writes[drift.ClaimID].Input.Rows[0]["id"] = 70
 	cipher, err := crypto.NewAES256(make([]byte, 32))
@@ -217,12 +237,25 @@ func TestPostgresReceiptAcrossWorkers(t *testing.T) {
 		require.Equal(t, receipts, evidence)
 		require.Equal(t, spent, consumed)
 	}
+	_, err = core.Exec(ctx, "UPDATE data_sources SET read_only=true WHERE slug='reports'")
+	require.NoError(t, err)
+	_, err = api.WritePostgresReceipt(ctx, grouped)
+	require.True(t, writegate.IsUndispatched(err))
+	check(grouped, 8, 0, 0, false)
+	_, err = core.Exec(ctx, "UPDATE data_sources SET read_only=false WHERE slug='reports'")
+	require.NoError(t, err)
 	_, err = api.WritePostgresReceipt(ctx, grouped)
 	require.NoError(t, err)
 	check(grouped, 8, 1, 1, true)
 	var amount string
 	require.NoError(t, pool.QueryRow(ctx, "SELECT amount::text FROM details WHERE id=8").Scan(&amount))
 	require.Equal(t, "9007199254740993.03", amount)
+	cancelCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	_, err = makeBroker(cancelAfterCommit{cipher, stop}).WritePostgresReceipt(cancelCtx, cancelled)
+	require.ErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
+	check(cancelled, 10, 1, 1, true)
+	require.NoError(t, api.VerifyPostgresReceipt(ctx, cancelled))
 	out, err := api.WritePostgresReceipt(ctx, empty)
 	require.NoError(t, err)
 	require.True(t, out.Empty)
@@ -296,8 +329,10 @@ func TestPostgresReceiptAcrossWorkers(t *testing.T) {
 		var waiting bool
 		return pool.QueryRow(ctx, "SELECT EXISTS(SELECT FROM pg_locks WHERE locktype='advisory' AND NOT granted AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))").Scan(&waiting) == nil && waiting
 	}, time.Second, 10*time.Millisecond)
+	require.ErrorIs(t, api.VerifyPostgresReceipt(ctx, queued), xerror.ExecutionConcurrencyLimitExceeded())
 	require.NoError(t, tx.Commit(ctx))
 	require.NoError(t, <-verified)
+	require.ErrorIs(t, api.VerifyPostgresReceipt(ctx, queued), writegate.ErrOutcomeUnknown)
 	check(delayed, 4, 1, 1, false)
 	exec("REVOKE SELECT ON braidplane_receipts.effects_v1 FROM effect_verifier")
 	require.ErrorIs(t, api.VerifyPostgresReceipt(ctx, first), pg.ErrReceiptUnavailable)

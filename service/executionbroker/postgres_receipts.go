@@ -81,7 +81,8 @@ type ReceiptWrite struct {
 
 // ReceiptAuthority is installed only on a trusted executor before startup.
 // Check must match the complete pin, current owner, binding, credential and
-// permissions. Consume must recheck these and spend the single first-write
+// permissions, including current source writability for writes.
+// Consume must recheck these and spend the single first-write
 // grant atomically in the supplied short transaction. No provider I/O in either.
 // Resolve methods return dedicated role credentials never available to authored SQL.
 type ReceiptAuthority interface {
@@ -141,7 +142,7 @@ func (b *Broker) submitReceipt(ctx context.Context, claim ReceiptClaim, kind str
 }
 
 func (p receiptRequest) reply(ctx context.Context, r encryptedResponse, err error) (receiptResponse, error) {
-	if r.Receipt == nil || r.Receipt.Request != p || providercall.Check(ctx) != nil ||
+	if ctx.Err() != nil || r.Receipt == nil || r.Receipt.Request != p || providercall.Check(ctx) != nil ||
 		err == nil && (r.Receipt.Empty && r.Receipt.Reused || p.Kind == kindReceiptVerify && !r.Receipt.Reused) {
 		if p.Kind == kindReceiptWrite {
 			return receiptResponse{}, writegate.ErrAcknowledgementUncertain
