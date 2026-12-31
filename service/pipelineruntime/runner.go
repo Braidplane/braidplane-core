@@ -1535,6 +1535,13 @@ func (r *Runner) Run(
 		},
 	}
 
+	if receiptMode {
+		for _, step := range orderedSteps {
+			if step.Sink != nil {
+				timeline.ReceiptSteps = append(timeline.ReceiptSteps, pipelinerun.ReceiptStep{Step: step.Slug, State: "blocked"})
+			}
+		}
+	}
 	journal, err := newCheckJournal(r, req, originalPipeline, operations, &timeline, runStartedAt, secretRedactor)
 	if err != nil {
 		return nil, err
@@ -2423,7 +2430,7 @@ func (r *Runner) Run(
 									return nil, postgresreceipt.ErrInvalid
 								}
 								if receiptDispatcher == nil {
-									receiptDispatcher, execErr = r.prepareReceipts(ctx, req.receiptCheckpoint, timeline.RunSlug)
+									receiptDispatcher, execErr = r.prepareReceipts(ctx, req.receiptCheckpoint, timeline.RunSlug, timeline.ReceiptSteps)
 								}
 								if execErr == nil && receiptDispatcher == nil {
 									execErr = ErrReplayUnsafe
@@ -2449,6 +2456,10 @@ func (r *Runner) Run(
 				}
 			}
 			stepCompletedAt := r.clock.Now()
+			var receiptHint string
+			if receiptMode {
+				receiptHint = recordReceiptOutcome(timeline.ReceiptSteps, step.Slug, sinkRuntimeInput, execErr)
+			}
 
 			timeline.Snapshots = append(timeline.Snapshots, pipelinerun.StepSnapshot{
 				Step: step.Slug,
@@ -2525,6 +2536,11 @@ func (r *Runner) Run(
 				sinkFailure.ActionHint = withUploadCleanupHint(sinkFailure.ActionHint, execErr)
 				if xerror.Is(execErr, errSinkReplayBlocked) {
 					sinkFailure.ActionHint = "Do not start a new run to bypass this refusal. Verify the prior provider outcome; unsafe and ledger-unknown attempts require operator reconciliation outside automatic recovery."
+				}
+				if receiptMode {
+					sinkFailure.ActionHint = receiptHint
+					sinkFailure.DataSourceSlug = ""
+					sinkFailure.Error = "PostgreSQL delivery did not complete."
 				}
 				timeline.Failure = sinkFailure
 				failedStep = &fs

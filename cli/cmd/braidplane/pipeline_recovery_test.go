@@ -28,7 +28,7 @@ func TestPipelineRunRecover(t *testing.T) {
 					assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
 					assert.Equal(t, map[string]any{"protected_environment_confirmation": "prod"}, body)
 					w.Header().Set("Content-Type", "application/json")
-					_, _ = w.Write([]byte(`{"metadata":{"run_slug":"recovery","pipeline_slug":"orders","pipeline_version_spec_hash":"pinned-version","status":"` + status + `","replay_of_run_slug":"original","replay_from_step":"write"},"timeline":{"snapshots":[{"step":"write","input":{"sink_replay_decision":"skip_ledger_succeeded","sink_delivery_outcome":"confirmed"}}],"failure":{"step":"write","kind":"data_source","side":"sink","error":"Safe sink failure","action_hint":"Inspect sink acknowledgement"}}}`))
+					_, _ = w.Write([]byte(`{"postgres_recovery":[{"step":"write","state":"confirmed","guidance":"Recheck the original receipt."}],"metadata":{"run_slug":"recovery","pipeline_slug":"orders","pipeline_version_spec_hash":"pinned-version","status":"` + status + `","replay_of_run_slug":"original","replay_from_step":"write"},"timeline":{"snapshots":[{"step":"write","input":{"sink_replay_decision":"skip_ledger_succeeded","sink_delivery_outcome":"confirmed"}}],"failure":{"step":"write","kind":"data_source","side":"sink","error":"Safe sink failure","action_hint":"Inspect sink acknowledgement"}}}`))
 				}))
 				t.Cleanup(server.Close)
 				config := filepath.Join(t.TempDir(), "braidplane.toml")
@@ -41,7 +41,7 @@ func TestPipelineRunRecover(t *testing.T) {
 					require.NoError(t, err)
 				}
 				require.Equal(t, 1, calls, "recovery must not issue source reads or start a substitute run")
-				for _, value := range []string{"recovery", "original", "pinned-version", status, "skip_ledger_succeeded", "confirmed", "Safe sink failure", "Inspect sink acknowledgement"} {
+				for _, value := range []string{"recovery", "original", "pinned-version", status, "skip_ledger_succeeded", "confirmed", "Safe sink failure", "Inspect sink acknowledgement", "Recheck the original receipt."} {
 					require.Contains(t, out.String(), value)
 				}
 				require.NotContains(t, out.String(), "test-key")

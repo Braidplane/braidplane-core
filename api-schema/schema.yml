@@ -26621,10 +26621,29 @@ components:
         data_source_slug: {$ref: '#/components/schemas/Slug'}
         binding_revision: {type: string}
 
+    PostgresRecoveryStep:
+      type: object
+      additionalProperties: false
+      description: Recorded evidence for this attempt only. It grants no authority to read a destination or resume writes.
+      required: [step, state, guidance]
+      properties:
+        step:
+          $ref: '#/components/schemas/Slug'
+        state:
+          type: string
+          enum: [confirmed, verification_available, blocked, unvisited, no_op, failed]
+        guidance:
+          type: string
+          description: Safe next action based on the recorded evidence. Recovery rechecks all claims and retained inputs.
+
     PipelineRunRecord:
       type: object
       description: Full persisted run diagnostics record
       properties:
+        postgres_recovery:
+          type: array
+          items:
+            $ref: '#/components/schemas/PostgresRecoveryStep'
         artifact_delivery:
           $ref: '#/components/schemas/PipelineArtifactDeliveryEvidence'
         artifact_handoff:

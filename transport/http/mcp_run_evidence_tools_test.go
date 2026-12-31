@@ -135,3 +135,19 @@ func TestMCPRunDetailKeepsFailureWhenCompositionExceedsBudget(t *testing.T) {
 	require.NoError(t, err)
 	require.LessOrEqual(t, len(encoded), mcpMaxToolResultBytes)
 }
+
+func TestMCPRunBoundsReceiptEvidenceWithoutDroppingFailure(t *testing.T) {
+	steps := make([]api.PostgresRecoveryStep, 2000)
+	for i := range steps {
+		steps[i] = api.PostgresRecoveryStep{Step: fmt.Sprintf("step-%d", i), State: "blocked", Guidance: "Check the destination before retrying."}
+	}
+	detail := api.PipelineRunRecord{PostgresRecovery: &steps, Timeline: api.PipelineRunTimeline{Failure: &api.PipelineRunFailureContext{Error: "Verification failed."}}}
+	require.NoError(t, boundMCPRunDetail(&detail))
+	require.Equal(t, new(true), detail.DiagnosticsTruncated)
+	require.Equal(t, "Verification failed.", detail.Timeline.Failure.Error)
+	require.NotEmpty(t, *detail.PostgresRecovery)
+	require.Less(t, len(*detail.PostgresRecovery), 2000)
+	encoded, err := json.Marshal(detail)
+	require.NoError(t, err)
+	require.LessOrEqual(t, len(encoded), mcpMaxToolResultBytes)
+}

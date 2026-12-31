@@ -1503,6 +1503,12 @@ func (o pipelineRunOutput) WriteCLIText(writer io.Writer) error {
 	if run.Metadata.ReplayFromStep != nil {
 		lines = append(lines, "Replay from step: "+*run.Metadata.ReplayFromStep)
 	}
+	if run.PostgresRecovery != nil {
+		lines = append(lines, "PostgreSQL evidence from this attempt. Verification only reads receipts. Recovery can also send pending writes from retained inputs.")
+		for _, step := range *run.PostgresRecovery {
+			lines = append(lines, fmt.Sprintf("Sink %s: %s", step.Step, step.Guidance))
+		}
+	}
 	for _, snapshot := range run.Timeline.Snapshots {
 		input := snapshot.Input
 		if input.SinkReplayDecision != nil {
@@ -1510,6 +1516,9 @@ func (o pipelineRunOutput) WriteCLIText(writer io.Writer) error {
 		}
 		if input.SinkDeliveryOutcome != nil {
 			lines = append(lines, fmt.Sprintf("Sink %s delivery: %s", snapshot.Step, *input.SinkDeliveryOutcome))
+			if run.PostgresRecovery != nil {
+				continue
+			}
 			hint := strings.TrimSpace(ptr.Value(input.SinkRecoveryHint))
 			if hint == "" {
 				hint = (pipelineruntimevars.SinkRecoveryEvidence{

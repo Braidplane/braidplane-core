@@ -2107,13 +2107,15 @@ func validEventActorType(value model.EventActorType) bool {
 }
 
 func toAPIPipelineRunRecord(run *pipelinesvc.PipelineRunDetail) api.PipelineRunRecord {
-	return api.PipelineRunRecord{
+	result := api.PipelineRunRecord{
 		Composition:            toAPIRunComposition(run.Composition),
 		Metadata:               toAPIPipelineRunMetadata(&run.Metadata),
 		Timeline:               toAPIPipelineRunTimeline(run.Timeline),
 		IncrementalDiagnostics: toAPIIncrementalDiagnostics(run.IncrementalDiagnostics),
 		ProofLink:              toAPIProofLifecycleLink(run.ProofLink),
 	}
+	attachReceiptSteps(&result, run.Timeline.ReceiptSteps)
+	return result
 }
 
 func toAPIProofLifecycleLink(link *pipelinesvc.ProofLifecycleLink) *api.ProofLifecycleLink {

@@ -96,3 +96,37 @@ func (c *ReplayCheckpoint) receiptPins(origin postgresreceipt.Origin, destinatio
 	}
 	return pins, nil
 }
+
+// ReceiptStep records attempt-local evidence, never authority for a later write.
+type ReceiptStep struct {
+	Step    slug.Slug `json:"step"`
+	State   string    `json:"state"`
+	Refusal string    `json:"refusal,omitempty"`
+}
+
+func (s ReceiptStep) Guidance() string {
+	switch s.Refusal {
+	case "plan":
+		return "Blocked. The full plan could not be verified. Check original inputs, version and destination bindings for missing or changed evidence."
+	case "drift":
+		return "Blocked. Write evidence differs from the original run. Reconcile the original destination before retrying."
+	case "denied":
+		return "Blocked. Access denied. Ask an administrator to review verification and write permissions separately."
+	case "unconfirmed":
+		return "Blocked. Cannot confirm the original write. Have an authorized operator check the destination and verifier access."
+	}
+	switch s.State {
+	case "confirmed":
+		return "Confirmed. Recovery rechecks the receipt and skips this write only on a match."
+	case "verification_available":
+		return "Verification available. The write may have committed. Recovery reads the receipt and never resends this claim. A missing or mismatched receipt blocks pending writes."
+	case "unvisited":
+		return "Unvisited. No dispatch recorded. Recovery can send retained rows only after all prior claims verify. Empty inputs stay empty."
+	case "no_op":
+		return "No-op. No rows to write. Recovery skips this empty input."
+	case "failed":
+		return "Failed before dispatch. Review the failed check. Recovery can send retained rows only after all prior claims verify."
+	default:
+		return "Blocked. Safe delivery could not be established. Check retained inputs, prior writers and audit availability before retrying."
+	}
+}

@@ -43347,6 +43347,36 @@
               ],
               "type": "object"
             },
+            "PostgresRecoveryStep": {
+              "additionalProperties": false,
+              "description": "Recorded evidence for this attempt only. It grants no authority to read a destination or resume writes.",
+              "properties": {
+                "guidance": {
+                  "description": "Safe next action based on the recorded evidence. Recovery rechecks all claims and retained inputs.",
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "confirmed",
+                    "verification_available",
+                    "blocked",
+                    "unvisited",
+                    "no_op",
+                    "failed"
+                  ],
+                  "type": "string"
+                },
+                "step": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "step",
+                "state",
+                "guidance"
+              ],
+              "type": "object"
+            },
             "ProofLifecycleLink": {
               "additionalProperties": false,
               "description": "Append-only record linking an exact receipt to later deployment or run evidence.",
@@ -43482,6 +43512,12 @@
             },
             "metadata": {
               "$ref": "#/$defs/PipelineRunMetadata"
+            },
+            "postgres_recovery": {
+              "items": {
+                "$ref": "#/$defs/PostgresRecoveryStep"
+              },
+              "type": "array"
             },
             "proof_link": {
               "anyOf": [

@@ -88,6 +88,11 @@ func boundMCPRunDetail(result *api.PipelineRunRecord) error {
 	if err := boundMCPRunEvidenceItems(result, &result.Timeline.Events); err != nil {
 		return err
 	}
+	if result.PostgresRecovery != nil {
+		if err := boundMCPRunEvidenceItems(result, result.PostgresRecovery); err != nil {
+			return err
+		}
+	}
 	return boundMCPRunEvidenceItems(result, &result.IncrementalDiagnostics.Sources)
 }
 

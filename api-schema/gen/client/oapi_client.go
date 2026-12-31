@@ -5191,6 +5191,36 @@ func (e PostgresConfigSslMode) Valid() bool {
 	}
 }
 
+// Defines values for PostgresRecoveryStepState.
+const (
+	PostgresRecoveryStepStateBlocked               PostgresRecoveryStepState = "blocked"
+	PostgresRecoveryStepStateConfirmed             PostgresRecoveryStepState = "confirmed"
+	PostgresRecoveryStepStateFailed                PostgresRecoveryStepState = "failed"
+	PostgresRecoveryStepStateNoOp                  PostgresRecoveryStepState = "no_op"
+	PostgresRecoveryStepStateUnvisited             PostgresRecoveryStepState = "unvisited"
+	PostgresRecoveryStepStateVerificationAvailable PostgresRecoveryStepState = "verification_available"
+)
+
+// Valid indicates whether the value is a known member of the PostgresRecoveryStepState enum.
+func (e PostgresRecoveryStepState) Valid() bool {
+	switch e {
+	case PostgresRecoveryStepStateBlocked:
+		return true
+	case PostgresRecoveryStepStateConfirmed:
+		return true
+	case PostgresRecoveryStepStateFailed:
+		return true
+	case PostgresRecoveryStepStateNoOp:
+		return true
+	case PostgresRecoveryStepStateUnvisited:
+		return true
+	case PostgresRecoveryStepStateVerificationAvailable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostgresStatementType.
 const (
 	PostgresStatementTypePostgres PostgresStatementType = "postgres"
@@ -16402,8 +16432,9 @@ type PipelineRunRecord struct {
 	IncrementalDiagnostics PipelineRunIncrementalDiagnostics `json:"incremental_diagnostics"`
 
 	// Metadata Persisted metadata summary for a pipeline run
-	Metadata  PipelineRunMetadata `json:"metadata"`
-	ProofLink *ProofLifecycleLink `json:"proof_link"`
+	Metadata         PipelineRunMetadata     `json:"metadata"`
+	PostgresRecovery *[]PostgresRecoveryStep `json:"postgres_recovery,omitempty"`
+	ProofLink        *ProofLifecycleLink     `json:"proof_link"`
 
 	// Timeline Structured lifecycle timeline and diagnostics snapshots for a persisted run.
 	Timeline PipelineRunTimeline `json:"timeline"`
@@ -18141,6 +18172,21 @@ type PostgresCredentials struct {
 	// Example: app_user
 	Username string `json:"username"`
 }
+
+// PostgresRecoveryStep Recorded evidence for this attempt only. It grants no authority to read a destination or resume writes.
+type PostgresRecoveryStep struct {
+	// Guidance Safe next action based on the recorded evidence. Recovery rechecks all claims and retained inputs.
+	Guidance string                    `json:"guidance"`
+	State    PostgresRecoveryStepState `json:"state"`
+
+	// Step URL-friendly identifier
+	//
+	// Example: acme-corp
+	Step Slug `json:"step"`
+}
+
+// PostgresRecoveryStepState defines model for PostgresRecoveryStep.State.
+type PostgresRecoveryStepState string
 
 // PostgresStatement PostgreSQL query statement with {{paramName}} placeholders
 type PostgresStatement struct {

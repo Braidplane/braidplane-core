@@ -161,3 +161,40 @@ Stripe supplies source rows only. Check the sink that received the invoices.
 The [connector evidence record](../docs-public/connectors/support-levels.md#evidence-record)
 lists the tested releases, credentials and fixtures. These checks do not
 establish safe replay for an untested operation or provider.
+
+## Hand off an interrupted PostgreSQL report
+
+Receipt recovery is available only in the isolated qualification setup.
+Public deployments cannot enable it yet. Ordinary SQL writes still require
+the destination checks above.
+
+Give a second operator the original run ID and environment, without the
+first operator’s diagnosis. Use the synthetic `TestSelectiveReceiptRecovery`
+fixture in `service/executionbroker/e2e`. Ask them to predict the destination
+contents before allowing recovery. Record their first decision, elapsed
+time, hints needed and any missing evidence before sharing the answer below.
+When MCP reports `diagnostics_truncated`, open the full run before deciding.
+An omitted step tells you nothing about its delivery.
+
+1. Open **Attempts & recovery** or read the run record. Record the executed
+   version and original effect identity. The optional `postgres_recovery`
+   list describes that attempt. Older runs without this evidence cannot
+   establish that a missing step was unvisited.
+2. The reply for `details` was lost. **Verification available** means the
+   write could have committed. The **unvisited** reservation for `totals`
+   has no dispatch. A failed pre-dispatch check is distinct from either
+   outcome. An explicit empty input produces a no-op.
+3. Inspecting the run or requesting an MCP review link reads no destination
+   data. Verification reads receipts only. **Verify and resume pending writes**
+   and the CLI `recover` command also request writes. They require execute
+   access and any protected-environment confirmation. The server checks
+   current ownership, permissions and retained inputs again.
+4. With verifier access revoked, expect a blocked attempt and no total.
+   Ask the destination owner to check access and the original evidence.
+   If a receipt differs, stop and reconcile the destination. If the original
+   checkpoint expired, reconcile every effect before considering a new run.
+   Starting over reads current data and can repeat earlier writes.
+5. After restoring access, check that recovery verifies and skips the one
+   existing detail and writes only the missing total. Independently query
+   the fixture tables. Expect one detail and a total of `42.50`, even though
+   the source now says `999.99`. The original attempt stays failed.
