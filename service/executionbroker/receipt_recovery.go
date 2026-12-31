@@ -48,8 +48,11 @@ type receiptAttempt struct {
 }
 
 func (r *ReceiptRecovery) Pin(ctx context.Context, c *run.ReplayCheckpoint) error {
-	if r == nil || r.ReceiptPolicy == nil || c == nil || !providercall.HasCheck(ctx) || providercall.Check(ctx) != nil {
+	if r == nil || r.ReceiptPolicy == nil || c == nil || !providercall.HasCheck(ctx) {
 		return xerror.ReplayUnsafe()
+	}
+	if err := providercall.Check(ctx); err != nil {
+		return err
 	}
 	origin, bindings, err := r.Bind(ctx, c)
 	if err != nil {
@@ -82,8 +85,11 @@ func (r *ReceiptRecovery) Prepare(ctx context.Context, c *run.ReplayCheckpoint, 
 func (r *ReceiptRecovery) plan(ctx context.Context, c *run.ReplayCheckpoint, attempt string, initial bool) (pipelineruntime.SinkRuntime, error) {
 	if r == nil || r.Broker == nil || r.ReceiptPolicy == nil || c == nil || c.Pipeline == nil || c.PostgresReceipts == nil ||
 		c.RunSlug != c.PostgresReceipts.Origin.Root || attempt == "" || (attempt == c.RunSlug) != initial ||
-		!providercall.HasCheck(ctx) || providercall.Check(ctx) != nil {
+		!providercall.HasCheck(ctx) {
 		return nil, xerror.ReplayUnsafe()
+	}
+	if err := providercall.Check(ctx); err != nil {
+		return nil, err
 	}
 	origin, bindings, err := r.Bind(ctx, c)
 	if err != nil {

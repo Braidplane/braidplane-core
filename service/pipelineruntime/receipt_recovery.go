@@ -8,6 +8,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/pipeline/postgresreceipt"
 	"github.com/Braidplane/braidplane-core/pkg/pipeline/run"
+	"github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 )
 
 // ReceiptRecovery must verify all prior claims before returning a dispatcher.
@@ -88,4 +89,17 @@ func (r *Runner) prepareReceipts(ctx context.Context, c *run.ReplayCheckpoint, a
 		return r.receiptRecovery.Start(ctx, c)
 	}
 	return r.receiptRecovery.Prepare(ctx, c, attempt)
+}
+
+// Preserve fail-fast ordering. The first claim needs the complete checkpoint.
+func receiptInputsFirst(steps []spec.Step) bool {
+	seenSink := false
+	for _, step := range steps {
+		if step.Sink != nil {
+			seenSink = true
+		} else if seenSink {
+			return false
+		}
+	}
+	return true
 }

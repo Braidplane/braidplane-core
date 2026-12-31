@@ -355,7 +355,10 @@ installed on the runner and trusted executor. Deployment of opted-in plans
 remains disabled. There is no public setting to turn this on.
 
 Migration 90 extends the sink ledger. An initial run reserves every sink
-together before the first write. Each reservation has an immutable claim ID,
+together before the first write. The initial plan must place all sources and
+transforms before the first sink in execution order. Interleaved plans fail
+before source execution so the scheduler never has to reorder steps.
+Each reservation has an immutable claim ID,
 effect key, target and evidence digest. A missing row is never interpreted
 as pending. Earlier ledger rows remain on their existing paths.
 

@@ -31,3 +31,11 @@ func TestReceiptPreflightRejectsUnsafeSibling(t *testing.T) {
 	require.ErrorIs(t, err, ErrReplayUnsafe)
 	require.Nil(t, dispatcher)
 }
+
+func TestReceiptInputsMustPrecedeFirstWrite(t *testing.T) {
+	read := spec.Step{Kind: "query"}
+	transform := spec.Step{Kind: "transform"}
+	write := spec.Step{Kind: "sink", Sink: &spec.SinkSpec{}}
+	require.False(t, receiptInputsFirst([]spec.Step{read, write, read, transform, write}))
+	require.True(t, receiptInputsFirst([]spec.Step{read, read, transform, write, write}))
+}

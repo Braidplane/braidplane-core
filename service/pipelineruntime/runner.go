@@ -1369,8 +1369,11 @@ func (r *Runner) Run(
 	receiptMode := postgresreceipt.Enabled(req.Pipeline)
 	if receiptMode {
 		if deployment == nil || r.receiptRecovery == nil || req.capture != nil || req.EventInput != nil || len(req.RuntimeInput) > 0 ||
-			(req.ReplayOfRunSlug != nil) != (req.receiptCheckpoint != nil) || !providercall.HasCheck(ctx) || providercall.Check(ctx) != nil {
+			(req.ReplayOfRunSlug != nil) != (req.receiptCheckpoint != nil) || !providercall.HasCheck(ctx) || req.Source.RetryOfRunSlug != nil {
 			return nil, postgresreceipt.ErrDisabled
+		}
+		if err := providercall.Check(ctx); err != nil {
+			return nil, err
 		}
 	} else if req.receiptCheckpoint != nil {
 		return nil, postgresreceipt.ErrDisabled
@@ -1467,6 +1470,10 @@ func (r *Runner) Run(
 	normalizedGraph, err := pipelinegraph.Normalize(workingPipeline)
 	if err != nil {
 		return nil, xerror.Wrapf("normalize pipeline graph: %w", err)
+	}
+	orderedSteps := normalizedGraph.TopologicalSteps()
+	if receiptMode && req.receiptCheckpoint == nil && !receiptInputsFirst(orderedSteps) {
+		return nil, postgresreceipt.ErrInvalid.WithPublicDetail("PostgreSQL receipt plans require every source and transform before the first sink.")
 	}
 	originalGraph, err := pipelinegraph.Normalize(originalPipeline)
 	if err != nil {
@@ -1779,10 +1786,17 @@ func (r *Runner) Run(
 			return nil
 		}
 		if req.receiptCheckpoint != nil {
-			receiptSaved = true
 			saved := *req.receiptCheckpoint
 			saved.RunSlug = timeline.RunSlug
-			return r.store.SaveCheckpoint(ctx, req.OrgSlug, req.ProjectSlug, req.EnvironmentSlug, timeline.RunSlug, saved)
+			encoded, err := json.Marshal(saved)
+			if err != nil || len(encoded) > pipelinerun.MaxCheckpointBytes {
+				return postgresreceipt.ErrInvalid
+			}
+			if err := r.store.SaveCheckpoint(ctx, req.OrgSlug, req.ProjectSlug, req.EnvironmentSlug, timeline.RunSlug, saved); err != nil {
+				return err
+			}
+			receiptSaved = true
+			return nil
 		}
 		// A capture source can only resume from the private committed batch.
 		if req.capture != nil {
@@ -1828,8 +1842,7 @@ func (r *Runner) Run(
 			if err := r.receiptRecovery.Pin(ctx, &checkpoint); err != nil {
 				return err
 			}
-			req.receiptCheckpoint = &checkpoint
-			receiptSaved = true
+			unavailable = postgresreceipt.ErrInvalid
 		}
 		encoded, err := json.Marshal(checkpoint)
 		if err != nil {
@@ -1846,6 +1859,10 @@ func (r *Runner) Run(
 		if err := r.store.SaveCheckpoint(ctx, req.OrgSlug, req.ProjectSlug, req.EnvironmentSlug, timeline.RunSlug, checkpoint); err != nil {
 			return err
 		}
+		if receiptMode {
+			req.receiptCheckpoint = &checkpoint
+			receiptSaved = true
+		}
 		if secretRedactor.Empty() {
 			clear(retainedInputs)
 			for step, output := range checkpoint.Results {
@@ -1854,7 +1871,7 @@ func (r *Runner) Run(
 		}
 		return nil
 	}
-	for stepIndex, step := range normalizedGraph.TopologicalSteps() {
+	for stepIndex, step := range orderedSteps {
 		if stepIndex > 0 {
 			if err := journal.persist(ctx); err != nil {
 				return nil, err
@@ -2402,7 +2419,7 @@ func (r *Runner) Run(
 						}
 						if execErr == nil {
 							if receiptMode {
-								if req.receiptCheckpoint == nil {
+								if !receiptSaved || req.receiptCheckpoint == nil {
 									return nil, postgresreceipt.ErrInvalid
 								}
 								if receiptDispatcher == nil {

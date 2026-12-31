@@ -245,7 +245,13 @@ steps:
 		return r
 	}
 	version := policy.origin.Version
-	original, err := runner(lostReceiptReply{cipher}).Run(ctx, rt.RunRequest{OrgSlug: org, ProjectSlug: "project", EnvironmentSlug: "dev", RunSlug: "original", PipelineVersionID: version, DeploymentPlan: encoded, DeploymentResolutionDigest: planID})
+	request := rt.RunRequest{OrgSlug: org, ProjectSlug: "project", EnvironmentSlug: "dev", RunSlug: "original", PipelineVersionID: version, DeploymentPlan: encoded, DeploymentResolutionDigest: planID}
+	initial := runner(lostReceiptReply{cipher})
+	denied := providercall.WithCheck(ctx, func(context.Context) error { return context.Canceled })
+	_, err = initial.Run(denied, request)
+	require.ErrorIs(t, err, context.Canceled)
+	require.Zero(t, calls)
+	original, err := initial.Run(ctx, request)
 	require.ErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
 	require.Equal(t, "failed", original.Metadata.Status)
 	amount = "999.99"
